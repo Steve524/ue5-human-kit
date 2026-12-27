@@ -74,16 +74,21 @@ def fits(v, example):
         return len(v) == len(example) and all(fits(a, b) for a, b in zip(v, example))
     if isinstance(example, float):
         return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if isinstance(example, dict):
+        return isinstance(v, dict) and all(isinstance(k, str) and fits(x, 1.) for k, x in v.items())    # names and amounts
     return isinstance(v, (tuple, list)) if example == () else kind(v) == kind(example)
 
 
 def filled(given, examples, assumed, where):
     """What was given, with what is assumed for the rest. examples: one of every value there may be."""
+    if not isinstance(given, dict):
+        raise Wrong(f"{where} is {kind(given)}, but it has to be a dict")
     for k, v in given.items():
         if k not in examples:
             raise Wrong(f"{where} does not know {k}. It knows: {', '.join(sorted(examples))}")
         if not fits(v, examples[k]):
-            raise Wrong(f"{where}: {k} is {kind(v)}, but it has to be {kind(examples[k])}" + ("" if callable(examples[k]) else f", such as {examples[k]}"))
+            what = "has the wrong kind of values inside" if kind(v) == kind(examples[k]) else f"is {kind(v)}, but it has to be {kind(examples[k])}"
+            raise Wrong(f"{where}: {k} {what}" + ("" if callable(examples[k]) else f", such as {examples[k]}"))
     out = {**assumed, **given}
     lacking = [k for k in examples if k in assumed and out[k] is None]
     if lacking:
@@ -105,6 +110,9 @@ def load(path):
         raise Wrong(f"{path} still needs {', '.join(lacking)}")
     body = filled(said.pop("body"), IS_BODY, BODY, "body")
     head = filled(said.pop("head"), IS_HEAD, HEAD, "head")
+    for m in head["moves"]:
+        if not fits(m, ((0., .003, .002), (0., .004, -.002), (.016, .014, .014))):
+            raise Wrong(f"head: the move {m} has to be ((outward, back, up), (x, y, z), (how wide, in x, y and z)), all in metres")
     source = said.pop("source")
     if not re.fullmatch(r"[0-9a-f]{32}", str(source)):
         raise Wrong(f"source = {source!r} is not a Sketchfab model id (32 letters and digits, the end of its address)")

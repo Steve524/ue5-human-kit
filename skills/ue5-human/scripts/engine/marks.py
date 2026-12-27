@@ -96,7 +96,7 @@ def main():
     try:
         fitted = sources.fitted(folder, head)
     except SystemExit as why:    # a face still turned away: that is what these pictures are for
-        print(f"MARKS {why.code[6:]}. Set turn first, then eyes. No marks_hair.jpg until then")
+        print(f"MARKS {str(why.code).replace("STOP: ", "")}. Set turn first, then eyes. No marks_hair.jpg until then")
         if os.path.exists(os.path.join(OUT, "marks_hair.jpg")):
             os.remove(os.path.join(OUT, "marks_hair.jpg"))
         return
