@@ -56,6 +56,8 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Cloth that is outside the skin is inside again once it has been subdivided. Lift the fine mesh too: cloth that starts inside stays inside.
 - A shirt that puffs out round the hips as if over a cushion hung over a waistband that is cut away later. It hangs over the body padded with what stays, in one closed surface: a hem catches on any loose edge there.
 - Its feet are larger: a shoe is made over them like on a last, and the cuffs give way to the shoe, never the shoe to the cuffs.
+- Skin at the knee from afar: Unreal thins cloth as it rests, where a knee is flat, and takes away the points it bends by. Its settings for what is important do nothing. `bLockColorBounaries` works: points whose neighbour has another vertex colour stay, so the front of the knees is marked in blue.
+- Boots under trousers come through at the calf: what stands inside the leg is cut away.
 - `export_geometry` needs a window: in a commandlet the editor crashes. Use the hidden editor.
 
 **Head**

@@ -385,6 +385,7 @@ class Meta:
         s.rig.name = s.rig.data.name = "root"
         cut_shafts(whole)
         let_out(s.rig, s.body, whole)
+        keep_knees(s.rig, whole)
         unseen = hidden(s.rig, s.body, whole)
         s.hide = sheet(s.body, unseen)
         s.fit = fit(s.rig, s.body, whole, unseen=unseen)
@@ -566,6 +567,23 @@ def cut_shafts(whole, inside=5.):
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     bm.to_mesh(whole.data)
     bm.free()
+
+
+def keep_knees(rig, whole, above=12., below=9.):
+    """Marks the front of the knees, in blue: Unreal's coarser levels keep every point whose neighbour has another colour (bLockColorBounaries). It thins cloth as it
+    rests, where a knee is flat, and then the bent knee came through. Red goes: on shoes it differs from point to point, and would hold them all."""
+    p, colours = places(whole), whole.data.color_attributes["Parts"].data
+    c = np.empty(len(p) * 4, np.float32)
+    colours.foreach_get("color", c)
+    c = c.reshape(-1, 4)
+    c[:, 0] = c[:, 2] = 0
+    held = np.zeros(len(p), bool)
+    for t, sign in (("_l", 1), ("_r", -1)):
+        knee = rig.data.bones["calf" + t].head_local
+        held |= (c[:, 1] > .5) & (p[:, 0] * sign > 0) & (p[:, 2] < knee.z + above) & (p[:, 2] > knee.z - below) & (p[:, 1] < knee.y + 1)
+    c[held, 2] = np.random.default_rng(1).uniform(.2, 1, held.sum())
+    colours.foreach_set("color", c.ravel())
+    print("META points held at the knees:", int(held.sum()))
 
 
 def let_out(rig, body, worn, turns=5, step=.5, most=2.):
