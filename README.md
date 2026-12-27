@@ -2,11 +2,11 @@
 
 **Describe a person to your coding agent. Get a dressed, rigged, photoreal human in your Unreal Engine 5 project.**
 
-![Three people made with this kit](docs/people.jpg)
+![Six people made with this kit](docs/people.jpg)
 
 They stand on Unreal's own mannequin skeleton, so the animations you already have just work:
 
-![Irma, Nora and Vera inside Unreal: up close, standing, walking, running](docs/unreal.jpg)
+![The same six inside Unreal: up close, standing, walking, running](docs/unreal.jpg)
 
 This is a skill for coding agents such as Claude Code, Codex, Antigravity, OpenCode or Muse Code. You say who you want; the agent picks a free head, reshapes it into somebody new, dresses a body, checks its own work and imports it.
 
@@ -53,7 +53,7 @@ Everything about a person is in one short file, `humans/<name>.py`; the rest of 
 
 - **Licences.** Only CC BY and CC0 sources are allowed in. Each person comes with a `CREDITS.md`: ship it with your game.
 - **Nobody real.** Heads are reshaped into new people. Please don't use it to copy real ones.
-- **Not yet:** moving eyes, facial animation, swinging hair, dresses, hats. Men's bodies and clothes are tested; a man's head has not been through this version yet.
+- **Not yet:** moving eyes, facial animation, swinging hair, dresses, hats.
 - **Tested on** Windows 11 with Blender 5.3 and Unreal 5.9. Mac and Linux paths are in the code, but nobody has tried them.
 
 ## Working on the kit

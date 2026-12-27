@@ -25,6 +25,10 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 | Triangular holes in the ends of long hair | The source's hair is thin there. End it higher (`down=1.52`), or leave the spot out with `waste` |
 | A loop or wisp floats beside the hair | `waste` by place: `(np.abs(X) > .12) & (Z < EYES[2] - .03)` or so, read off `marks_hair.jpg` |
 | Cuffs tear over the shoes, laces in shards | A high shoe under slim trousers. Pick a low shoe or straight trousers |
+| A pale strip or scrap at a man's nape | The source's light collar is read as grey hair. Put the nape of `cut` higher, just inside the hair, and catch the rest with `waste` |
+| A torn tuft on the crown | It is in the source's shape, and nothing here mends it. Pick another source |
+| A beard | Let `hairy` take what is dark below the nose: `\| (Z < EYES[2] - .055)`, with a limit darker than the lips. Leave light stubble to the skin |
+| A sweater gives a man a bust | `knit`, `sweater` and `fisherman` are cut for women. Put him in `button_up`, `flannel` or `polo` |
 | The eyes look aside | `gaze=(r, g, b)` paints them anew, looking ahead, in that colour |
 | The source's collar, straps or earrings remain | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
 | Ragged scraps where long hair ends | `down=1.50`, so that it ends above the shoulders. Lower needs `drape=True` and `waste` for the source's clothes |
@@ -53,6 +57,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - `bmesh.ops.delete` wants a list, not a set, and numbers points anew: collect them first.
 - A new bmesh layer makes older element references void: add layers first.
 - Smoothing over part of the edges shrinks unconnected points to zero: hold them with `still`.
+- Closing small holes in clothes: only in shirts, and only in their large piece. The slits of trouser pockets belong there, and the rim of a pocket or a button looks like a hole; closed, they turn dark.
 - Two copies of one mesh need not number their points alike: colour the copy you measured.
 - Stop only the Blender you started, by its process id.
 
