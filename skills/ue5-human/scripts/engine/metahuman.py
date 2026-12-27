@@ -18,6 +18,7 @@ SPINE = ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "
 LIMBS = (("clavicle", "upperarm"), ("upperarm", "lowerarm"), ("lowerarm", "hand"), ("hand", "middle_01"), ("thigh", "calf"), ("calf", "foot"))
 OVER = .3    # centimetres that cloth lies over the skin at least, in every pose of FIT
 EDGE = 1.5    # skin this near to where a garment ends may show
+LOOSE = 7.    # a hem this near to the trousers hangs over them, however loose
 DEEP = 4.    # and this far from there, if no look past the cloth reaches it, it may be left out while the clothes are worn
 UNDER = .1    # and one layer over another
 NEAR = 5.    # and how far round a place that is let out the cloth goes along
@@ -213,6 +214,41 @@ class Meta:
             out[i] += (a[:, None] * s.moves[k or 0][[x[1] for x in n]]).sum(0) / a.sum()
         put(o, out)
         s.outside(o)
+
+    def fall(s, o, slack, top=1.30):
+        """A shirt is not cut to a waist: from the chest and the back it falls to the hem in a line. follow() has drawn it in wherever this body is narrow. The looser
+        it is cut (slack), the straighter it falls; .075 is a man's shirt."""
+        p = places(o)
+        mine = np.nonzero((in_arm(*pulls(o)) < .3) & (p[:, 2] < top))[0]
+        q = p[mine]
+        middle = np.array((0, (q[:, 1].max() + q[:, 1].min()) / 2))
+        off = q[:, :2] - middle
+        far = np.linalg.norm(off, axis=1)
+        parts, low = 36, q[:, 2].min()
+        turn = (np.arctan2(off[:, 1], off[:, 0]) / math.tau % 1) * parts
+        high = ((q[:, 2] - low) / .02).astype(int)
+        rows = high.max() + 1
+        wide = np.zeros((rows, parts))
+        np.maximum.at(wide, (high, turn.astype(int)), far)
+        more = np.zeros_like(wide)
+        for k in range(parts):
+            at = np.nonzero(wide[:, k])[0]
+            for a, b in ((a, b) for a in at for b in at if b > a + 1):    # the straight lines between any two heights: the furthest out counts
+                between = np.arange(a + 1, b)
+                line = wide[a, k] + (wide[b, k] - wide[a, k]) * (between - a) / (b - a)
+                more[between, k] = np.maximum(more[between, k], line - np.where(wide[between, k] > 0, wide[between, k], line))
+        for _ in range(4):    # even, round about and up and down
+            more = (np.roll(more, 1, 1) + 2 * more + np.roll(more, -1, 1)) / 4
+            tall = np.pad(more, ((1, 1), (0, 0)), mode="edge")
+            more = (tall[:-2] + 2 * more + tall[2:]) / 4
+        a, b = turn - .5, np.clip((q[:, 2] - low) / .02 - .5, 0, rows - 1)
+        i, j = np.floor(a).astype(int), np.minimum(b.astype(int), rows - 2)
+        u, v = a - i, b - j
+        much = (more[j, i % parts] * (1 - u) + more[j, (i + 1) % parts] * u) * (1 - v) + (more[j + 1, i % parts] * (1 - u) + more[j + 1, (i + 1) % parts] * u) * v
+        k = min(1, slack / .075)
+        p[mine, :2] += off / far[:, None] * (much * k)[:, None]
+        put(o, p)
+        print("META falls from the chest: out by up to", round(float(much.max() * k), 3), "m at the waist")
 
     def outside(s, o):
         """Puts cloth outside the skin before it is hung, or it stays inside: what lies too deep, and the cloth round it along with it."""
@@ -471,7 +507,7 @@ class Dressed:
             ids, other, its = s.rim(s.kind == a), s.tree(s.q, s.kind == b), s.ends(s.kind == b)
             for i in ids:
                 q = other and other.find_nearest(Vector(s.q[i]))
-                if not (q and q[3] < 3 and (not its or its.find(q[0])[2] > EDGE)):
+                if not (q and q[3] < LOOSE and (not its or its.find(q[0])[2] > EDGE)):
                     out.append([i])
         out = np.concatenate(out).astype(int)
         return tree(s.q[out]) if len(out) else None

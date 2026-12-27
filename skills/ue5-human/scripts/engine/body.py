@@ -765,16 +765,40 @@ def paint_clothes(name, spec, made):
         json.dump({part: dict(weave=spec["cloth"][part], metres=scales[part]) for part in ("shirt", "trousers") if part in made}, f)
 
 
+def hemline(s):
+    """How low a shirt (its points) hangs in each of 24 directions, and what gives a point's direction."""
+    turn = lambda v: ((np.arctan2(v[:, 1], v[:, 0]) / math.tau + 1) * 24).astype(int) % 24
+    low = (abs(s[:, 0]) < .20) & (s[:, 2] < 1.25)
+    hem = np.array([s[low & (turn(s) == k), 2].min(initial=1.2) for k in range(24)])
+    return np.max([np.roll(hem, k) for k in (-1, 0, 1)], 0), turn
+
+
+def flat_waist(trousers, shirt, flesh):
+    """A copy that runs out onto the skin under the shirt's hem. tidy() takes the waistband off later: draped over it, the shirt stood out as if on a shelf."""
+    o = trousers.copy()
+    o.data = trousers.data.copy()
+    bpy.context.scene.collection.objects.link(o)
+    (hem, turn), p, skin = hemline(places(shirt)), places(o), tree_of(flesh)
+    much = paint.step(.025, .055, p[:, 2] - hem[turn(p)])
+    for i in np.nonzero(much > 0)[0]:
+        q, n, _, _ = skin.find_nearest(Vector(p[i]))
+        p[i] += (np.array(q + n * .001) - p[i]) * much[i]
+    o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if much[v.index] > .8], context="VERTS")    # all of it on the skin would lie crumpled
+    bm.to_mesh(o.data)
+    bm.free()
+    return o
+
+
 def tidy(done, kinds, tucked, whole):
     """Fixes what shows through what, once everything has its final shape. whole: leave the skin alone, all of it is to stay."""
     part = dict(zip(kinds, done))
     body, shirt, trousers = part["skin"], part.get("shirt"), part.get("trousers")
     if shirt and trousers and not tucked:  # nothing of the trousers is left a hand's width above the shirt's hem
         p, s = places(trousers), places(shirt)
-        turn = lambda v: ((np.arctan2(v[:, 1], v[:, 0]) / math.tau + 1) * 24).astype(int) % 24
-        low = (abs(s[:, 0]) < .20) & (s[:, 2] < 1.25)
-        hem = np.array([s[low & (turn(s) == k), 2].min(initial=1.2) for k in range(24)])
-        hem = np.max([np.roll(hem, k) for k in (-1, 0, 1)], 0)
+        hem, turn = hemline(s)
         gone = p[:, 2] > hem[turn(p)] + .045
         bm = bmesh.new()
         bm.from_mesh(trousers.data)
@@ -1101,6 +1125,7 @@ def make(name, spec, humans, targets):
 
     meta = metahuman.Meta(BARE[0], skeleton) if BARE else None
     done, kinds, worn = [], [], {}
+    tucked = bool(spec["shirt"]) and "tucked" in spec["shirt"] and "untucked" not in spec["shirt"]
     for o, slot, folder in [(body, "skin", None), *parts]:
         if o is not body:
             o.data.transform(o.matrix_basis)
@@ -1176,6 +1201,8 @@ def make(name, spec, humans, targets):
                 if slot == "trousers":
                     metahuman.zip_up(o)
                 meta.follow(o)
+                if slot == "shirt" and not tucked:
+                    meta.fall(o, spec["slack"]["shirt"])
             count = sum(len(f.vertices) - 2 for f in o.data.polygons)
             if count < (4700 if slot == "trousers" else 5600):
                 subdivide(o, 1)
@@ -1192,9 +1219,16 @@ def make(name, spec, humans, targets):
                 meta.outside(hi)
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
-            hang(hi, [meta.flesh if meta else done[0], *(x for x, k in zip(done, kinds) if k == "trousers")], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
+            under = [x for x, k in zip(done, kinds) if k == "trousers"]
+            if meta and under and not tucked:
+                under = [flat_waist(under[0], hi, meta.flesh)]
+            hang(hi, [meta.flesh if meta else done[0], *under], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
             if meta:
                 meta.outside(hi)
+                if under and not tucked:
+                    bpy.data.objects.remove(under[0])
+            if meta and slot == "shirt" and not tucked:    # it has sagged into the small of the back
+                meta.fall(hi, spec["slack"]["shirt"])
             if slot == "shirt" and (spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > .012), 40)
@@ -1277,7 +1311,6 @@ def make(name, spec, humans, targets):
         bpy.data.objects.remove(hi)
         low.data.uv_layers[0].data.foreach_set("uv", sheet_uv(corners(low, 0), part).astype(np.float32).ravel())
     # Skin.
-    tucked = bool(spec["shirt"]) and "tucked" in spec["shirt"] and "untucked" not in spec["shirt"]
     tidy(done, kinds, tucked, bool(meta))
     if not meta:    # it has its own
         paint_skin(name, spec, body)
