@@ -1,0 +1,68 @@
+# Lessons
+
+Faults met while making people this way, and what cured them. Find the fault, apply the cure, look again. When you meet and cure a new one, add it here.
+
+## What makes a person look photographed
+
+1. Skin varies: red at nose, cheeks, ears and knuckles, yellow-grey on brow and jaw. One even tan looks made.
+2. A shirt hangs from fixed points (collar, shoulder seam, belly) with a few long folds between them, not many small ripples.
+3. Trousers stack at the shoe, crease at crotch and knee, and are paler on the thigh.
+4. Pattern, seams, buttons and pocket edges give small true detail at every distance. A plain shirt gives none.
+5. Hair is one mass with a soft, uneven edge.
+6. Eyes sit in shadow under the brow, with heavy lids.
+7. Faces are uneven: lines, folds from nose to mouth, one side unlike the other.
+8. Two people end up alike: set each new one beside everyone else before import.
+
+## In the person file
+
+| Fault | Cure |
+|---|---|
+| A square bald patch at the back of the head | `hairy` leaves out the middle. Add `\| (Y > .02)`. `new` warns when the back or crown is only partly hair |
+| A pale or grey streak in a lock | That lock is brighter than `hairy` allows, or lies in a place it leaves out. Look for grey in `marks_hair.jpg` |
+| Hair colour on the forehead or cheeks | The brightness limit in `hairy` is above the skin's. Take a value between the two the command prints |
+| Skin drawn out like a wing beside the neck | The search for the neck hit a shoulder or hair: `neck=(.020, .066)` |
+| The eyes look aside | `gaze=(r, g, b)` paints them anew, looking ahead, in that colour |
+| The source's collar, straps or earrings remain | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
+| Ragged scraps where long hair ends | `down=1.50`, so that it ends above the shoulders. Lower needs `drape=True` and `waste` for the source's clothes |
+| Hair ends in a line cut like a board | `ends=.010` |
+| Teeth in the smile | Pick a source with a closed mouth. `close` can shut an open one, but its four curves have to be measured |
+| An older person looks thirty | `lines=True`, `age` past .7, paler `hair`, and `moves` that let cheeks and jaw hang: lines alone or shape alone are not enough |
+| Everybody has the same strong body | Give each their own `muscle`, `weight` and `shoulders`; `muscle` near 1 on every woman looks mannish |
+| A man past fifty has a bust under his shirt | `age` .74 rather than .84, `muscle` .60 |
+
+## In the engine, if you change it
+
+**Cloth and body**
+- Cloth jitters on an uneven mesh: smooth the movement, not the result.
+- Skin pokes through cloth in a stride: hide what cloth always covers (`tidy`, vertex colour red above .97) and give skin just under cloth the cloth's own weights.
+- A fold from upper arm to ribs: never move the arm's own weights to the spine.
+- A thick sole stood under the floor, because the ankle's height is the mannequin's: the shoe is pressed flat from 4.5 cm down.
+
+**Head**
+- A seam between a new head and the old neck: no blending hides it. Lay a neck of our own on the body down into the collar, fill head and neck as one solid (voxel remesh) and bake one texture over both.
+- A second mouth or chin shows through the new one: the body's own was left standing. `gone` in `head.py` must take it.
+- Take colour, normal and place from the nearest surface. Baking by rays left black patches.
+- Hair painted with the source's full contrast reads as wood grain.
+
+**Blender scripting**
+- `bmesh.ops.delete` wants a list, not a set, and numbers points anew: collect them first.
+- A new bmesh layer makes older element references void: add layers first.
+- Smoothing over part of the edges shrinks unconnected points to zero: hold them with `still`.
+- Two copies of one mesh need not number their points alike: colour the copy you measured.
+- Stop only the Blender you started, by its process id.
+
+**Unreal**
+- Keep the mannequin's rest pose (`update_skeleton_reference_pose` and `use_t0_as_ref_pose` off) and import normals, or its animations bend the person.
+- Normal maps from Blender need their green channel flipped.
+- No Nanite: it drops the vertex colours that hide covered skin.
+- Slots stand in the order skin, clothes, shoes, head. With shoes in slot 1 people had skin-coloured feet.
+- Skin that looks right in Blender goes pale in a low sun: judge it in Unreal, and use `Tint` on `MI_<who>_skin` and `_head` together.
+
+## Working
+
+- Look at every side, posed and standing, before you show anyone. Faults at the back and in profile were missed longest, because the front looked good.
+- A measurement that disagrees with your eyes is a reason to look again, not a verdict. A clean count has been a broken check more than once.
+- Check a reviewer's claim, its direction too, against the picture. "Too narrow" has turned out too wide.
+- One score is noise: the same person was given 7.4 and 8.6 in different rounds. Faults that several reviewers name unasked are the signal.
+- A fault the user had to point out belongs in `measure.py` if a machine can find it. Put the fault into a copy (`tests/faults.py` in the kit's repo) to prove that it does.
+- After two misses from a description in words, trace or measure the reference instead.
