@@ -1,7 +1,7 @@
 """Makes a person's body: a MakeHuman body in MakeHuman community clothes, standing exactly as Unreal's mannequin does so its animations fit.
 The clothes are hung on it by a cloth simulation. It has no head worth keeping: head.py gives it one.
 
-Run by human.py: blender -b -P body.py -- <assets folder> <out folder> <person file>
+Run by human.py: blender -b -P body.py -- <assets folder> <out folder> <person file> [<bare body of a MetaHuman, .fbx>]
 Writes <who>_body.blend, the maps of skin, clothes and shoes, and <who>_body.json, what the materials need to know.
 
 Slot 0 is skin and slot 1 is shirt and trousers, with textures of the person's own: a sheet of skin and one of clothes, the shirt on the top three fifths and the
@@ -26,13 +26,14 @@ from mathutils.kdtree import KDTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake
 import cloth
+import metahuman
 import paint
 import person
 from poses import ARMS_DOWN
-from mesh import attribute, corners, limit, pieces, places, read, tree_of, triangles
+from mesh import attribute, corners, export, limit, pieces, places, read, tree_of, triangles
 from raster import draw, spread
 
-FOLDER, OUT, FILE = sys.argv[sys.argv.index("--") + 1:]
+FOLDER, OUT, FILE, *BARE = sys.argv[sys.argv.index("--") + 1:]    # BARE: a MetaHuman's body from Unreal, to dress that one instead
 PACKS = os.path.join(FOLDER, "packs")
 SLOTS = ["skin", "clothes", "shoes"]
 SPLIT = .4  # the trousers' share of the clothes sheet, and beside them a strip for whatever is worn underneath
@@ -1092,6 +1093,7 @@ def make(name, spec, humans, targets):
                     e.tail.x -= sign * narrow * 100
         bpy.ops.object.mode_set(mode="OBJECT")
 
+    meta = metahuman.Meta(BARE[0], skeleton) if BARE else None
     done, kinds, worn = [], [], {}
     for o, slot, folder in [(body, "skin", None), *parts]:
         if o is not body:
@@ -1149,6 +1151,8 @@ def make(name, spec, humans, targets):
             o.data.uv_layers.active = o.data.uv_layers["UVMap"]
             first = len(o.data.vertices)
             subdivide(o, 1)
+            if meta:
+                meta.shift(o)
         elif slot in ("shirt", "trousers"):
             one_layer(o, done[0])
             o["facing"] = inside_out(o, done[0])  # pockets and hoods have layers that look inwards by right
@@ -1159,6 +1163,8 @@ def make(name, spec, humans, targets):
             if slot == "trousers":
                 drop_buttons(o)  # under a shirt that hangs over them they only came through it
             park_buttons(o)
+            if meta:    # only now: its open seams were sewn where they lay side by side
+                o.data.vertices.foreach_set("co", meta.follow(places(o)).astype(np.float32).ravel())
             count = sum(len(f.vertices) - 2 for f in o.data.polygons)
             if count < (4700 if slot == "trousers" else 5600):
                 subdivide(o, 1)
@@ -1170,7 +1176,7 @@ def make(name, spec, humans, targets):
                 subdivide(hi, 1)
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
-            hang(hi, [done[0], *(x for x, k in zip(done, kinds) if k == "trousers")], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
+            hang(hi, [meta.flesh if meta else done[0], *(x for x, k in zip(done, kinds) if k == "trousers")], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
             if slot == "shirt" and (spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > .012), 40)
@@ -1264,7 +1270,7 @@ def make(name, spec, humans, targets):
     coarsen(body, first)
     slim(body)
     bpy.data.objects.remove(rig)
-    return done, kinds, skeleton
+    return done, kinds, skeleton, meta
 
 
 
@@ -1361,9 +1367,10 @@ def settle_shoulders(name, spec, done, kinds, skeleton):
                     g.add([int(j)], float(w[j, i]), "REPLACE")
 
 
-def join(name, spec, done, kinds, skeleton):
+def join(name, spec, done, kinds, skeleton, meta):
     """Everything into one mesh in centimetres on the mannequin's skeleton."""
-    settle_shoulders(name, spec, done, kinds, skeleton)
+    if not meta:    # a MetaHuman's shoulders are its own
+        settle_shoulders(name, spec, done, kinds, skeleton)
     for o, slot in zip(done, kinds):
         o.data.materials.clear()
         for n in SLOTS:
@@ -1418,8 +1425,10 @@ def main():
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     paint.weaves(OUT, sorted(set(spec["cloth"].values())))
-    done, kinds, skeleton = make(name, spec, humans, targets)
-    join(name, spec, done, kinds, skeleton)
+    done, kinds, skeleton, meta = make(name, spec, humans, targets)
+    whole = join(name, spec, done, kinds, skeleton, meta)
+    if meta:
+        export(OUT, name + "_outfit", meta.back(whole), meta.rig)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, name + "_body.blend"), copy=True)
 
 
