@@ -1216,6 +1216,8 @@ def make(name, spec, humans, targets):
             while meta and count < 5000:    # some garments are so coarse that one face spans a thigh
                 subdivide(o, 1)
                 count *= 4
+            if meta:
+                meta.finer(o)
             hi = o.copy()
             hi.data = o.data.copy()
             bpy.context.scene.collection.objects.link(hi)
@@ -1241,7 +1243,13 @@ def make(name, spec, humans, targets):
             o.data.vertices.foreach_set("co", places(hi)[:own].ravel())
             o.data.update()
             edge = rims(o, 9)
-            thin(o, np.array([float(i not in edge) for i in range(len(o.data.vertices))]), (10000 if meta else 5200) if slot == "trousers" else 9200)
+            free = np.array([float(i not in edge) for i in range(len(o.data.vertices))])
+            most = (10000 if meta else 5200) if slot == "trousers" else 9200
+            if meta:
+                fine = meta.pits(places(o))
+                free[fine] = 0
+                most += int(sum(len(f.vertices) - 2 for f in o.data.polygons if fine[list(f.vertices)].all()) * .5)
+            thin(o, free, most)
             worn[slot] = (o, hi, folder)
         elif slot == "shoes":
             weld(o, .0002 if meta else .0012)

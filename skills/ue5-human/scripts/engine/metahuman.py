@@ -145,6 +145,33 @@ def regions(p, tri, w, names):
     return {None: tri[~head], 0: tri[~head & (arm < .7).all(1)], 2: tri[(arm > .3).all(1)], 1: leg(1), -1: leg(-1)}
 
 
+def eased(w, names, p, e, reach=.09, jump=.3):
+    """Where one point of the cloth goes with a limb and the next with another, the edge between them was torn open: from 3 to 34 cm between the thighs, in a run. There the
+    cloth passes from one to the other little by little, along itself, for `reach` metres to either side. Everywhere else it keeps the weights of its skin."""
+    limb = np.stack([*legs(w, names), in_arm(w, names)], 1)
+    apart = np.abs(limb[e[:, 0]] - limb[e[:, 1]]).max(1) > jump
+    far, long = np.full(len(p), reach), np.linalg.norm(p[e[:, 0]] - p[e[:, 1]], axis=1)
+    far[e[apart].ravel()] = 0
+    for _ in range(60):    # how far each point is from such an edge, along the cloth
+        near = far.copy()
+        np.minimum.at(near, e[:, 0], far[e[:, 1]] + long)
+        np.minimum.at(near, e[:, 1], far[e[:, 0]] + long)
+        if (near == far).all():
+            break
+        far = near
+    much = np.clip(1.5 * (1 - far / reach), 0, 1) * .5
+    print("META points eased from limb to limb:", int((much > 0).sum()), "round", int(apart.sum()), "edges")
+    out, some = w.copy(), np.nonzero(w[much > 0].any(0))[0]
+    near = e[(much[e] > 0).any(1)]
+    count = np.maximum(np.bincount(near.ravel(), minlength=len(p)), 1)
+    for j in some:
+        a = w[:, j].astype(float)
+        for _ in range(80):
+            a += much * ((np.bincount(near[:, 0], a[near[:, 1]], len(p)) + np.bincount(near[:, 1], a[near[:, 0]], len(p))) / count - a)
+        out[:, j] = a
+    return out / np.maximum(out.sum(1, keepdims=True), 1e-9)
+
+
 def trees(p, parts):
     return {k: BVHTree.FromPolygons(p.tolist(), t.tolist()) for k, t in parts.items()}
 
@@ -195,23 +222,44 @@ class Meta:
                     left[i] = np.array(q) - v
             move += soft(left * high, e, 20)    # its breadth, not its every muscle
             print("META the body is off by", round(float(np.linalg.norm(left, axis=1).mean()), 4), "m on average, at most", round(float(np.linalg.norm(left, axis=1).max()), 3))
-        legs = np.array([k or 0 for k in side])
-        s.moves = {k: move[legs == k] if k else move for k in (0, 1, -1)}
-        s.near = {k: tree(p[legs == k] if k else p) for k in s.moves}
+        s.moves = {k: move[side == k] for k in np.unique(side)}
+        s.near = {k: tree(p[side == k]) for k in s.moves}
+
+    def pits(s, p):
+        """Which points of a garment lie about the armpits or between the legs. There it goes in between two limbs: a face as wide as the gap cannot keep clear of both."""
+        at = joints(s.skeleton, .01)
+        places_ = [np.array(at["upperarm" + t]) - (0, 0, .09) for t in ("_l", "_r")] + [np.array((0, at["thigh_l"].y, at["thigh_l"].z - .15))]
+        return np.min([np.linalg.norm(p - q, axis=1) / wide for q, wide in zip(places_, (.12, .12, .11))], 0) < 1
+
+    def finer(s, o, long=.018):
+        """Splits what is wide there, before it is hung."""
+        for _ in range(3):
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            bm.verts.ensure_lookup_table()
+            fine = s.pits(places(o))
+            wide = [e for e in bm.edges if fine[e.verts[0].index] and fine[e.verts[1].index] and e.calc_length() > long]
+            if wide:
+                bmesh.ops.subdivide_edges(bm, edges=wide, cuts=1, use_grid_fill=True)
+                bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+            bm.to_mesh(o.data)
+            bm.free()
+            if not wide:
+                break
+        print("META finer between the limbs:", o.name, len(o.data.vertices), "points")
 
     def limb(s, o):
-        """limbs(), for a garment as it stands here; None where it is no leg."""
-        leg = limbs(places(o), places(s.flesh), *pulls(o))
-        return [int(k) if abs(k) == 1 else None for k in leg]
+        """limbs(), for a garment or a body as it stands here."""
+        return limbs(places(o), places(s.flesh), *pulls(o))
 
     def follow(s, o):
-        """Where a garment comes to on this body: every point goes as what is near it on MakeHuman's went, on its own leg."""
+        """Where a garment comes to on this body: every point goes as what is near it on MakeHuman's went, on its own limb."""
         q, out = places(o), places(o)
         for i, (v, k) in enumerate(zip(q, s.limb(o))):
-            n = s.near[k or 0].find_n(v, 16)
+            n = s.near[k].find_n(v, 16)
             d = np.array([x[2] for x in n])
             a = np.exp(-(d / (d[0] + .02)) ** 2)
-            out[i] += (a[:, None] * s.moves[k or 0][[x[1] for x in n]]).sum(0) / a.sum()
+            out[i] += (a[:, None] * s.moves[k][[x[1] for x in n]]).sum(0) / a.sum()
         put(o, out)
         s.outside(o)
 
@@ -352,6 +400,8 @@ class Meta:
             own[mine, j] = 1
         there = np.einsum("vb,bij->vij", own[worn], s.moved)
         p[worn] = np.linalg.solve(there, np.c_[p[worn], np.ones(worn.sum())][..., None])[:, :3, 0]
+        e = np.array([x.vertices for x in whole.data.edges])    # only now: it is to lie as its skin does, and only to move otherwise
+        own = eased(own, s.names, p, e[(worn & ~shoes)[e].all(1)]).astype(np.float32)
         there = joints(s.rig)
         for (j, k), t, sign in zip(feet, ("_l", "_r"), (1, -1)):    # a shoe is stiff and bends in one place only; its shaft goes with the leg in it
             mine = shoes & (p[:, 0] * sign > 0)
@@ -596,11 +646,13 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
     free = np.ones(len(d.q), bool)
     free[hidden] = False
     for turn in range(turns):
-        need = np.zeros(len(d.q))
+        need, toward, ways_of = np.zeros(len(d.q)), np.zeros_like(d.q), normals(d.q, d.cloth)
         for pose in d.moves:
-            for hits in d.look(pose, OVER, UNDER).values():
-                for _, f, far in hits:
-                    need[d.cloth[f]] = np.maximum(need[d.cloth[f]], min(step, far + .02))    # a single deep one is a ray gone astray: a little each turn
+            for who, hits in d.look(pose, OVER, UNDER).items():
+                for i, f, far in hits:
+                    much = min(step, far + .02)    # a single deep one is a ray gone astray: a little each turn
+                    need[d.cloth[f]] = np.maximum(need[d.cloth[f]], much)
+                    toward[d.cloth[f]] += much * (d.ways["rest"][i] if who == "skin" else ways_of[i])    # the way out of what came through: in a fold the skin nearest to the cloth is often the other wall
         boots = d.tree(d.q, d.kind == 2)
         for i in np.setdiff1d(np.nonzero(d.part < 2)[0], hidden):    # and no hem dips under between two points of the skin, or of a shoe
             for t in (clear[side[i]], boots if d.part[i] == 1 and d.q[i, 2] < 25 else None):
@@ -610,9 +662,11 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
                     if .02 < far < 2:
                         need[i] = max(need[i], min(step, far))
         print("META let out", int((need > 0).sum()), "points of", len(need), "by up to", round(float(need.max()), 2), "cm")
-        push = ways * need[:, None]
-        for part, k in [(part, k) for part in range(3) for k in (0, 1, -1)]:
-            these = np.nonzero((d.part == part) & free & (np.where(abs(side) == 1, side, 0) == k))[0]
+        size = np.linalg.norm(toward, axis=1, keepdims=True)
+        size[d.part == 2] = 0    # but a shoe swells
+        push = np.where(size > 1e-6, toward / np.maximum(size, 1e-6), ways) * need[:, None]
+        for part, k in [(part, k) for part in range(3) for k in np.unique(side)]:
+            these = np.nonzero((d.part == part) & free & (side == k))[0]
             much = np.nonzero(need[these])[0]
             if len(much):
                 push[these] = drawn(rest[these], much, push[these][much], NEAR)
