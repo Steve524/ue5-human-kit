@@ -1452,6 +1452,7 @@ def main():
     whole = join(name, spec, done, kinds, skeleton, meta)
     if meta and len(done) > 1:    # or there is nothing to wear
         export(OUT, name + "_outfit", meta.back(whole), meta.rig)
+        paint.save(OUT, name + "_hidden", meta.hide)
         with open(os.path.join(OUT, name + "_fit.json"), "w") as f:
             json.dump(meta.fit, f, indent=1)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, name + "_body.blend"), copy=True)

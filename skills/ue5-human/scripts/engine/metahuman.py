@@ -11,12 +11,14 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 import poses
-from mesh import limit, nearest, places, soft, tree_of, triangles
+from mesh import corners, covered, limit, nearest, places, soft, tree_of, triangles
+from raster import draw
 
 SPINE = ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head")
 LIMBS = (("clavicle", "upperarm"), ("upperarm", "lowerarm"), ("lowerarm", "hand"), ("hand", "middle_01"), ("thigh", "calf"), ("calf", "foot"))
 OVER = .3    # centimetres that cloth lies over the skin at least, in every pose of FIT
 EDGE = 1.5    # skin this near to where a garment ends may show
+DEEP = 4.    # and this far from there, if no look past the cloth reaches it, it may be left out while the clothes are worn
 UNDER = .1    # and one layer over another
 NEAR = 5.    # and how far round a place that is let out the cloth goes along
 FOLD = 2.    # with other skin or cloth this near before it, skin is in a fold (an armpit, the back of a bent knee), where nobody sees it
@@ -331,7 +333,9 @@ class Meta:
         bpy.data.objects.remove(s.skeleton)
         s.rig.name = s.rig.data.name = "root"
         let_out(s.rig, s.body, whole)
-        s.fit = fit(s.rig, s.body, whole)
+        unseen = hidden(s.rig, s.body, whole)
+        s.hide = sheet(s.body, unseen)
+        s.fit = fit(s.rig, s.body, whole, unseen=unseen)
         for pose, x in s.fit["poses"].items():
             print("META fit", pose, {k: v for k, v in x.items() if v}, "of", s.fit["covered"])
         s.body.hide_set(False)
@@ -507,13 +511,54 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
     worn.data.update()
 
 
-def fit(rig, body, worn, moves=None):
+def hidden(rig, body, worn):
+    """Which triangles of the skin nobody can see while this is worn: well under it, and far from where it ends."""
+    d = Dressed(rig, body, worn, {}, edge=DEEP)
+    ids, out = d.under["skin"], np.zeros(len(d.p), bool)
+    ways = d.ways["rest"]
+    out[ids] = covered(d.p[ids] - ways[ids] * .3, ways[ids], d.tree(d.q), 15.)
+    # Bare skin borders on an opening. What is left as an island far from any is under cloth too, though it may have come through: an armpit.
+    ends, near = d.ends((d.kind < 2) | (d.q[d.cloth, 2].min(1) > 6)), np.zeros(len(d.p), bool)
+    if ends:
+        near = np.array([ends.find(v)[2] < DEEP for v in d.p])
+    e = np.sort(np.concatenate([d.skin[:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1)
+    e = np.unique(e[~out[e].any(1)], axis=0)
+    label = np.arange(len(d.p))
+    while True:    # every point takes the smallest number among its neighbours, until each island has one
+        new = label.copy()
+        np.minimum.at(new, e[:, 0], label[e[:, 1]])
+        np.minimum.at(new, e[:, 1], label[e[:, 0]])
+        new = new[new]
+        if (new == label).all():
+            break
+        label = new
+    bare = np.zeros(len(d.p), bool)
+    np.logical_or.at(bare, label, near | (d.p[:, 2] > d.p[:, 2].max() * .87))    # nor the head
+    out |= ~bare[label] & (np.bincount(label, minlength=len(label))[label] < .05 * len(d.p))    # a large one is a limb with nothing on
+    return out[d.skin].all(1)
+
+
+def sheet(body, gone, size=2048):
+    """For Unreal, as a picture (its BodyHiddenFaceMap): black where the body may be cut away under this outfit. White is what stays, and a little round it."""
+    tri, corner = triangles(body)
+    uv = corners(body, 0)[corner]
+    skin = uv[..., 0].min(1) >= 1    # the face has the first square, the body the second
+    stays = uv[skin & ~gone]
+    _, white = draw((stays.reshape(-1, 2) - (1, 0)) * size, np.arange(len(stays) * 3).reshape(-1, 3), (size, size), np.ones((len(stays) * 3, 1), np.float32))
+    for _ in range(3):
+        white = white | np.roll(white, 1, 0) | np.roll(white, -1, 0) | np.roll(white, 1, 1) | np.roll(white, -1, 1)
+    return np.repeat(white[..., None].astype(np.float32), 3, 2)
+
+
+def fit(rig, body, worn, moves=None, unseen=None):
     """How many points of the skin under the clothes come out through them when the MetaHuman moves, and of clothes under others. moves: {pose: {bone: 4x4}} to count in
-    those instead of the kit's own. Returns {covered: points of skin, poses: {pose: {skin, clothes: points, deepest: cm, where: {bone: points of skin}}}}."""
+    those instead of the kit's own. unseen: the triangles that hidden() found. Returns {covered: points of skin, poses: {pose: {skin, clothes: points, seen: those of
+    skin that are left when the unseen is cut away, deepest: cm, where: {bone: points of skin}}}}."""
     d, out = Dressed(rig, body, worn, moves), {}
+    left = np.unique(d.skin if unseen is None else d.skin[~unseen])
     for pose in d.moves:
         hits = d.look(pose)
         skin, rest = hits.pop("skin", []), [h for x in hits.values() for h in x]
         bones, count = np.unique(np.array(d.names)[d.wp[[h[0] for h in skin]].argmax(1)] if skin else np.array([], str), return_counts=True)
-        out[pose] = dict(skin=len(skin), clothes=len(rest), deepest=round(max([h[2] for h in skin + rest], default=0), 2), where={str(bones[i]): int(count[i]) for i in np.argsort(-count)[:6]})
+        out[pose] = dict(skin=len(skin), seen=int(np.isin([h[0] for h in skin], left).sum()), clothes=len(rest), deepest=round(max([h[2] for h in skin + rest], default=0), 2), where={str(bones[i]): int(count[i]) for i in np.argsort(-count)[:6]})
     return dict(covered=len(d.under["skin"]), covered_clothes=sum(len(v) for k, v in d.under.items() if k != "skin"), poses=out)
