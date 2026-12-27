@@ -42,7 +42,7 @@ Your agent runs these. You can too.
 | `check` | Builds the person, looks for faults by itself, draws pictures of every side |
 | `import` | Puts them into Unreal and photographs them there |
 
-Everything about a person is in one short file, `humans/<name>.py`; the rest of that folder is made from it and stays out of git. Change a line, run `check` again: a new face takes about a minute, a new outfit about three.
+Everything about a person is in one short file, `humans/<name>.py`; the rest of that folder is made from it and stays out of git. Change a line, run `check` again: a new face takes about 45 seconds, a new outfit about a minute.
 
 ## It checks its own work
 

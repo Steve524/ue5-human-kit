@@ -5,7 +5,7 @@ description: Make or edit photoreal human characters for Unreal Engine 5, built 
 
 # UE5 human
 
-Makes a new person from two parts: a head from a freely licensed AI-made or scanned model, reshaped until it is nobody's, and a dressed MakeHuman body standing exactly like Unreal's mannequin. About 57,000 triangles, four materials, three lower levels. A first build takes about three minutes, a changed face about one.
+Makes a new person from two parts: a head from a freely licensed AI-made or scanned model, reshaped until it is nobody's, and a dressed MakeHuman body standing exactly like Unreal's mannequin. About 57,000 triangles, four materials, three lower levels. A first build takes about one minute, a changed face about 45 seconds; twice that where `bake.dll` does not load.
 
 You write one short file per person, `humans/<who>.py`. Four commands do the rest. Run them from the user's project folder with Python 3.9 or newer; `human.py` stands for `<this skill>/scripts/human.py`.
 
