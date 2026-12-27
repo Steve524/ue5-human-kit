@@ -1,8 +1,8 @@
 """Vera, 38, runs the front desk: dark hair to the shoulders, a warm smile, wine-red knit, grey jeans, flats. Heavier and older than Irma and Nora."""
 
 preset = "Sunita"
-face = dict(mix=dict(Celeste=.25, Jorge=.25), nose_width=1.5, nose_length=-1, cheeks=3, jowls=1.5, double_chin=2, smile=2.5, mouth_width=2, uneven=.5)
-skin = dict(tone=.42, red=.62, wrinkles=.5, marks=.5, flush=.4, shine=.45)
+face = dict(mix=dict(Celeste=.2, Jorge=.25, Lani=.2), nose_width=1.5, nose_length=-1, cheeks=3, jowls=1.5, double_chin=2, smile=4, mouth_width=2, uneven=.5)
+skin = dict(tone=.42, red=.62, wrinkles=.5, marks=1, flush=.4, shine=.45)
 eyes = dict(warm=.95, light=.15, iris=1)
 hair = dict(style="Hair_M_Layered", melanin=.88, redness=.25, white=.04, brows="Eyebrows_M_Full", lashes="Eyelashes_S_Fine")
 

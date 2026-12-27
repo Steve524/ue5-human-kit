@@ -21,7 +21,7 @@ hair = dict(style="Hair_S_Casual", melanin=.6, redness=.3, white=.4, rough=.4, b
     beard and the like: a name, and it takes the head's colour, or a dict(style=..., melanin=...) of its own
 body = dict(gender=0, age=.5, muscle=.5, weight=.5, height=168)    0 to 1 as everywhere in the kit; height in centimetres
 
-look() does face, body, skin and eyes on a character that is open for changes. colour() does hair, on the assembled person.
+look() does face, body, skin and eyes, and dye() the hair, both on a character that is open for changes. colour() is for hair on a person already assembled.
 Without Unreal this file still loads, for EXAMPLES.
 """
 import glob
@@ -174,7 +174,7 @@ def measures(body):
     man, age = body.get("gender", 0), body.get("age", .5)
     old = max(0., age - .5)
     return {"Masculine/Feminine": .75 - 1.95 * man, "Muscularity": (body.get("muscle", .5) - .5) * 4 - .5 + .5 * man - old,
-            "Fat": (body.get("weight", .5) - .5) * 4.2 - .15 + old, "Height": body.get("height", 170.)}
+            "Fat": (body.get("weight", .5) - .5) * 6.5 - .1 + old, "Height": body.get("height", 170.)}
 
 
 def shape(system, character, body):
@@ -240,6 +240,7 @@ def gaze(system, character, eyes):
     for side in ("eye_left", "eye_right"):
         eye = getattr(both, side)
         iris, pupil, white = eye.iris, eye.pupil, eye.sclera
+        iris.global_saturation = 1.2    # Epic's 2 shines like a contact lens in the sun
         if "warm" in eyes:
             iris.primary_color_u = clamp(eyes["warm"])
             iris.secondary_color_u = clamp(eyes["warm"] + .06)
@@ -282,8 +283,25 @@ def dyes(hair):
     return {k: v for k, v in out.items() if v}
 
 
+def dye(system, character, person):
+    """Hair colour before assembly, on a character open for changes whose hair is chosen: what is painted on the skin under brows and beard is baked there with it."""
+    import unreal
+    names, wanted = dict(Melanin="melanin", Redness="redness", Whiteness="white", Roughness="rough"), dyes(person.get("hair", {}))
+    system.assemble_for_preview(character)
+    seen = system.get_preview_collection(character).default_instance    # the character's own collection is never built, and takes no values
+    done = 0
+    for chosen in seen.get_slot_selections():
+        tint = wanted.get(str(chosen.slot_name), {})
+        for value in seen.get_instance_parameters(unreal.MetaHumanPaletteItemPath(chosen.selected_item)) if tint else ():
+            if names.get(str(value.name)) in tint:
+                done += bool(value.set_float(clamp(tint[names[str(value.name)]])))
+    system.on_edit_preview_collection(character)
+    unreal.log(f"HUMAN hair colour: {done} values set")
+    return done
+
+
 def colour(who, person, home=None):
-    """Hair colour on the assembled person's materials: strands, cards, and the hair that is painted on the skin. Assembly itself forgets it."""
+    """Hair colour on the assembled person's materials, for one that was assembled without dye()."""
     import unreal
     lib, edit = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
     home, wanted, done = home or f"/Game/Humans/{who}", dyes(person.get("hair", {})), 0
