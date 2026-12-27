@@ -30,7 +30,7 @@ import metahuman
 import paint
 import person
 from poses import ARMS_DOWN
-from mesh import attribute, corners, export, limit, pieces, places, read, tree_of, triangles
+from mesh import attribute, corners, export, limit, pieces, places, read, soft, tree_of, triangles
 from raster import draw, spread
 
 FOLDER, OUT, FILE, *BARE = sys.argv[sys.argv.index("--") + 1:]    # BARE: a MetaHuman's body from Unreal, to dress that one instead
@@ -553,6 +553,10 @@ def hang(hi, colliders, trousers, slack, buttoned):
     more = paint.step(.55, .30, r[:, 2]) if trousers else paint.step(.22, .34, np.abs(r[:, 0]))  # sleeves and shins get more, to bunch up
     move = (cloth.settle if bake.LIB else in_blender)(sim, colliders, hold, more, slack, trousers) - r
     far = np.linalg.norm(move, axis=1)
+    if bake.LIB and not far.max() < .20:    # seen once in 170 times: some points flew off, and the same again went well
+        print("HANG", hi.name, "went wrong, by", round(float(far.max()), 2), "m: once more")
+        move = cloth.settle(sim, colliders, hold, more, slack, trousers) - r
+        far = np.linalg.norm(move, axis=1)
     print("HANG", hi.name, "mean", round(float(far.mean()), 4), "most", round(float(far.max()), 3), "over 7 cm", int((far > .07).sum()), "of", len(r), "took", round(time.time() - began), "s")
     move *= np.minimum(1, .07 / np.maximum(far, 1e-6))[:, None]
     # Take the grain of the simulation off, then move buttons and other loose bits with the cloth beside them.
@@ -773,22 +777,24 @@ def hemline(s):
     return np.max([np.roll(hem, k) for k in (-1, 0, 1)], 0), turn
 
 
-def flat_waist(trousers, shirt, flesh):
-    """A copy that runs out onto the skin under the shirt's hem. tidy() takes the waistband off later: draped over it, the shirt stood out as if on a shelf."""
-    o = trousers.copy()
-    o.data = trousers.data.copy()
+def padded(flesh, trousers, shirt):
+    """What a shirt hangs over: the body, as much thicker as the trousers make it, and from the shirt's hem up less and less, for tidy() takes the waistband off later.
+    Hung over that, a shirt stood out as if on a shelf; and over a shortened one its hem caught on the edge."""
+    o = flesh.copy()
+    o.data = flesh.data.copy()
     bpy.context.scene.collection.objects.link(o)
-    (hem, turn), p, skin = hemline(places(shirt)), places(o), tree_of(flesh)
-    much = paint.step(.025, .055, p[:, 2] - hem[turn(p)])
-    for i in np.nonzero(much > 0)[0]:
-        q, n, _, _ = skin.find_nearest(Vector(p[i]))
-        p[i] += (np.array(q + n * .001) - p[i]) * much[i]
+    (hem, turn), p, cloth = hemline(places(shirt)), places(o), tree_of(trousers)
+    n = np.empty(len(p) * 3, np.float32)
+    o.data.vertices.foreach_get("normal", n)
+    n, thick = n.reshape(-1, 3), np.zeros(len(p))
+    height = p[:, 2] - hem[turn(p)]
+    for i in np.nonzero((height < .08) & (height > -.30))[0]:
+        while (far := cloth.ray_cast(Vector(p[i] + n[i] * (thick[i] + .0005)), Vector(n[i]), .06 - thick[i])[3]) is not None:    # the outermost: a pocket's flap
+            thick[i] += far + .0005
+    thick = np.maximum(thick, soft(thick, np.array([e.vertices for e in o.data.edges]), 6))
+    p += n * (thick * paint.step(.06, .01, height))[:, None]
     o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if much[v.index] > .8], context="VERTS")    # all of it on the skin would lie crumpled
-    bm.to_mesh(o.data)
-    bm.free()
+    o.data.update()
     return o
 
 
@@ -1219,14 +1225,13 @@ def make(name, spec, humans, targets):
                 meta.outside(hi)
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
-            under = [x for x, k in zip(done, kinds) if k == "trousers"]
-            if meta and under and not tucked:
-                under = [flat_waist(under[0], hi, meta.flesh)]
-            hang(hi, [meta.flesh if meta else done[0], *under], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
+            under = [meta.flesh if meta else done[0], *(x for x, k in zip(done, kinds) if k == "trousers")]
+            pad = padded(*under, hi) if meta and len(under) > 1 and not tucked else None
+            hang(hi, [pad] if pad else under, slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
             if meta:
                 meta.outside(hi)
-                if under and not tucked:
-                    bpy.data.objects.remove(under[0])
+            if pad:
+                bpy.data.objects.remove(pad)
             if meta and slot == "shirt" and not tucked:    # it has sagged into the small of the back
                 meta.fall(hi, spec["slack"]["shirt"])
             if slot == "shirt" and (spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make

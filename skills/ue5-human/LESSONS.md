@@ -54,6 +54,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
 - Collars in strips and a shirt back under the skin: not the shirt's fault. Stood as the mannequin, the body had a hump, because `spine_05` lies 7 cm higher in the mannequin. The back goes there by its two ends, not joint by joint. Draw the body itself after every step before you mend the clothes.
 - Cloth that is outside the skin is inside again once it has been subdivided. Lift the fine mesh too: cloth that starts inside stays inside.
+- A shirt that puffs out round the hips as if over a cushion hung over a waistband that is cut away later. It hangs over the body padded with what stays, in one closed surface: a hem catches on any loose edge there.
 - Its feet are larger: a shoe is made over them like on a last, and the cuffs give way to the shoe, never the shoe to the cuffs.
 - `export_geometry` needs a window: in a commandlet the editor crashes. Use the hidden editor.
 

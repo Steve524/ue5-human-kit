@@ -510,6 +510,9 @@ class Dressed:
                 if not (q and q[3] < LOOSE and (not its or its.find(q[0])[2] > EDGE)):
                     out.append([i])
         out = np.concatenate(out).astype(int)
+        if len(out):    # one or two points alone are no opening
+            all_ = tree(s.q[out])
+            out = np.array([i for i in out if len(all_.find_range(s.q[i], 5.)) > 4], int)
         return tree(s.q[out]) if len(out) else None
 
     def tree(s, q, which=None):
@@ -569,13 +572,16 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
-    over, hem, hidden = d.tree(d.q, d.kind == outer), d.ends(d.kind == outer), set(hidden.tolist())
+    over, hem, hidden = d.tree(d.q, d.kind == outer), d.q[d.part == outer], set(hidden.tolist())
+    beside = tree(hem) if over else None
     for i in np.nonzero(d.part == inner)[0] if over else ():    # last of all what is under stays under
         q, n, _, far = over.find_nearest(Vector(d.q[i]))
         out = (Vector(d.q[i]) - q).dot(n)
-        if hem and i not in hidden and hem.find(q)[2] < EDGE:    # just past the hem: it is seen, and stays
+        if far >= 2:
             continue
-        if far < 2 and abs(out) > .8 * far and out > -2 * UNDER:
+        if i not in hidden and d.q[i, 2] < min(x[0].z for x in beside.find_n(q, 30)) + .2:    # past the hem: it is seen, and stays
+            continue
+        if abs(out) > .8 * far and out > -2 * UNDER:
             d.q[i] -= np.array(n) * (out + 2 * UNDER)
     worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
     worn.data.update()
