@@ -16,7 +16,7 @@ You write one short file per person, `humans/<who>.py`. Four commands do the res
 | `human.py check <who>` | Builds what changed, measures it, draws the pictures, writes the credits |
 | `human.py import <who>` | Brings them into Unreal and takes their picture there |
 
-Needs Blender 5.3 or newer and Unreal Engine 5 with its mannequin content. `people/irma.py` in this skill is a finished, commented person file.
+Needs Blender 5.3 or newer and Unreal Engine 5 with its mannequin content. `people/irma.py` in this skill is a finished, commented person file for long hair; `people/omar.py` is one for short hair and a beard.
 
 ## Make a person
 
@@ -66,4 +66,4 @@ Clothes are the names in `SHIRTS`, `TROUSERS` and `SHOES` at the top of `scripts
 
 ## Limits
 
-Say these before the user finds them. A man's head has not been through this version yet; men's bodies and clothes have. Eyes are painted and do not move; there are no blend shapes, so no lip sync. Hair is solid, with painted strands, and does not swing. No hats, dresses, sleeveless tops or undressing. Clothes come from one free wardrobe. The heads come out best with hair in one smooth mass.
+Say these before the user finds them. Eyes are painted and do not move; there are no blend shapes, so no lip sync. Hair is solid, with painted strands, and does not swing. No hats, dresses, sleeveless tops or undressing. Clothes come from one free wardrobe. The heads come out best with hair in one smooth mass.

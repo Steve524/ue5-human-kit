@@ -435,24 +435,35 @@ def tuck(shirt, deep=.035):
     bm.free()
 
 
-def holes(o):
-    """Openings that are not a neck, a hem or a cuff."""
-    edge, left, out = rims(o, 9), None, []
-    p, left = places(o), set(edge)
+def mend(o, most=.06):
+    """Closes small holes in a shirt, such as an eyelet or a slit at the chest: one would look through the person there. Not a neck, a hem or a cuff: those are wider.
+    Nor the rim of a pocket or a button, which are pieces of their own."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    big = set().union(*[p for p in pieces(bm) if len(p) >= .06 * len(bm.verts)])
+    layer, left, closed = bm.loops.layers.uv[0], {e for e in bm.edges if e.is_boundary and e.verts[0] in big}, 0
     while left:
         todo, ring = [left.pop()], []
         while todo:
-            i = todo.pop()
-            ring.append(i)
-            for j in edge[i]:
-                if j in left:
-                    left.discard(j)
-                    todo.append(j)
-        q = p[ring]
-        c, size = q.mean(0), np.linalg.norm(q.max(0) - q.min(0))
-        if size > .015 and 1.02 < c[2] < 1.40 and abs(c[0]) > .06 and np.abs(c[0]) < .24:
-            out.append((len(ring), [round(float(x), 2) for x in c], round(float(size), 3)))
-    return out
+            e = todo.pop()
+            ring.append(e)
+            for v in e.verts:
+                for x in v.link_edges:
+                    if x in left:
+                        left.discard(x)
+                        todo.append(x)
+        at = np.array([v.co for e in ring for v in e.verts])
+        if len(ring) > 2 and np.linalg.norm(at.max(0) - at.min(0)) < most and all(sum(x in ring for x in v.link_edges) == 2 for e in ring for v in e.verts):
+            uv = {v: next(l[layer].uv.copy() for l in v.link_loops) for e in ring for v in e.verts}
+            new = bmesh.ops.holes_fill(bm, edges=ring, sides=0)["faces"]
+            for f in bmesh.ops.triangulate(bm, faces=new)["faces"]:
+                f.smooth = True
+                for l in f.loops:
+                    l[layer].uv = uv[l.vert]
+            closed += 1
+    print("MENDED", o.name, closed)
+    bm.to_mesh(o.data)
+    bm.free()
 
 
 def park_buttons(o):
@@ -1136,6 +1147,8 @@ def make(name, spec, humans, targets):
             o["facing"] = inside_out(o, done[0])  # pockets and hoods have layers that look inwards by right
             weld(o, .0006 if folder else .0001)
             sew(o)
+            if slot == "shirt":  # trousers have slits that belong there: their pockets
+                mend(o)
             if slot == "trousers":
                 drop_buttons(o)  # under a shirt that hangs over them they only came through it
             park_buttons(o)
@@ -1150,7 +1163,6 @@ def make(name, spec, humans, targets):
                 subdivide(hi, 1)
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
-            print("HOLES", name, slot, holes(o))
             hang(hi, [done[0], *(x for x, k in zip(done, kinds) if k == "trousers")], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
             if slot == "shirt" and (spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)

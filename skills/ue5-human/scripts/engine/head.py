@@ -67,7 +67,7 @@ folder = os.path.join(FOLDER, "sources", SPEC["source"])
 src, S, e, hairy, waste, throat, nape = sources.fitted(folder, KIT)
 X, Y, Z = S.T
 hairy = soft(1. * hairy, e, 14)    # a cropped head's edge fades over a centimetre
-note(src, "hairy", np.repeat(hairy[:, None], 3, 1))
+note(src, "hairy", np.stack([hairy, soft(1. * waste, e, 2), 0 * hairy], 1))
 
 # --- Reshaped: nobody keeps the source's face quite as it was ----------------------------------------------------------------------------------
 F = np.stack([np.abs(X), Y, Z], 1)
@@ -406,7 +406,8 @@ got, seen = draw(k_["uv"] * SIZE, np.arange(len(k_["uv"])).reshape(-1, 3), (SIZE
 spots = got[seen]
 place = spots[:, :3].astype(float)
 col, rough, normal, (hair_,), off = take(src, place, os.path.join(folder, "textures"), ("hairy",))
-hair_ = hair_[:, 0]
+hair_, gone_ = hair_[:, 0], ease(.05, .5, hair_[:, 1]) * (not LONG)    # what was dropped leaves no colour behind on a bare neck, such as a collar's. Under long hair it is hair that lies there
+hair_ = hair_ * (1 - gone_)
 
 # --- Colours: one skin over all of it, the person's own -----------------------------------------------------------------------------------------
 x, y, z = place.T
@@ -417,7 +418,7 @@ if LONG and not (KIT.get("ears")):    # an ear's tip that shows among the hair; 
 if KIT.get("ends"):    # and what hangs beside the neck is hair, not the source's shoulder
     hair_ = np.maximum(hair_, ease(.061, .067, np.hypot(x, y + .010)) * (np.abs(x) > .045) * (z < 1.575))
 over_cut = z - cut_z(y)
-trust = ease(.000, .030, over_cut) * ease(.006, .003, off)
+trust = ease(.000, .030, over_cut) * ease(.006, .003, off) * (1 - gone_)
 hair_ = hair_ if KIT.get("ends") else hair_ * (np.maximum(ease(.008, .004, off), (z > EYES[2] + .03) | (y > .030) & (z > 1.60)) if LONG else ease(.008, .004, off))
 skinny = (hair_ < .05) & (col[:, 0] > col[:, 1] * 1.10) & (grey(col) > .02)
 flat = lambda a, ok: np.median(a[ok], 0)
