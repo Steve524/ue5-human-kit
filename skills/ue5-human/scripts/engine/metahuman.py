@@ -18,6 +18,7 @@ SPINE = ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "
 LIMBS = (("clavicle", "upperarm"), ("upperarm", "lowerarm"), ("lowerarm", "hand"), ("hand", "middle_01"), ("thigh", "calf"), ("calf", "foot"))
 OVER = .3    # centimetres that cloth lies over the skin at least, in every pose of FIT
 EDGE = 1.5    # skin this near to where a garment ends may show
+LOOSE = 7.    # a hem this near to the trousers hangs over them, however loose
 DEEP = 4.    # and this far from there, if no look past the cloth reaches it, it may be left out while the clothes are worn
 UNDER = .1    # and one layer over another
 NEAR = 5.    # and how far round a place that is let out the cloth goes along
@@ -214,6 +215,41 @@ class Meta:
         put(o, out)
         s.outside(o)
 
+    def fall(s, o, slack, top=1.30):
+        """A shirt is not cut to a waist: from the chest and the back it falls to the hem in a line. follow() has drawn it in wherever this body is narrow. The looser
+        it is cut (slack), the straighter it falls; .075 is a man's shirt."""
+        p = places(o)
+        mine = np.nonzero((in_arm(*pulls(o)) < .3) & (p[:, 2] < top))[0]
+        q = p[mine]
+        middle = np.array((0, (q[:, 1].max() + q[:, 1].min()) / 2))
+        off = q[:, :2] - middle
+        far = np.linalg.norm(off, axis=1)
+        parts, low = 36, q[:, 2].min()
+        turn = (np.arctan2(off[:, 1], off[:, 0]) / math.tau % 1) * parts
+        high = ((q[:, 2] - low) / .02).astype(int)
+        rows = high.max() + 1
+        wide = np.zeros((rows, parts))
+        np.maximum.at(wide, (high, turn.astype(int)), far)
+        more = np.zeros_like(wide)
+        for k in range(parts):
+            at = np.nonzero(wide[:, k])[0]
+            for a, b in ((a, b) for a in at for b in at if b > a + 1):    # the straight lines between any two heights: the furthest out counts
+                between = np.arange(a + 1, b)
+                line = wide[a, k] + (wide[b, k] - wide[a, k]) * (between - a) / (b - a)
+                more[between, k] = np.maximum(more[between, k], line - np.where(wide[between, k] > 0, wide[between, k], line))
+        for _ in range(4):    # even, round about and up and down
+            more = (np.roll(more, 1, 1) + 2 * more + np.roll(more, -1, 1)) / 4
+            tall = np.pad(more, ((1, 1), (0, 0)), mode="edge")
+            more = (tall[:-2] + 2 * more + tall[2:]) / 4
+        a, b = turn - .5, np.clip((q[:, 2] - low) / .02 - .5, 0, rows - 1)
+        i, j = np.floor(a).astype(int), np.minimum(b.astype(int), rows - 2)
+        u, v = a - i, b - j
+        much = (more[j, i % parts] * (1 - u) + more[j, (i + 1) % parts] * u) * (1 - v) + (more[j + 1, i % parts] * (1 - u) + more[j + 1, (i + 1) % parts] * u) * v
+        k = min(1, slack / .075)
+        p[mine, :2] += off / far[:, None] * (much * k)[:, None]
+        put(o, p)
+        print("META falls from the chest: out by up to", round(float(much.max() * k), 3), "m at the waist")
+
     def outside(s, o):
         """Puts cloth outside the skin before it is hung, or it stays inside: what lies too deep, and the cloth round it along with it."""
         out, side = places(o), s.limb(o)
@@ -347,7 +383,9 @@ class Meta:
         bpy.data.objects.remove(s.flesh)
         bpy.data.objects.remove(s.skeleton)
         s.rig.name = s.rig.data.name = "root"
+        cut_shafts(whole)
         let_out(s.rig, s.body, whole)
+        keep_knees(s.rig, whole)
         unseen = hidden(s.rig, s.body, whole)
         s.hide = sheet(s.body, unseen)
         s.fit = fit(s.rig, s.body, whole, unseen=unseen)
@@ -437,8 +475,8 @@ class Dressed:
         shown = lambda v: ends and ends.find(v)[2] < edge
         s.under = {"skin": np.array([i for i, (v, w) in enumerate(zip(s.p, n)) if (hit(every, v, w, 6.) or back(every, v, w, reach)) and not shown(v)], int)}
         for a, b in ((2, 1), (1, 0), (0, 1)):    # shoes under trousers, trousers under a shirt, or the shirt tucked into them
-            t = s.tree(s.q, s.kind == b)
-            s.under[a, b] = np.array([i for i in np.nonzero(part == a)[0] if t and hit(t, s.q[i], m[i], 6.)], int)
+            t, hem = s.tree(s.q, s.kind == b), s.ends(s.kind == b) if a == 2 else None
+            s.under[a, b] = np.array([i for i in np.nonzero(part == a)[0] if t and (hit(t, s.q[i], m[i], 6.) or hem and hem.find(s.q[i])[2] > reach and back(t, s.q[i], m[i], reach))], int)    # a boot may be out already; right at the hem it is to be seen
 
     def pulls(s, o):
         w, groups = pulls(o)
@@ -464,16 +502,19 @@ class Dressed:
         return tree(s.q[ids]) if len(ids) else None
 
     def openings(s):
-        """Where one can look in: the edges of what is worn, but not a hem over trousers, nor the waistband under it. Of shoes only the top: their soles and laces are
+        """Where one can look in: the edges of what is worn, but not a hem over trousers, nor the waistband under it, nor a boot inside them. Of shoes only the top: their soles and laces are
         full of edges."""
-        out = [s.rim((s.kind == 2) & (s.q[s.cloth, 2].min(1) > 6))]
-        for a, b in ((0, 1), (1, 0)):
-            ids, other, its = s.rim(s.kind == a), s.tree(s.q, s.kind == b), s.ends(s.kind == b)
+        out = []
+        for a, b in ((0, 1), (1, 0), (2, 1)):
+            ids, other, its = s.rim((s.kind == a) & (a < 2 or s.q[s.cloth, 2].min(1) > 6)), s.tree(s.q, s.kind == b), s.ends(s.kind == b)
             for i in ids:
                 q = other and other.find_nearest(Vector(s.q[i]))
-                if not (q and q[3] < 3 and (not its or its.find(q[0])[2] > EDGE)):
+                if not (q and q[3] < LOOSE and (not its or its.find(q[0])[2] > EDGE)):
                     out.append([i])
         out = np.concatenate(out).astype(int)
+        if len(out):    # one or two points alone are no opening
+            all_ = tree(s.q[out])
+            out = np.array([i for i in out if len(all_.find_range(s.q[i], 5.)) > 4], int)
         return tree(s.q[out]) if len(out) else None
 
     def tree(s, q, which=None):
@@ -496,6 +537,53 @@ class Dressed:
             flesh = BVHTree.FromPolygons(s.stood[pose].tolist(), s.skin.tolist())
             out["skin"] = [h for h in out["skin"] if flesh.ray_cast(Vector(s.stood[pose][h[0]] + s.ways[pose][h[0]] * .05), Vector(s.ways[pose][h[0]]), FOLD)[1] is None]
         return out
+
+
+def cut_shafts(whole, inside=5.):
+    """Takes away what of a boot stands inside a trouser leg, but for `inside` centimetres above the hem: nobody sees it, and it came through at the calf."""
+    slots, slot = [m.name for m in whole.data.materials], np.zeros(len(whole.data.vertices), int)
+    if not {"clothes", "shoes"} <= set(slots):
+        return
+    for f in whole.data.polygons:
+        slot[list(f.vertices)] = f.material_index
+    p, second = places(whole), np.array([c.color[1] for c in whole.data.color_attributes["Parts"].data]) > .5
+    gone = np.zeros(len(p), bool)
+    for sign in (1, -1):
+        low = (p[:, 0] * sign > 0) & (p[:, 2] < 60)
+        boot, leg = np.nonzero(low & (slot == slots.index("shoes")))[0], np.nonzero(low & (slot == slots.index("clothes")) & second)[0]
+        if not len(boot) or not len(leg):
+            continue
+        middle = (p[leg, :2].max(0) + p[leg, :2].min(0)) / 2
+        turn = lambda q: ((np.arctan2(*(q[:, :2] - middle).T[::-1]) / math.tau + 1) * 12).astype(int) % 12
+        hem = np.array([p[leg[turn(p[leg]) == k], 2].min(initial=60.) for k in range(12)])
+        hem = np.max([np.roll(hem, k) for k in (-1, 0, 1)], 0)
+        gone[boot] = p[boot, 2] > hem[turn(p[boot])] + inside
+    bm = bmesh.new()
+    bm.from_mesh(whole.data)
+    bm.verts.ensure_lookup_table()
+    faces = [f for f in bm.faces if all(gone[v.index] for v in f.verts)]
+    print("META shafts:", len(faces), "faces of the shoes stood inside the trousers")
+    bmesh.ops.delete(bm, geom=faces, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(whole.data)
+    bm.free()
+
+
+def keep_knees(rig, whole, above=12., below=9.):
+    """Marks the front of the knees, in blue: Unreal's coarser levels keep every point whose neighbour has another colour (bLockColorBounaries). It thins cloth as it
+    rests, where a knee is flat, and then the bent knee came through. Red goes: on shoes it differs from point to point, and would hold them all."""
+    p, colours = places(whole), whole.data.color_attributes["Parts"].data
+    c = np.empty(len(p) * 4, np.float32)
+    colours.foreach_get("color", c)
+    c = c.reshape(-1, 4)
+    c[:, 0] = c[:, 2] = 0
+    held = np.zeros(len(p), bool)
+    for t, sign in (("_l", 1), ("_r", -1)):
+        knee = rig.data.bones["calf" + t].head_local
+        held |= (c[:, 1] > .5) & (p[:, 0] * sign > 0) & (p[:, 2] < knee.z + above) & (p[:, 2] > knee.z - below) & (p[:, 1] < knee.y + 1)
+    c[held, 2] = np.random.default_rng(1).uniform(.2, 1, held.sum())
+    colours.foreach_set("color", c.ravel())
+    print("META points held at the knees:", int(held.sum()))
 
 
 def let_out(rig, body, worn, turns=5, step=.5, most=2.):
@@ -533,13 +621,16 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
-    over, hem, hidden = d.tree(d.q, d.kind == outer), d.ends(d.kind == outer), set(hidden.tolist())
+    over, hem, hidden = d.tree(d.q, d.kind == outer), d.q[d.part == outer], set(hidden.tolist())
+    beside = tree(hem) if over else None
     for i in np.nonzero(d.part == inner)[0] if over else ():    # last of all what is under stays under
         q, n, _, far = over.find_nearest(Vector(d.q[i]))
         out = (Vector(d.q[i]) - q).dot(n)
-        if hem and i not in hidden and hem.find(q)[2] < EDGE:    # just past the hem: it is seen, and stays
+        if far >= 2:
             continue
-        if far < 2 and abs(out) > .8 * far and out > -2 * UNDER:
+        if i not in hidden and d.q[i, 2] < min(x[0].z for x in beside.find_n(q, 30)) + .2:    # past the hem: it is seen, and stays
+            continue
+        if abs(out) > .8 * far and out > -2 * UNDER:
             d.q[i] -= np.array(n) * (out + 2 * UNDER)
     worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
     worn.data.update()
