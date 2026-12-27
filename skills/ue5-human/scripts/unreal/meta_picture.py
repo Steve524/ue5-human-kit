@@ -10,6 +10,7 @@ Nothing is saved to the project: the level and the floor's material are new ones
 import glob
 import json
 import os
+import re
 import time
 import traceback
 
@@ -22,17 +23,18 @@ IDLE = "MM_Idle"
 FPS, WIDE, HIGH = 30, 960, 1200
 SETTLE = 2.    # seconds of their time before the first frame, for hair to come to rest and light to gather
 # view: (camera from, camera to, field of view), in centimetres; the person faces +Y
-STILLS = {"face": ((18, 95, 160), (0, 5, 153), 28), "near": ((60, 150, 165), (0, 0, 138), 34), "front": ((50, 520, 115), (0, 0, 86), 22), "back": ((-70, -520, 125), (0, 0, 86), 22)}
+STILLS = {"face": ((18, 95, 160), (0, 5, 153), 28), "near": ((60, 150, 165), (0, 0, 138), 34), "front": ((50, 520, 115), (0, 0, 85), 20), "back": ((-70, -520, 125), (0, 0, 85), 20)}
 LAYERS = {"body": "body", "hair": "body hair", "clothes": "clothes", "all": "body hair clothes"}    # picture: what is seen in it
-CLIPS = {"walk": ("Walk/MF_Unarmed_Walk_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 86), 22), "side": ((-520, 0, 105), (0, 0, 86), 22)}),
+CLIPS = {"walk": ("Walk/MF_Unarmed_Walk_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 85), 20), "side": ((-520, 0, 105), (0, 0, 85), 20)}),
          "run": ("Jog/MF_Unarmed_Jog_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 84), 23), "side": ((-520, 0, 105), (0, 0, 84), 23)}),
-         "turn": (IDLE, {"front": ((0, 520, 115), (0, 0, 86), 22)})}
+         "turn": (IDLE, {"front": ((0, 520, 115), (0, 0, 85), 20)})}
 GROUND = """float2 at = abs(frac(P.xy * SIZE / Every + .5) - .5) * Every;
 float2 soft = max(fwidth(P.xy * SIZE), .01);
 float2 line2 = 1 - smoothstep(.35, .35 + soft, at);
 return lerp(float3(.20, .195, .185), float3(.13, .127, .12), max(line2.x, line2.y)) * (1 - Far);"""
 BACKDROP = (.21, .215, .22)
 FLOOR = 400    # metres
+STIFF = .15    # how hard hair is to bend; MetaHumans come with .01
 
 
 def spawn(kind, at=(0, 0, 0), turn=(0, 0, 0), tag=None):
@@ -82,6 +84,27 @@ def backdrop(node, link):
     yield node("Constant3Vector", constant=unreal.LinearColor(*BACKDROP)), "MP_EMISSIVE_COLOR"
 
 
+def calm(person):
+    """Hair as MetaHumans have it is so limp that a walk throws it about and a run lays it over the face. Stiffer, it swings.
+
+    Before play only: in play the hair would vanish. Leaves alone hair that does not move, is stiffer already, or was set by somebody."""
+    for n in range(len(person.get_components_by_class(unreal.GroomComponent))):
+        hair = person.get_components_by_class(unreal.GroomComponent)[n]
+        asset, now = hair.get_editor_property("groom_asset"), hair.get_editor_property("simulation_settings").copy()
+        groups = [g.export_text() for g in asset.get_editor_property("hair_groups_physics")] if asset else []    # their values are closed to Python, but not their text
+        limp = [g for g in groups if "EnableSimulation=True" in g and float(re.search(r"BendStiffness=([\d.]+)", g)[1]) < STIFF]
+        if not limp or now.get_editor_property("override_settings"):
+            continue
+        own = {k: float(re.search(rf"\b{v}=([\d.]+)", limp[0])[1]) for k, v in dict(stretch_damping="StretchDamping", stretch_stiffness="StretchStiffness", static_friction="StaticFriction", kinetic_friction="KineticFriction", strands_viscosity="StrandsViscosity", collision_radius="CollisionRadius").items()}
+        for part, values in dict(simulation_setup=dict(linear_velocity_scale=.3, angular_velocity_scale=.3), solver_settings=dict(enable_simulation=True), material_constraints=dict(own, bend_stiffness=STIFF, bend_damping=.1)).items():
+            x = now.get_editor_property(part).copy()
+            for k, v in values.items():
+                x.set_editor_property(k, v)
+            now.set_editor_property(part, x)
+        now.set_editor_property("override_settings", True)
+        hair.set_editor_property("simulation_settings", now)
+
+
 def scene():
     """Soft daylight, the same for everybody."""
     unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
@@ -123,6 +146,7 @@ def scene():
     if not blueprint:
         raise RuntimeError(f"{BLUEPRINT} is not in this project")
     person = spawn(blueprint, tag="person")
+    calm(person)
     # Now and not in play: every property set on a blueprint's part builds all its parts anew, and those in hand are rubbish from then on
     for kind, k, v in ((unreal.SkeletalMeshComponent, "visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES),    # a hidden body still has to lead the clothes
                        (unreal.LODSyncComponent, "forced_lod", 0)):
@@ -220,7 +244,6 @@ class Film:
             raise RuntimeError(f"no {ANIMS + anim} in this project")
         s.body.play_animation(a, True)    # override_animation_data would only take the first one it is given
         s.body.set_play_rate(0)    # it stands still but for what pose() says
-        s.fresh = True
         s.length = a.get_play_length()
         s.count = max(round(s.length * FPS), 1)
         s.way = [unreal.AnimPoseExtensions.get_bone_pose(unreal.AnimPoseExtensions.get_anim_pose_at_time(a, s.length * k / s.count, unreal.AnimPoseEvaluationOptions()), "root", unreal.AnimPoseSpaces.WORLD).translation.y for k in range(s.count + 1)]
@@ -231,11 +254,6 @@ class Film:
         """The k-th frame, below zero for those before the first: the person on the spot, the ground passing under them just as fast as the animation walks."""
         turns, k = divmod(k, s.count)
         s.body.set_position(s.length * k / s.count, False)
-        if s.fresh is False:    # the jump from the last animation's pose would throw the hair about: let it start from this one
-            for g in s.hair:
-                g.reset_simulation()
-            s.fresh = None
-        s.fresh = s.fresh and False
         s.floor.set_actor_location(unreal.Vector(0, -(turns * (s.way[-1] - s.way[0]) + s.way[k] - s.way[0]), 0), False, True)
 
     def ready(s):
@@ -276,7 +294,7 @@ class Film:
         s.animate(anim)
         s.aim(views)
         feet = []
-        before = -(-round(SETTLE * FPS) // s.count) * s.count if name != "turn" else round(SETTLE * FPS)
+        before = -(-round(SETTLE * FPS) // s.count) * s.count    # whole turns, so that nothing jumps: a jump tangles the hair, and reset_simulation() can blow it up
         for k in range(-before, s.count):
             s.pose(k)
             if name == "turn":
