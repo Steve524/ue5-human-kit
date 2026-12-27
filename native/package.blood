@@ -1,0 +1,5 @@
+Package {
+    name: "bake"
+    caps: [.Scheduler]
+    ffi: Ffi { symbols: ["bake_*"] }
+}

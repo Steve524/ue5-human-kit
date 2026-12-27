@@ -8,6 +8,8 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+import bake
+
 
 def places(o):
     """Where every point is, (n, 3)."""
@@ -167,6 +169,30 @@ def alone(*objects):
 
 def tree_from(o):
     return BVHTree.FromPolygons([Vector(v) for v in places(o)], [list(f.vertices) for f in o.data.polygons])
+
+
+def nearest(p, corners, spots):
+    """The triangle nearest to each spot, the shares of its three corners in the nearest place on it, and how far off that is."""
+    if bake.LIB:
+        out = np.empty((len(spots), 4), np.float32)
+        bake.call("bake_nearest", bake.of(p), bake.of(corners, np.int32), bake.of(spots), out)
+        v, w = out[:, 1].astype(float), out[:, 2].astype(float)
+        return out[:, 0].astype(int), np.stack([1 - v - w, v, w], 1), out[:, 3]
+    tree = BVHTree.FromPolygons(p.tolist(), corners.tolist())
+    hit = [tree.find_nearest(v) for v in spots.tolist()]
+    tri, q, off = np.array([x[2] for x in hit]), np.array([x[0] for x in hit]), np.array([x[3] for x in hit])
+    A, B, C = (p[corners[tri, j]].astype(float) for j in range(3))
+    n = np.cross(B - A, C - A)
+    d = np.maximum((n * n).sum(1), 1e-18)
+    u, v = np.clip((np.cross(C - B, q - B) * n).sum(1) / d, 0, 1), np.clip((np.cross(A - C, q - C) * n).sum(1) / d, 0, 1)
+    w = np.stack([u, v, np.clip(1 - u - v, 0, 1)], 1)
+    return tri, w / w.sum(1, keepdims=True), off
+
+
+def onto(p, corners, spots):
+    """The place on a mesh nearest to each spot, and how far off it is."""
+    tri, w, off = nearest(p, corners, spots)
+    return (p[corners[tri]] * w[..., None]).sum(1), off
 
 
 def corners_of(o, uv):

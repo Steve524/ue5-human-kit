@@ -62,7 +62,10 @@ Everything about a person is in one short file, `humans/<name>.py`; the rest of 
 pip install numpy hypothesis pytest
 python -m pytest tests                                            # rules, in seconds
 python tests/faults.py <blender> humans/irma humans/irma.py       # puts faults into a finished person: are they found?
+sh native/build.sh                                                # after a change to native/
 ```
+
+The slow parts, cloth and painting, are written in [Blood](https://github.com/anomalyco/blood) in `native/` and shipped built, as `bake.dll`, so nobody has to install a compiler. It is for 64-bit Windows. Everywhere else the kit falls back on Blender's cloth and numpy: about twice as slow, and clothes fold a little differently.
 
 ## Thanks
 

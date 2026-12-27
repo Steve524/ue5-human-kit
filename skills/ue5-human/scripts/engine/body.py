@@ -24,6 +24,8 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bake
+import cloth
 import paint
 import person
 from poses import ARMS_DOWN
@@ -482,6 +484,47 @@ def park_buttons(o):
     bm.free()
 
 
+def in_blender(sim, colliders, hold, more, slack, trousers):
+    """What cloth.settle does, by Blender's own cloth: ten times slower, for computers that cannot run ours."""
+    scene = bpy.context.scene
+    held, arms = sim.vertex_groups.new(name="held"), sim.vertex_groups.new(name="arms")
+    for group, much in ((held, hold), (arms, more)):
+        for i in np.nonzero(much > .01)[0]:
+            group.add([int(i)], float(much[i]), "REPLACE")
+    for c in colliders:
+        c.modifiers.new("Collision", "COLLISION")
+        c.collision.thickness_outer = .002
+        c.collision.cloth_friction = 12
+    m = sim.modifiers.new("Cloth", "CLOTH")
+    k = m.settings
+    k.quality = 5
+    k.mass = .25
+    k.air_damping = 2
+    k.tension_stiffness = k.compression_stiffness = 25
+    k.tension_damping = k.compression_damping = 8
+    k.shear_stiffness = 5
+    k.bending_model = "ANGULAR"
+    k.bending_stiffness = 1.2 if trousers else .5
+    k.bending_damping = .5
+    k.vertex_group_mass = "held"
+    k.vertex_group_shrink = "arms"
+    k.shrink_min, k.shrink_max = -slack, -slack * 1.6 - .02
+    m.collision_settings.distance_min = .0025
+    m.collision_settings.collision_quality = 2
+    m.collision_settings.use_self_collision = not trousers
+    m.collision_settings.self_distance_min = .002
+    m.point_cache.frame_start, m.point_cache.frame_end = 1, FRAMES
+    for f in range(1, FRAMES + 1):
+        scene.frame_set(f)
+    after = sim.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    q = np.empty(len(hold) * 3, np.float32)
+    after.data.vertices.foreach_get("co", q)
+    for c in colliders:
+        c.modifiers.remove(c.modifiers["Collision"])
+    scene.frame_set(1)
+    return q.reshape(-1, 3)
+
+
 def hang(hi, colliders, trousers, slack, buttoned):
     """Lets a garment, cut too big by `slack`, settle on the body, so it folds as cloth does. Everything is in metres here."""
     scene, began = bpy.context.scene, time.time()
@@ -505,44 +548,9 @@ def hang(hi, colliders, trousers, slack, buttoned):
         hold = np.clip((r[:, 2] - 1.445) / .03, 0, 1) * (np.abs(r[:, 0]) < .13) + np.clip((np.abs(r[:, 0]) - (reach - .022)) / .012, 0, 1)
         if buttoned:  # the front stays shut
             hold = np.maximum(hold, .5 * (np.abs(r[:, 0]) < .028) * (r[:, 1] < -.03))
-    held = sim.vertex_groups.new(name="held")
-    for i, h in enumerate(np.clip(hold, 0, 1)):
-        if h > .01:
-            held.add([i], float(h), "REPLACE")
-    for c in colliders:
-        c.modifiers.new("Collision", "COLLISION")
-        c.collision.thickness_outer = .002
-        c.collision.cloth_friction = 12
-    m = sim.modifiers.new("Cloth", "CLOTH")
-    k = m.settings
-    k.quality = 5
-    k.mass = .25
-    k.air_damping = 2
-    k.tension_stiffness = k.compression_stiffness = 25
-    k.tension_damping = k.compression_damping = 8
-    k.shear_stiffness = 5
-    k.bending_model = "ANGULAR"
-    k.bending_stiffness = 1.2 if trousers else .5
-    k.bending_damping = .5
-    k.vertex_group_mass = "held"
-    arms = sim.vertex_groups.new(name="arms")  # sleeves and shins get more, to bunch up
-    for i, (x, _, z) in enumerate(r):
-        w = float(paint.step(.55, .30, z) if trousers else paint.step(.22, .34, abs(x)))
-        if w > .01:
-            arms.add([i], w, "REPLACE")
-    k.vertex_group_shrink = "arms"
-    k.shrink_min, k.shrink_max = -slack, -slack * 1.6 - .02
-    m.collision_settings.distance_min = .0025
-    m.collision_settings.collision_quality = 2
-    m.collision_settings.use_self_collision = not trousers
-    m.collision_settings.self_distance_min = .002
-    m.point_cache.frame_start, m.point_cache.frame_end = 1, FRAMES
-    for f in range(1, FRAMES + 1):
-        scene.frame_set(f)
-    after = sim.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    q = np.empty(len(r) * 3, np.float32)
-    after.data.vertices.foreach_get("co", q)
-    move = q.reshape(-1, 3) - r
+    hold = np.clip(hold, 0, 1)
+    more = paint.step(.55, .30, r[:, 2]) if trousers else paint.step(.22, .34, np.abs(r[:, 0]))  # sleeves and shins get more, to bunch up
+    move = (cloth.settle if bake.LIB else in_blender)(sim, colliders, hold, more, slack, trousers) - r
     far = np.linalg.norm(move, axis=1)
     print("HANG", hi.name, "mean", round(float(far.mean()), 4), "most", round(float(far.max()), 3), "over 7 cm", int((far > .07).sum()), "of", len(r), "took", round(time.time() - began), "s")
     move *= np.minimum(1, .07 / np.maximum(far, 1e-6))[:, None]
@@ -580,9 +588,6 @@ def hang(hi, colliders, trousers, slack, buttoned):
     hi.data.vertices.foreach_set("co", out.astype(np.float32).ravel())
     hi.data.update()
     bpy.data.objects.remove(sim)
-    for c in colliders:
-        c.modifiers.remove(c.modifiers["Collision"])
-    scene.frame_set(1)
 
 
 def lines(o):
@@ -769,19 +774,20 @@ def tidy(done, kinds, tucked):
         low = (abs(s[:, 0]) < .20) & (s[:, 2] < 1.25)
         hem = np.array([s[low & (turn(s) == k), 2].min(initial=1.2) for k in range(24)])
         hem = np.max([np.roll(hem, k) for k in (-1, 0, 1)], 0)
-        gone = np.nonzero(p[:, 2] > hem[turn(p)] + .045)[0]
+        gone = p[:, 2] > hem[turn(p)] + .045
         bm = bmesh.new()
         bm.from_mesh(trousers.data)
         bm.verts.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[bm.verts[i] for i in gone], context="VERTS")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if gone[v.index] and all(gone[e.other_vert(v).index] for e in v.link_edges)], context="VERTS")  # a point takes its triangles along, and large ones reach below the hem
         bm.to_mesh(trousers.data)
         bm.free()
         p, over = places(trousers), tree_of(shirt)
         for i in np.nonzero(p[:, 2] > hem[turn(p)] - .01)[0]:  # and what is left there lies under the shirt
             q, n, _, d = over.find_nearest(Vector(p[i]))
             out = (Vector(p[i]) - q).dot(n)
-            if d < .03 and out > -.005:
-                p[i] -= np.array(n) * (out + .005)
+            deep = .015 if p[i, 2] > hem[turn(p[i:i + 1])[0]] + .045 else .005  # the ragged top edge well under
+            if d < .03 and out > -deep:
+                p[i] -= np.array(n) * (out + deep)
         trousers.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         trousers.data.update()
     trees = [tree_of(o) for o in (shirt, trousers)]

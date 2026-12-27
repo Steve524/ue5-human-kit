@@ -1,0 +1,137 @@
+namespace bake
+
+/// How the cloth behaves. Lengths in metres, times in seconds.
+@derive(Copy)
+priv struct Cloth {
+    steps: u64
+    turns: u64
+    tick: f32
+    mass: f32
+    damp: f32
+    air: f32
+    hold: f32
+    thick: f32
+    rub: f32
+    squeeze: f32
+    share: f32
+}
+
+/// Lets a garment settle on a body. Implicit Euler; each step is solved by letting every point find its own best place among where its neighbours
+/// were a turn ago, so all points can be done at once and the answer does not depend on how many cores there are.
+/// rest: where points start. held: 0 free to 1 fixed. Springs of point i are first[i] .. first[i + 1]: to which point, how stiff (N/m), how long.
+@export("bake_hang")
+pub fn bake_hang(rest: [f32], held: [f32], first: [i32], to: [i32], stiff: [f32], long: [f32], body: [f32], corners: [i32], normals: [f32], how: [f32], mut out: [f32]) -> i32 {
+    let c = Cloth { steps: how[0].to_u64(), turns: how[1].to_u64(), tick: how[2], mass: how[3], damp: how[4], air: how[5], hold: how[6], thick: how[7], rub: how[8], squeeze: how[9], share: how[10] }
+    let many = held.len()
+    let tree = Tree.of(body, corners)
+    let zero = std.simd.f32x4.splat(0.0)
+    let start: Vec<simd<f32, 4>> = [at(rest, i) for i in 0..many]
+    let was = start.clone()
+    let now = start.clone()
+    let next = start.clone()
+    let goal = start.clone()
+    let touch: Vec<Touch> = Vec.filled(many, Touch { at: zero, out: zero, on: false, last: NOWHERE })
+    let inert = c.mass / (c.tick * c.tick)
+    let fall = std.simd.f32x4.from_array([0.0, 0.0, -9.81 * c.tick * c.tick, 0.0])
+    let keep = 1.0 / (1.0 + c.air * c.tick)
+    provide { std.tasks.PoolTasks } {
+        for _ in 0..c.steps {
+            std.tasks.par_for_chunks_mut(mut goal, 2048) { k, part =>
+                for j in 0..part.len() {
+                    let i = k * 2048 + j
+                    part[j] = now[i] + scaled(now[i] - was[i], keep) + fall
+                }
+            }
+            std.tasks.par_for_chunks_mut(mut touch, 512) { k, part =>
+                for j in 0..part.len() {
+                    let i = k * 512 + j
+                    if held[i] < 1.0 { part[j] = touched(tree, corners, normals, now[i], part[j].last) }
+                }
+            }
+            let old = was.view_of_mut()
+            old.copy_from(now.view_of())
+            for _ in 0..c.turns {
+                std.tasks.par_for_chunks_mut(mut next, 512) { k, part =>
+                    for j in 0..part.len() {
+                        let i = k * 512 + j
+                        if held[i] >= 1.0 { continue }
+                        // Newton's step for this point alone: the pull on it, and how that changes as it moves (a symmetric 3 x 3).
+                        let x = now[i]
+                        let soft = inert + c.hold * held[i]
+                        let pull = scaled(goal[i] - x, inert) + scaled(start[i] - x, c.hold * held[i])
+                        let xx = std.simd.f32x4.splat(0.0)
+                        let xy = xx
+                        for s in first[i].to_u64()..first[i + 1].to_u64() {
+                            let n = to[s].to_u64()
+                            let d = now[n] - x
+                            let l = std.f32.max(dot(d, d).sqrt(), 1e-9)
+                            let w = scaled(d, 1.0 / l)
+                            let slip = dot(d - (was[n] - was[i]), w)
+                            let k = if l < long[s] { stiff[s] * c.squeeze } else { stiff[s] }
+                            let slow = c.damp * k / c.tick
+                            let bent = k * std.f32.max(0.0, 1.0 - long[s] / l)
+                            let along = k + slow - bent
+                            pull += scaled(w, k * (l - long[s]) + slow * slip)
+                            soft += bent
+                            let a = w.to_array()
+                            let kw = scaled(w, along)
+                            xx += kw * w
+                            xy += kw * std.simd.f32x4.from_array([a[1], a[2], a[0], 0.0])
+                        }
+                        let p = x + scaled(solved(xx, xy, soft, pull), c.share)
+                        let t = touch[i]
+                        if t.on {
+                            let deep = c.thick - dot(p - t.at, t.out)
+                            if deep > 0.0 {
+                                p += scaled(t.out, deep)
+                                let moved = p - was[i]
+                                let slid = moved - scaled(t.out, dot(moved, t.out))
+                                let far = dot(slid, slid).sqrt()
+                                if far > 0.0 { p -= scaled(slid, std.f32.min(1.0, c.rub * deep / far)) }
+                            }
+                        }
+                        part[j] = p
+                    }
+                }
+                std.mem.swap(mut now, mut next)
+            }
+        }
+    }
+    for i in 0..many {
+        let p = now[i].to_array()
+        for j in 0..3 { out[i * 3 + j] = p[j] }
+    }
+    0
+}
+
+/// What a point leans on: a plane through the nearest place of the body.
+@derive(Copy)
+priv struct Touch {
+    at: simd<f32, 4>
+    out: simd<f32, 4>
+    on: bool
+    last: u64
+}
+
+priv fn touched(tree: Tree, corners: [i32], normals: [f32], x: simd<f32, 4>, last: u64) -> Touch {
+    let h = tree.nearest(x, 0.0016, last)
+    if h.id == NOWHERE { return Touch { at: x, out: x, on: false, last: last } }
+    let i = tree.tris[h.id].id * 3
+    let n = scaled(at(normals, corners[i].to_u64()), 1.0 - h.v - h.w) + scaled(at(normals, corners[i + 1].to_u64()), h.v) + scaled(at(normals, corners[i + 2].to_u64()), h.w)
+    Touch { at: h.at, out: scaled(n, 1.0 / std.f32.max(dot(n, n).sqrt(), 1e-9)), on: true, last: h.id }
+}
+
+/// Solves (soft I + the symmetric matrix with diagonal xx and xy, yz, zx beside it) d = pull.
+@inline
+priv fn solved(xx: simd<f32, 4>, xy: simd<f32, 4>, soft: f32, pull: simd<f32, 4>) -> simd<f32, 4> {
+    let d = xx.to_array()
+    let o = xy.to_array()
+    let a = std.simd.f32x4.from_array([d[0] + soft, o[0], o[2], 0.0])
+    let b = std.simd.f32x4.from_array([o[0], d[1] + soft, o[1], 0.0])
+    let c = std.simd.f32x4.from_array([o[2], o[1], d[2] + soft, 0.0])
+    let bc = cross(b, c)
+    let all = 1.0 / dot(a, bc)
+    let p = cross(c, a)
+    let q = cross(a, b)
+    scaled(std.simd.f32x4.from_array([dot(bc, pull), dot(p, pull), dot(q, pull), 0.0]), all)
+}

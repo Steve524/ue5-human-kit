@@ -1,0 +1,296 @@
+namespace bake
+
+// The kit's raster.py and paint.py in Blood. Each does the same sums in the same order and width as the numpy it stands in for, so the answers are
+// the same to the last bit; tests/test_rules.py holds them to that.
+
+/// Which triangle is seen at each pixel, or -1. Corners in pixels, two numbers each, three to a triangle. A later one covers an earlier one, small ones
+/// before large ones; with `depth`, a number for each corner, the highest does.
+@export("bake_cover")
+pub fn bake_cover(p: [f32], depth: [f32], wide: u64, mut out: [i32]) -> i32 {
+    let many = p.len() / 6
+    let high = out.len() / wide
+    let all: Vec<Patch> = []
+    let size: u64 = 4
+    let widest: u64 = 1
+    let first: Vec<Patch> = Vec.with_capacity(many)
+    for i in 0..many {
+        let t = p[i * 6..i * 6 + 6]
+        let fine = true
+        for v in t { if !(v.abs() <= 20000.0) { fine = false } }
+        if !fine { continue }
+        let x0 = low(t[0], t[2], t[4], wide)
+        let y0 = low(t[1], t[3], t[5], high)
+        let span = std.num.max(top(t[0], t[2], t[4], wide) - x0, top(t[1], t[3], t[5], high) - y0) + 1
+        widest = std.num.max(widest, span)
+        let area = (t[2] - t[0]) * (t[5] - t[1]) - (t[3] - t[1]) * (t[4] - t[0])
+        if area.abs() > 1e-9 { first.push(Patch { id: i, x: x0, y: y0, span: span, area: area.to_f64() }) }
+    }
+    let under: u64 = 0
+    loop {
+        for t in first {
+            if t.span > under && t.span <= size { all.push(Patch { id: t.id, x: t.x, y: t.y, span: size, area: t.area }) }
+        }
+        if size >= widest { break }
+        under = size
+        size *= 2
+    }
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, wide * 16) { k, part =>
+            let from = k * 16
+            let to = from + part.len() / wide
+            let best: Vec<f32> = Vec.filled(if depth.len() > 0 { part.len() } else { 0 }, -1e9)
+            for i in 0..part.len() { part[i] = -1 }
+            for t in all {
+                if t.y >= to || t.y + t.span <= from { continue }
+                for y in std.num.max(t.y, from)..std.num.min(t.y + t.span, to) {
+                    for x in t.x..std.num.min(t.x + t.span, wide) {
+                        let s = shares(p, t.id, t.area, x, y)
+                        if !(s.u >= -0.001 && s.v >= -0.001 && s.w >= -0.001) { continue }
+                        let i = (y - from) * wide + x
+                        if depth.len() > 0 {
+                            let q = depth[t.id * 3].to_f64() * s.u + depth[t.id * 3 + 1].to_f64() * s.v + depth[t.id * 3 + 2].to_f64() * s.w
+                            if !(q > best[i].to_f64()) { continue }
+                            best[i] = q.to_f32()
+                        }
+                        part[i] = t.id.to_i32()
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Spreads `values`, some numbers for each corner, over the pixels bake_cover gave to each triangle.
+@export("bake_fill")
+pub fn bake_fill(p: [f32], seen: [i32], values: [f32], wide: u64, mut out: [f32]) -> i32 {
+    let n = out.len() / seen.len()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, wide * 16 * n) { k, part =>
+            for j in 0..part.len() / n {
+                let i = k * 16 * wide + j
+                if seen[i] < 0 { continue }
+                let id = seen[i].to_u64()
+                let t = p[id * 6..id * 6 + 6]
+                let s = shares(p, id, ((t[2] - t[0]) * (t[5] - t[1]) - (t[3] - t[1]) * (t[4] - t[0])).to_f64(), i % wide, i / wide)
+                let v = values[id * 3 * n..id * 3 * n + 3 * n]
+                for c in 0..n { part[j * n + c] = (v[c].to_f64() * s.u + v[n + c].to_f64() * s.v + v[2 * n + c].to_f64() * s.w).to_f32() }
+            }
+        }
+    }
+    0
+}
+
+@derive(Copy)
+priv struct Patch {
+    id: u64
+    x: u64
+    y: u64
+    span: u64
+    area: f64
+}
+
+@derive(Copy)
+priv struct Shares {
+    u: f64
+    v: f64
+    w: f64
+}
+
+@inline
+priv fn shares(p: [f32], id: u64, area: f64, x: u64, y: u64) -> Shares {
+    let t = p[id * 6..id * 6 + 6]
+    let px = x.to_f64() + 0.5
+    let py = y.to_f64() + 0.5
+    let ax = t[0].to_f64() - px
+    let ay = t[1].to_f64() - py
+    let bx = t[2].to_f64() - px
+    let by = t[3].to_f64() - py
+    let cx = t[4].to_f64() - px
+    let cy = t[5].to_f64() - py
+    let u = (bx * cy - by * cx) / area
+    let v = (cx * ay - cy * ax) / area
+    Shares { u: u, v: v, w: 1.0 - u - v }
+}
+
+priv fn low(a: f32, b: f32, c: f32, most: u64) -> u64 { std.f32.clamp((std.f32.min(a, std.f32.min(b, c)) - 0.5).floor(), 0.0, most.to_f32()).to_u64() }
+
+priv fn top(a: f32, b: f32, c: f32, most: u64) -> u64 { std.f32.clamp((std.f32.max(a, std.f32.max(b, c)) + 0.5).ceil(), 0.0, most.to_f32()).to_u64() }
+
+/// Lets the colours of the seen pixels run `steps` pixels into the rest. The sheet goes round at its edges.
+@export("bake_spread")
+pub fn bake_spread(mut image: [f32], mut seen: [u8], wide: u64, steps: u64) -> i32 {
+    let many = seen.len()
+    let n = image.len() / many
+    let edge: Vec<u64> = []
+    for i in 0..many {
+        if seen[i] == 0 {
+            let b = beside(i, wide, many)
+            if seen[b[0]] | seen[b[1]] | seen[b[2]] | seen[b[3]] == 1 { edge.push(i) }
+        }
+    }
+    let total: Vec<f32> = Vec.filled(n, 0.0)
+    for _ in 0..steps {
+        for i in edge {
+            let count: f32 = 0.0
+            for c in 0..n { total[c] = 0.0 }
+            for b in beside(i, wide, many) {
+                if seen[b] == 1 {
+                    count += 1.0
+                    for c in 0..n { total[c] += image[b * n + c] }
+                }
+            }
+            for c in 0..n { image[i * n + c] = total[c] / count }
+        }
+        // 2: already on the next edge. It becomes 1 when that edge has its colours.
+        for i in edge { seen[i] = 1 }
+        let next: Vec<u64> = []
+        for i in edge {
+            for b in beside(i, wide, many) {
+                if seen[b] == 0 {
+                    seen[b] = 2
+                    next.push(b)
+                }
+            }
+        }
+        for i in next { seen[i] = 0 }
+        edge = next
+    }
+    0
+}
+
+@inline
+priv fn beside(i: u64, wide: u64, many: u64) -> [u64; 4] {
+    let x = i % wide
+    [if i < wide { i + many - wide } else { i - wide }, if i + wide >= many { i + wide - many } else { i + wide }, if x == 0 { i + wide - 1 } else { i - 1 }, if x + 1 == wide { i + 1 - wide } else { i + 1 }]
+}
+
+/// The mean of the 2 n + 1 pixels about each, down the columns; the answer comes out lying on its side, so twice is down and across.
+@export("bake_blur")
+pub fn bake_blur(a: [f32], wide: u64, deep: u64, n: u64, mut out: [f32]) -> i32 {
+    let high = a.len() / wide / deep
+    let whole = (2 * n + 1).to_f64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, high * deep * 16) { k, part =>
+            let columns = part.len() / high
+            let from = k * 16 * deep
+            let sums: Vec<f64> = Vec.filled((high + 2 * n + 1) * columns, 0.0)
+            for i in 0..high + 2 * n + 1 {
+                let y = std.num.min(if i > n { i - n - 1 } else { 0 }, high - 1)
+                let row = a[y * wide * deep + from..y * wide * deep + from + columns]
+                if i == 0 { for x in 0..columns { sums[x] = row[x].to_f64() } } else { for x in 0..columns { sums[i * columns + x] = sums[(i - 1) * columns + x] + row[x].to_f64() } }
+            }
+            for x in 0..columns / deep {
+                for y in 0..high {
+                    for c in 0..deep { part[(x * high + y) * deep + c] = ((sums[(y + 2 * n + 1) * columns + x * deep + c] - sums[y * columns + x * deep + c]) / whole).to_f32() }
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Adds one octave of soft noise: `grid`, `across` numbers wide, drawn out so that its cells are `cell` pixels.
+@export("bake_grain")
+pub fn bake_grain(grid: [f32], across: u64, cell: f64, much: f64, wide: u64, mut out: [f32]) -> i32 {
+    let columns = [ease(x.to_f64() / cell) for x in 0..wide]
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, wide * 16) { k, part =>
+            for r in 0..part.len() / wide {
+                let y = ease((k * 16 + r).to_f64() / cell)
+                let a = grid[y.i * across..(y.i + 1) * across]
+                let b = grid[(y.i + 1) * across..(y.i + 2) * across]
+                for i in 0..wide {
+                    let x = columns[i]
+                    let v = (a[x.i].to_f64() * (1.0 - x.f) + a[x.i + 1].to_f64() * x.f) * (1.0 - y.f) + (b[x.i].to_f64() * (1.0 - x.f) + b[x.i + 1].to_f64() * x.f) * y.f
+                    part[r * wide + i] = (part[r * wide + i].to_f64() + v * much).to_f32()
+                }
+            }
+        }
+    }
+    0
+}
+
+@derive(Copy)
+priv struct Eased {
+    i: u64
+    f: f64
+}
+
+@inline
+priv fn ease(x: f64) -> Eased {
+    let i = x.to_u64()
+    let f = x - i.to_f64()
+    Eased { i: i, f: f * f * (3.0 - 2.0 * f) }
+}
+
+/// Soft noise at places in space. cell: three sizes for each octave.
+@export("bake_lumps")
+pub fn bake_lumps(q: [f32], cell: [f32], seed: i64, mut out: [f64]) -> i32 {
+    let octaves = cell.len() / 3
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 4096) { k, part =>
+            for j in 0..part.len() {
+                let i = (k * 4096 + j) * 3
+                let total: f64 = 0.0
+                let whole: f64 = 0.0
+                let much: f64 = 1.0
+                for o in 0..octaves {
+                    total += lump(q[i] / cell[o * 3], q[i + 1] / cell[o * 3 + 1], q[i + 2] / cell[o * 3 + 2], seed + o.to_i64()) * much
+                    whole += much
+                    much *= 0.5
+                }
+                part[j] = total / whole
+            }
+        }
+    }
+    0
+}
+
+@inline @overflow(wrap)
+priv fn lump(x: f32, y: f32, z: f32, seed: i64) -> f64 {
+    let i = x.floor().to_i64()
+    let j = y.floor().to_i64()
+    let k = z.floor().to_i64()
+    let f = x.to_f64() - i.to_f64()
+    let g = y.to_f64() - j.to_f64()
+    let h = z.to_f64() - k.to_f64()
+    f = f * f * (3.0 - 2.0 * f)
+    g = g * g * (3.0 - 2.0 * g)
+    h = h * h * (3.0 - 2.0 * h)
+    let got: f64 = 0.0
+    for c in 0..8 {
+        let a: i64 = (c & 1).to_i64()
+        let b: i64 = (c >> 1 & 1).to_i64()
+        let d: i64 = (c >> 2 & 1).to_i64()
+        let n = ((i + a) * 73856093 ^ (j + b) * 19349663 ^ (k + d) * 83492791 ^ seed * 2654435761) & 0xFFFFFFFF
+        n = ((n ^ n >> 15) * 2246822519) & 0xFFFFFFFF
+        n = ((n ^ n >> 13) * 3266489917) & 0xFFFFFFFF
+        let v = ((n ^ n >> 16) & 0xFFFF).to_f64() / 65535.0
+        got += v * ((if a == 1 { f } else { 1.0 - f }) * (if b == 1 { g } else { 1.0 - g }) * (if d == 1 { h } else { 1.0 - h }))
+    }
+    got
+}
+
+/// An image read between its pixels. at: across and up, in pixels.
+@export("bake_sample")
+pub fn bake_sample(image: [f32], wide: u64, deep: u64, at: [f64], mut out: [f32]) -> i32 {
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 4096 * deep) { k, part =>
+            for n in 0..part.len() / deep {
+                let x = at[(k * 4096 + n) * 2]
+                let y = at[(k * 4096 + n) * 2 + 1]
+                let i = x.to_u64()
+                let j = y.to_u64()
+                let fx = x - i.to_f64()
+                let fy = y - j.to_f64()
+                let a = (j * wide + i) * deep
+                let b = a + wide * deep
+                for c in 0..deep {
+                    part[n * deep + c] = ((image[a + c].to_f64() * (1.0 - fx) + image[a + deep + c].to_f64() * fx) * (1.0 - fy) + (image[b + c].to_f64() * (1.0 - fx) + image[b + deep + c].to_f64() * fx) * fy).to_f32()
+                }
+            }
+        }
+    }
+    0
+}

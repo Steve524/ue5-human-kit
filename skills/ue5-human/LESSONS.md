@@ -45,6 +45,8 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Skin pokes through cloth in a stride: hide what cloth always covers (`tidy`, vertex colour red above .97) and give skin just under cloth the cloth's own weights.
 - A fold from upper arm to ribs: never move the arm's own weights to the spine.
 - One looks through the waist: a low waistband ended below a short hem, and the skin behind it was hidden. `tidy` shows the skin there; `measure.py` looks for such holes.
+- Skin in wedges under a shirt's hem: deleting a point deletes its triangles, and large ones reached below the hem. Only points with no neighbour that stays may go.
+- Loose jeans creased all over like crushed paper: cloth that resists being pushed together as much as being pulled buckles everywhere. It keeps a fiftieth (`SQUEEZE` in `cloth.py`). Tune cloth on loose clothes; tight ones hide it.
 - A thick sole stood under the floor, because the ankle's height is the mannequin's: the shoe is pressed flat from 4.5 cm down.
 
 **Head**

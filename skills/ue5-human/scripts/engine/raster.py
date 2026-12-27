@@ -4,11 +4,18 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
+import bake
 
-def draw(xy, tris, size, values, depth=None, test=None):
+
+def draw(xy, tris, size, values, depth=None):
     """values (vertices or corners given by tris, channels) spread over triangles. xy in pixels, y up. size (w, h).
-    Returns (h, w, channels) and a mask. With depth, the highest wins. test(triangles, weights) can turn spots down."""
+    Returns (h, w, channels) and a mask. With depth, the highest wins."""
     w, h = size
+    if bake.LIB:
+        p, on, out = bake.of(xy[tris]), np.empty((h, w), np.int32), np.zeros((h, w, values.shape[1]), np.float32)
+        bake.call("bake_cover", p, bake.of(depth[tris] if depth is not None else ()), w, on)
+        bake.call("bake_fill", p, on, bake.of(values[tris]), w, out)
+        return out, on >= 0
     out = np.zeros((h * w, values.shape[1]), np.float32)
     seen = np.zeros(h * w, bool)
     top = np.full(h * w, -1e9, np.float32)
@@ -42,9 +49,6 @@ def draw(xy, tris, size, values, depth=None, test=None):
                 at = y[i, j] * w + x[i, j]
                 bary = np.stack([u[i, j], v[i, j], z[i, j]], 1)
                 f = tris[t[i]]
-                if test is not None:
-                    ok = test(t[i], bary)
-                    at, bary, f = at[ok], bary[ok], f[ok]
                 if depth is not None:
                     q = (depth[f] * bary).sum(1)
                     order = np.argsort(q)
@@ -63,6 +67,10 @@ def draw(xy, tris, size, values, depth=None, test=None):
 def spread(image, seen, steps=12):
     """Lets the colours run past the edges of the islands, so mips don't show seams. Sideways the sheet goes round."""
     h, w = seen.shape
+    if bake.LIB:
+        out = np.array(image, np.float32, order="C")
+        bake.call("bake_spread", out, seen.astype(np.uint8), w, steps)
+        return out
     flat, seen = image.reshape(h * w, -1).copy(), seen.ravel().copy()
 
     def beside(at):
@@ -86,10 +94,14 @@ def sample(image, uv):
     """Bilinear, uv (…, 2) 0 to 1 with v up; the image's row 0 is the bottom."""
     h, w = image.shape[:2]
     x, y = np.clip(uv[..., 0] * w - .5, 0, w - 1.001), np.clip(uv[..., 1] * h - .5, 0, h - 1.001)
-    i, j = x.astype(int), y.astype(int)
-    fx, fy = (x - i)[..., None], (y - j)[..., None]
     if image.ndim == 2:
         image = image[..., None]
+    if bake.LIB:
+        out = np.empty((*x.shape, image.shape[2]), np.float32)
+        bake.call("bake_sample", bake.of(image), w, image.shape[2], np.stack([x, y], -1).astype(float), out)
+        return out
+    i, j = x.astype(int), y.astype(int)
+    fx, fy = (x - i)[..., None], (y - j)[..., None]
     return ((image[j, i] * (1 - fx) + image[j, i + 1] * fx) * (1 - fy) + (image[j + 1, i] * (1 - fx) + image[j + 1, i + 1] * fx) * fy).astype(np.float32)
 
 
@@ -99,6 +111,13 @@ def blur(a, r):
         return a
     n = max(1, int(round(r * .97)))
     out = a.astype(np.float32)
+    if bake.LIB:
+        h, w = a.shape[:2]
+        out, side, deep = bake.of(out), np.empty((w, h, *a.shape[2:]), np.float32), out.size // (h * w)
+        for _ in range(3):
+            bake.call("bake_blur", out, w, deep, n, side)
+            bake.call("bake_blur", side, h, deep, n, out)
+        return out
     for _ in range(3):
         for ax in (0, 1):
             pad = [(n + 1, n) if i == ax else (0, 0) for i in range(out.ndim)]
@@ -131,6 +150,10 @@ def lumps(q, cell, seed, octaves):
 def noise(q, cell, seed=0, octaves=3):
     """Soft noise from 0 to 1 at places in space, (n, 3); cell: how wide its largest lumps are, one number or three. Each spot stands alone, so all cores share the work."""
     q = np.asarray(q, np.float32)
+    if bake.LIB:
+        out = np.empty(len(q))
+        bake.call("bake_lumps", bake.of(q), np.concatenate([np.broadcast_to(np.array(cell, np.float32) / 2 ** o, 3) for o in range(octaves)]).astype(np.float32), seed, out)
+        return out
     many = min(8, os.cpu_count() or 1) if len(q) > 50000 else 1
     with ThreadPoolExecutor(many) as pool:
         return np.concatenate(list(pool.map(lambda part: lumps(part, cell, seed, octaves), np.array_split(q, many))))

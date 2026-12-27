@@ -23,7 +23,7 @@ sys.stdout.reconfigure(line_buffering=True)
 import paint
 import person
 import sources
-from mesh import alone, corners_of, covered, edges, export, gpu, limit, note, noted, part, pieces, pixels, places, put, soft, tree_from
+from mesh import alone, corners_of, covered, edges, export, gpu, limit, nearest, note, noted, onto, part, pieces, pixels, places, put, soft, tree_from, triangles
 from raster import draw, noise, sample, spread
 
 FOLDER, OUT, FILE = sys.argv[sys.argv.index("--") + 1:]
@@ -200,7 +200,7 @@ me = bpy.data.meshes.new("tube")
 me.from_pydata(v, [], f)
 tube = bpy.data.objects.new("tube", me)
 scene.collection.objects.link(tube)
-tube_tree = tree_from(tube)
+tube_tree, tube_skin = tree_from(tube), (places(tube), triangles(tube)[0])
 print("NECK", grid_[0, 0].round(3), grid_[-1, 0].round(3), "back", grid_[0, ROUND // 2].round(3), grid_[-1, ROUND // 2].round(3))
 
 # --- What of the source stays: the head down to the cut, and hair that hangs below it --------------------------------------------------------------
@@ -280,16 +280,12 @@ q, e = places(new).astype(float), edges(new)
 print("REMESH", len(q), q.min(0).round(3), q.max(0).round(3))
 
 # Back on to the source and the tube themselves, which are finer than the filling.
-src_tree = tree_from(src)
 was = q.copy()
 kind_ = np.zeros(len(q))    # 1 where it is the source's skin or hair
-for n in range(len(q)):
-    a_, _, _, da = src_tree.find_nearest(Vector(q[n]))
-    b_, _, _, db = tube_tree.find_nearest(Vector(q[n]))
-    if q[n, 2] < cut_z(q[n, 1]) + .002 and db < .003:
-        q[n] = b_
-    elif da < .0025:
-        q[n], kind_[n] = a_, 1
+(a_, da), (b_, db) = onto(places(src), triangles(src)[0], q), onto(*tube_skin, q)
+necks = (q[:, 2] < cut_z(q[:, 1]) + .002) & (db < .003)
+theirs = ~necks & (da < .0025)
+q[necks], q[theirs], kind_[theirs] = b_[necks], a_[theirs], 1
 kind_ = np.where((q[:, 2] > cut_z(q[:, 1]) + .001) | (kind_ > .5), 1, 0)
 q = was + soft(q - was, e, 1)
 seam = ease(.012, .003, np.abs(q[:, 2] - cut_z(q[:, 1]))) * (np.hypot(q[:, 0], q[:, 1] - .01) < .09)
@@ -384,15 +380,8 @@ def take(o, spots, folder, more=()):
         f = next((f for f in os.listdir(folder) if k in f), None)
         pics[k] = pixels(os.path.join(folder, f)) if f else np.tile(np.array(plain, np.float32), (4, 4, 1))
     k_ = corners_of(o, "src")
-    tree = BVHTree.FromPolygons([Vector(v) for v in k_["at"]], np.arange(len(k_["at"])).reshape(-1, 3).tolist())
-    hit = [tree.find_nearest(v) for v in spots.tolist()]
-    tri, q_, off = np.array([x[2] for x in hit]) * 3, np.array([x[0] for x in hit]), np.array([x[3] for x in hit])
-    A, B, C = (k_["at"][tri + j].astype(float) for j in range(3))
-    n_ = np.cross(B - A, C - A)
-    d = np.maximum((n_ * n_).sum(1), 1e-18)
-    u, v = np.clip((np.cross(C - B, q_ - B) * n_).sum(1) / d, 0, 1), np.clip((np.cross(A - C, q_ - C) * n_).sum(1) / d, 0, 1)
-    w_ = np.stack([u, v, np.clip(1 - u - v, 0, 1)], 1)
-    w_ /= w_.sum(1, keepdims=True)
+    tri, w_, off = nearest(k_["at"], np.arange(len(k_["at"])).reshape(-1, 3), spots)
+    tri = tri * 3
     get = lambda a_: sum(a_[tri + j] * w_[:, j, None] for j in range(3))
     uv, normal, t_ = get(k_["uv"]) % 1, get(k_["normal"]), get(k_["tangent"])
     b = sample(pics["normal"], uv) * 2 - 1
