@@ -1185,9 +1185,13 @@ def make(name, spec, humans, targets):
             bpy.context.scene.collection.objects.link(hi)
             while sum(len(f.vertices) - 2 for f in hi.data.polygons) < 24000:
                 subdivide(hi, 1)
+            if meta:    # rounding it off took it in again
+                hi.data.vertices.foreach_set("co", meta.outside(places(hi)).astype(np.float32).ravel())
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
             hang(hi, [meta.flesh if meta else done[0], *(x for x, k in zip(done, kinds) if k == "trousers")], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
+            if meta:
+                hi.data.vertices.foreach_set("co", meta.outside(places(hi)).astype(np.float32).ravel())
             if slot == "shirt" and (spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > .012), 40)
@@ -1252,7 +1256,7 @@ def make(name, spec, humans, targets):
         p = straighten(p, rims(o, .3), .03)
         o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         o.data.update()
-    if booted:
+    if booted and not meta:    # its feet are larger: there the cuffs give way, in let_out
         cuffs, shoe = tree_of(worn["trousers"][0]), by["shoes"]  # and tongues and shafts stay under them
         p, under = places(shoe), 0
         for i, v in enumerate(p):

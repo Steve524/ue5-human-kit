@@ -7,10 +7,11 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 import poses
-from mesh import limit, nearest, places, tree_of, triangles
+from mesh import limit, nearest, places, soft, tree_of, triangles
 
 SPINE = ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head")
 LIMBS = (("clavicle", "upperarm"), ("upperarm", "lowerarm"), ("lowerarm", "hand"), ("hand", "middle_01"), ("thigh", "calf"), ("calf", "foot"))
@@ -98,6 +99,25 @@ def tree(p):
     return t
 
 
+def trunk(o, p):
+    """The surface of a body without its head: a collar keeps clear of the neck, not of the chin."""
+    w, names = pulls(o)
+    head = w[:, names.index("head")] > .4 if "head" in names else np.zeros(len(w), bool)
+    return BVHTree.FromPolygons(p.tolist(), [f for f in triangles(o)[0].tolist() if not head[f].any()])
+
+
+def drawn(p, ids, push, wide):
+    """What pushes (vectors) at some points come to at every point round them: as they go there, less and less further out, or the cloth would frill."""
+    out, near = np.zeros_like(p), tree(p[ids])
+    for i, v in enumerate(p):
+        n = near.find_n(v, 8)
+        far = np.array([x[2] for x in n])
+        if far[0] < wide:
+            a = 1 / (far + wide / 10) ** 2
+            out[i] = (a[:, None] * push[[x[1] for x in n]]).sum(0) / a.sum() * (1 - (far[0] / wide) ** 2) ** 2
+    return out
+
+
 class Meta:
     """A MetaHuman standing as the mannequin: `flesh` is its skin there, in metres."""
 
@@ -114,25 +134,24 @@ class Meta:
         p = np.einsum("vb,bij,vj->vi", s.w, s.moved, np.c_[s.rest, np.ones(len(s.rest))])[:, :3]
         s.flesh.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         s.flesh.data.update()
+        s.trunk = trunk(s.flesh, p)
         s.body.hide_set(True)
 
     def shift(s, body):
         """How far MakeHuman's body is from this one, all over it: garments cut for the one move by it to fit the other."""
-        p, skin = places(body), tree_of(s.flesh)
+        p, skin = places(body), s.trunk
         move = np.zeros_like(p)
-        for i, v in enumerate(p):
-            q, _, _, d = skin.find_nearest(Vector(v))
-            if d < .08 and v[2] < 1.60:
-                move[i] = np.array(q) - v
         e = np.array([x.vertices for x in body.data.edges])
-        count = np.maximum(np.bincount(e.ravel(), minlength=len(p)), 1)[:, None]
-        for _ in range(20):    # its breadth, not its every muscle
-            t = np.zeros_like(p)
-            np.add.at(t, e[:, 0], move[e[:, 1]])
-            np.add.at(t, e[:, 1], move[e[:, 0]])
-            move = .5 * move + .5 * t / count
+        high = np.clip((1.62 - p[:, 2]) / .04, 0, 1)[:, None]    # not the head
+        for turn in range(6):    # again from where that took it: the nearest place is not the right one while the two are far apart
+            left = np.zeros_like(p)
+            for i, v in enumerate(p + move):
+                q, _, _, d = skin.find_nearest(Vector(v))
+                if d < .08 and high[i]:
+                    left[i] = np.array(q) - v
+            move += soft(left * high, e, 20)    # its breadth, not its every muscle
+            print("META the body is off by", round(float(np.linalg.norm(left, axis=1).mean()), 4), "m on average, at most", round(float(np.linalg.norm(left, axis=1).max()), 3))
         s.moves, s.near = move, tree(p)
-        print("META the body is off by", round(float(np.linalg.norm(move, axis=1).mean()), 4), "m on average, at most", round(float(np.linalg.norm(move, axis=1).max()), 3))
 
     def follow(s, q):
         out = q.copy()
@@ -141,7 +160,11 @@ class Meta:
             d = np.array([x[2] for x in n])
             a = np.exp(-(d / (d[0] + .02)) ** 2)
             out[i] += (a[:, None] * s.moves[[x[1] for x in n]]).sum(0) / a.sum()
-        skin = tree_of(s.flesh)    # and it starts outside the skin: cloth that starts inside stays there
+        return s.outside(out)
+
+    def outside(s, p):
+        """Cloth put outside the skin before it is hung, or it stays inside: what lies too deep, and the cloth round it along with it."""
+        skin, out = s.trunk, p.copy()
         for _ in range(3):
             deep = {}
             for i, v in enumerate(out):
@@ -150,13 +173,7 @@ class Meta:
                     deep[i] = np.array(n) * (.005 - (Vector(v) - q).dot(n))
             if not deep:
                 break
-            ids = list(deep)
-            near = tree(out[ids])
-            for i, v in enumerate(out.copy()):
-                n = near.find_n(v, 6)
-                a = np.array([max(0, 1 - x[2] / .06) for x in n])
-                if a[0]:
-                    out[i] += (a[:, None] * [deep[ids[x[1]]] for x in n]).sum(0) / a.sum() * a[0]
+            out += drawn(out, list(deep), np.array(list(deep.values())), .06)
         return out
 
     def shoe(s, p, feet):
@@ -327,6 +344,7 @@ class Dressed:
 
     def __init__(s, rig, body, worn, moves=None, reach=3., edge=EDGE):
         s.names, s.reach = [b.name for b in rig.data.bones], reach
+        s.fold = 1.5    # skin this near before other skin is in a fold, where nobody sees it
         s.moves = {p: bent(rig, s.names, p) for p in (FIT if moves is None else ("rest",))}
         s.moves.update({k: np.stack([m.get(n, np.eye(4)) for n in s.names]) for k, m in (moves or {}).items()})
         s.skin, s.cloth = triangles(body)[0], triangles(worn)[0]
@@ -367,7 +385,6 @@ class Dressed:
         return np.einsum("vij,vj->vi", np.tensordot(w, move, 1), np.c_[p, np.ones(len(p))])[:, :3]
 
     def tree(s, q, which=None):
-        from mathutils.bvhtree import BVHTree
         faces = s.cloth if which is None else s.cloth[which]
         return BVHTree.FromPolygons(q.tolist(), faces.tolist()) if len(faces) else None
 
@@ -381,17 +398,20 @@ class Dressed:
             faces = np.arange(len(s.cloth)) if who == "skin" else np.nonzero(s.kind == who[1])[0]
             if len(ids) and len(faces):
                 out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, s.tree(q, faces), s.reach)]
+        if out.get("skin") and not over:
+            flesh = BVHTree.FromPolygons(s.stood[pose].tolist(), s.skin.tolist())
+            out["skin"] = [h for h in out["skin"] if flesh.ray_cast(Vector(s.stood[pose][h[0]] + s.ways[pose][h[0]] * .05), Vector(s.ways[pose][h[0]]), s.fold)[1] is None]
         return out
 
 
 def let_out(rig, body, worn, turns=4, step=.5, most=1.2):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
-    skin, rest = tree_of(body), d.q.copy()
+    skin, rest = trunk(body, places(body)), d.q.copy()
     ways = np.array([skin.find_nearest(Vector(v))[1] for v in d.q])
     hidden = np.concatenate([d.under[1, 0], d.under[0, 1]])    # a waistband under a shirt, or the tail in the trousers
-    near = {k: tree(d.q[d.part == k]) for k in np.unique(d.part)}
-    ids = {k: np.nonzero(d.part == k)[0] for k in near}
+    free = np.ones(len(d.q), bool)
+    free[hidden] = False
     for turn in range(turns):
         need = np.zeros(len(d.q))
         for pose in d.moves:
@@ -407,15 +427,16 @@ def let_out(rig, body, worn, turns=4, step=.5, most=1.2):
                     if .02 < far < 2:
                         need[i] = max(need[i], min(step, far))
         print("META let out", int((need > 0).sum()), "points of", len(need), "by up to", round(float(need.max()), 2), "cm")
-        push = np.zeros(len(need))
-        for i in np.nonzero(need)[0]:
-            for _, j, far in near[d.part[i]].find_range(rest[i], NEAR):
-                j = ids[d.part[i]][j]
-                push[j] = max(push[j], need[i] * (1 - (far / NEAR) ** 2))
-        push[hidden] = need[hidden]
-        d.q += ways * push[:, None]
+        push = ways * need[:, None]
+        for part in range(3):
+            these = np.nonzero((d.part == part) & free)[0]
+            much = np.nonzero(need[these])[0]
+            if len(much):
+                push[these] = drawn(rest[these], much, push[these][much], NEAR)
+        d.q += push
         off = d.q - rest
-        d.q = rest + off * np.minimum(1, most / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
+        far = np.where((d.part == 1) & (rest[:, 2] < 25), 2 * most, most)    # a cuff goes round a shoe that was made longer and wider
+        d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
     over = d.tree(d.q, d.kind == outer)
     for i in np.nonzero(d.part == inner)[0] if over else ():    # last of all what is under stays under
