@@ -301,6 +301,10 @@ def test_a_crash_is_told_in_one_sentence(tmp_path, capsys, words, says):
     assert says in str(e.value) and "\n" not in str(e.value) and "Callstack" not in str(e.value) + capsys.readouterr().out
 
 
+def test_a_crash_without_a_word_is_told_too():
+    assert "crashed without saying why" in human.crash("LogTemp: all is well", 0xC0000005) and human.crash("LogTemp: all is well", 1) is None and human.crash("Traceback (most recent call last)", 3) is None
+
+
 @pytest.mark.parametrize("why", ("unchecked", "failed", "lacking", "changed"))
 def test_a_refused_import_changes_nothing_in_the_project(tmp_path, monkeypatch, why):
     game, humans = tmp_path / "game", tmp_path / "humans"
