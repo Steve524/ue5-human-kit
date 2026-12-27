@@ -12,9 +12,11 @@ import os
 import re
 import sys
 
-# Hair that stays under a hat, by how far it stands off the skull. A hat's `hair` is one of these; every other style comes through it.
-FLAT = ("Hair_S_BuzzCut", "Hair_S_CoilBuzzCut", "Hair_S_BaldingStubble", "Hair_S_360Waves", "Hair_S_HairLoss")
-CLOSE = FLAT
+# Hair that stays under each hat: styles that stand off the skull less than the hat does, at the crown and at the band, measured on Epic's own hair (98 points in 100).
+# Every other style comes through. Longer ones among them hang out below the hat, as they should.
+FLAT = ("Hair_S_BuzzCut", "Hair_S_CoilBuzzCut", "Hair_S_BaldingStubble", "Hair_S_360Waves")
+CLOSE = FLAT + ("Hair_S_Cornrows", "Hair_S_BrushCut", "Hair_M_TwistedBraids", "Hair_M_BobSlick")
+ROOMY = CLOSE + ("Hair_S_HairLoss", "Hair_S_LowPonytail", "Hair_S_PulledBack", "Hair_M_BobBangs", "Hair_L_Straight", "Hair_L_StraightBangs")
 
 # where: how it is fitted. off: metres a hat stands off the skull, all round. sit: how a hat made to go over hair is brought down to a head: its width and depth times so much, metres up, degrees back, degrees to its left. tris: at most so many. kind and colour: of its main material, see scripts/unreal/meta_accessories.py.
 # grey: the picture is made colourless, so that `colour` alone dyes it. split: "clear" or "bright" parts of the picture are other materials, of the kind and colour in `other`.
@@ -26,12 +28,12 @@ WARDROBE = dict(
     round_glasses=dict(pack="glasses02", piece="punkduck_glasses_modern_form", where="nose", tris=3900, plain=True, split="clear",
                        kind="plastic", colour=(.050, .022, .010), other=("glass", (1., 1., 1., .06))),
     sunglasses=dict(pack="glasses02", piece="elvs_ladies_sunglass1", where="nose", tris=3900, plain=True, split="clear",
-                    kind="metal", colour=(.62, .46, .24), other=("glass", (.035, .040, .035, .86))),
-    beanie=dict(pack="hats03", piece="mindfront_knitted_hat_01", where="skull", tris=3900, smooth=1, thick=.0035, off=.006, grey=True, kind="wool", colour=(.10, .12, .16), hair=CLOSE),
-    cap=dict(pack="hats01", piece="toigo_maga_hat", where="skull", tris=3900, off=.006, grey=True, clean=((.37, .035), (.64, .130), .12), kind="cloth", colour=(.030, .045, .085), hair=CLOSE),
-    flat_cap=dict(pack="hats03", piece="elvs_male_flat_cap1", where="skull", tris=3900, off=.006, sit=(.90, .90, -.004, 0, -13), kind="wool", colour=(.55, .50, .44), hair=CLOSE),
-    trilby=dict(pack="hats03", piece="elvs_male_trilby_hat", where="skull", tris=3900, off=.006, sit=(.84, .84, -.030, 0, 0), kind="felt", colour=(.36, .35, .36), hair=CLOSE),
-    shoulder_bag=dict(pack="equipment03", piece="punkduck_handbag01", where="hip", tris=7900, split="bright", kind="leather", colour=(1.9, 1.15, .70), other=("metal", (.62, .58, .50))),
+                    kind="metal", colour=(.62, .46, .24), other=("glass", (.012, .014, .012, .96))),
+    beanie=dict(pack="hats03", piece="mindfront_knitted_hat_01", where="skull", tris=3900, smooth=1, thick=.0035, off=.011, grey=True, kind="wool", colour=(.10, .12, .16), hair=CLOSE),
+    cap=dict(pack="hats01", piece="toigo_maga_hat", where="skull", tris=3900, off=.011, sit=(1, 1, .002, 8, 0), grey=True, clean=((.37, .035), (.64, .130), .12), kind="cloth", colour=(.030, .045, .085), hair=ROOMY),
+    flat_cap=dict(pack="hats03", piece="elvs_male_flat_cap1", where="skull", tris=3900, off=.011, sit=(.90, .90, -.003, 5, -13), kind="wool", colour=(.55, .50, .44), hair=ROOMY),
+    trilby=dict(pack="hats03", piece="elvs_male_trilby_hat", where="skull", tris=3900, off=.011, sit=(.84, .84, -.026, 9, 0), grey=True, kind="felt", colour=(.115, .080, .055), hair=ROOMY),
+    shoulder_bag=dict(pack="equipment03", piece="punkduck_handbag01", where="hip", tris=7900, split="bright", kind="leather", colour=(2.6, 1.15, .55), other=("metal", (.62, .58, .50))),
 )
 
 
@@ -67,7 +69,7 @@ if __name__ == "__main__":
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import metahuman
-    from mesh import export, limit, pieces, places, put
+    from mesh import alone, export, limit, part, pieces, places, put
 
     FOLDER, OUT, FILE, BARE = sys.argv[sys.argv.index("--") + 1:]
     SKIN = .0010    # metres that glasses stay off the skin
@@ -161,6 +163,27 @@ def count(o):
     return sum(len(f.vertices) - 2 for f in o.data.polygons)
 
 
+def small_first(o):
+    """Screws and hinges that nobody sees take most of the triangles of some pieces: they are thinned alone, so that the rims keep theirs."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    small = np.zeros(len(bm.verts), bool)
+    for i in pieces(bm):
+        if max(np.ptp([v.co for v in i], 0)) < .025:
+            small[[v.index for v in i]] = True
+    bm.free()
+    if not small.any() or small.all():
+        return o
+    name = o.name
+    a, b = part(o, small, name + "_small"), part(o, ~small, name + "_large")
+    bpy.data.objects.remove(o)
+    modified(a, "DECIMATE", ratio=min(1, 900 / count(a)))
+    alone(a, b)
+    bpy.ops.object.join()
+    b.name = b.data.name = name
+    return b
+
+
 # --- pictures --------------------------------------------------------------------------------------------------------------------------
 
 def picture(path):
@@ -246,6 +269,14 @@ def hat(o, what, here, there, skin):
         else:
             r = math.hypot(d.x, d.y)
             p[:, :2] = np.array(mid)[:2] + (p[:, :2] - np.array(mid)[:2]) * (1 + need[i] / max(r, .06))
+    own, room = BVHTree.FromPolygons(p.tolist(), faces), {"crown": [], "band": []}
+    for up in range(15, 90, 6):
+        for a in range(0, 360, 12):
+            d = Vector((math.cos(math.radians(a)) * math.cos(math.radians(up)), math.sin(math.radians(a)) * math.cos(math.radians(up)), math.sin(math.radians(up))))
+            on, shell = skin.ray_cast(mid, d)[0], own.ray_cast(mid + d * .5, -d)[0]
+            if on and shell:
+                room["crown" if up > 45 else "band"].append(((shell - mid).length - (on - mid).length) * 1000)
+    print("ACCESSORY room for hair, in mm:", {k: [round(float(np.percentile(v, q)), 1) for q in (5, 50)] for k, v in room.items() if v})
     print("ACCESSORY the skull comes through it by at most", round(float(lacking(p).max() * 1000), 1), "mm of what was asked")
     put(o, p)
 
@@ -269,7 +300,11 @@ def glasses(o, what, here_eyes, eyes, body, skin):
     for s in (1, -1):
         arm = (p[:, 0] * s > .8 * np.abs(p[front, 0]).max()) & (p[:, 1] > ends)
         # Where the ear leaves the head: the arm lies in the fold there.
-        ear = body[(body[:, 0] * s > temple + .006) & (np.abs(body[:, 2] - mid[2]) < .05) & (body[:, 1] > mid[1] + .05)]
+        near = body[(body[:, 0] * s > temple - .004) & (np.abs(body[:, 2] - mid[2]) < .05) & (body[:, 1] > mid[1] + .05)]
+        inside = np.array([h.x * s if (h := ray((0, v[1], v[2]), (s, 0, 0))) else 9 for v in near])
+        ear = near[near[:, 0] * s > inside + .005]    # what stands off the head right there: a head may be wider behind than at the temple
+        if len(ear) < 20:
+            raise SystemExit("STOP: found no ear to hang glasses on")
         top = ear[ear[:, 2].argmax()]
         rest_y = top[1] + .002
         begins = ear[:, 1].min() - .003
@@ -278,8 +313,9 @@ def glasses(o, what, here_eyes, eyes, body, skin):
             """How wide the head is there. From outside, for the eyes lie within; but from within beside the ear, which is no part of it."""
             h = ray((s * .2, y, z), (-s, 0, 0)) if y < begins else ray((0, y, z), (s, 0, 0))
             return h.x * s if h else 0
-        fold = ray((s * (side(rest_y, top[2] + .004) + .002), rest_y, top[2] + .03), (0, 0, -1))
-        rest_z = min(fold.z if fold else top[2], top[2]) + .0005
+        falls = [ray((s * (side(rest_y, top[2] + .004) + x), rest_y, top[2] + .03), (0, 0, -1)) for x in (.001, .002, .003, .004, .006)]
+        folds = [h.z for h in falls if h and abs(h.z - top[2]) < .012]    # one that misses the ear falls to the shoulder
+        rest_z = (min(min(folds), top[2]) if folds else top[2] - .004) + .0005
         q = p[arm]
         slices = np.linspace(q[:, 1].min(), q[:, 1].max(), 40)
         line = np.array([[q[near, 2].min(), (q[near, 0] * s).min()] if (near := np.abs(q[:, 1] - y) < .006).any() else [np.nan] * 2 for y in slices])
@@ -486,7 +522,7 @@ def finish(o, what, maps, name):
             bm.from_mesh(o.data)
             for i in pieces(bm):
                 fs = [f.index for f in {f for v in i for f in v.link_faces}]
-                other[fs] = other[fs].mean() > .5 and np.ptp([v.co.x for v in i]) > .025 and np.ptp([v.co.z for v in i]) > .015
+                other[fs] = other[fs].mean() > .5 and np.ptp([v.co.x for v in i]) > .025 and np.ptp([v.co.z for v in i]) > .015 and np.ptp([v.co.y for v in i]) < .035
             bm.free()
     if found:
         o.data.attributes.remove(o.data.attributes["other"])
@@ -562,6 +598,8 @@ def main():
                 lenses(o)
             if what.get("thick"):
                 modified(o, "SOLIDIFY", thickness=what["thick"], offset=1)
+            if count(o) > 3 * what["tris"]:
+                o = small_first(o)
             for _ in range(4):
                 if count(o) > what["tris"]:
                     modified(o, "DECIMATE", ratio=what["tris"] / count(o) * .985)
