@@ -174,17 +174,20 @@ def measures(body):
     man, age = body.get("gender", 0), body.get("age", .5)
     old = max(0., age - .5)
     return {"Masculine/Feminine": .75 - 1.95 * man, "Muscularity": (body.get("muscle", .5) - .5) * 4 - .5 + .5 * man - old,
-            "Fat": (body.get("weight", .5) - .5) * 6.5 - .1 + old, "Height": body.get("height", 170.)}
+            "Fat": (body.get("weight", .5) - .5) * 4.2 + old, "Height": body.get("height", 170.)}
 
 
 def shape(system, character, body):
+    import unreal
     said = measures(body)
-    marks = system.get_body_constraints(character)
+    marks = list(system.get_body_constraints(character))    # a list of copies: Unreal's own array would hand back unchanged ones
     for c in marks:
         if str(c.name) in said:
             c.is_active, c.target_measurement = True, clamp(said[str(c.name)], c.min_measurement, c.max_measurement)
     system.set_body_constraints(character, marks)
     system.commit_body_state(character)
+    now = {str(c.name): c.target_measurement for c in system.get_body_constraints(character)}
+    unreal.log("HUMAN body: " + ", ".join(f"{k} {now[k]:.2f} of {v:.2f}" for k, v in said.items()) + f", waist {now['Waist']:.0f} cm")
 
 
 # --- skin and eyes ---------------------------------------------------------------------------------------------------------------------
