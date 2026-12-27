@@ -90,6 +90,14 @@ def route(have):
     return "open" if kinds == {"source"} else "metahuman"
 
 
+def crash(words):
+    """Why a program fell over, in one sentence, where its log tells; or None."""
+    if re.search(r"Ran out of memory allocating|paging file is too small|^MemoryError|Calloc returns null|Malloc returns null", words, re.M):
+        return "the computer ran out of memory. Close other programs, above all other Unreals, and run the same command again: what is finished is kept"
+    m = re.search(r"appError called: (.+)", words)
+    return m and "Unreal crashed: " + re.sub(r"\s*\[File:.*", "", m[1]).strip()
+
+
 def run(command, log, env=None, says=None):
     """Runs a program with its words in a log. Fails if it did, or if a script in it did: Blender and Unreal both leave with 0 after a Python error."""
     os.makedirs(os.path.dirname(log), exist_ok=True)
@@ -100,6 +108,8 @@ def run(command, log, env=None, says=None):
     with open(log, encoding="utf-8", errors="replace") as f:
         words = f.read()
     if code or "Traceback (most recent call last)" in words or re.search(r"^STOP: ", words, re.M) or says and says not in words:
+        if crash(words):
+            stop(f"{crash(words)}. Everything it said: {log}")
         at = max(words.rfind("Traceback (most recent call last)"), words.rfind("STOP: "))
         print(words[at:][:1500] if at >= 0 else words[-1500:])
         stop(f"that failed (code {code}). Everything it said: {log}")

@@ -293,6 +293,33 @@ def test_import_replaces_only_what_it_brought(tmp_path):
     assert [(bool(a), os.path.relpath(b, where[1]).replace("\\", "/")) for a, b in moves] == [(True, "Humans/ann/a"), (True, "Humans/ann/b"), (True, "Humans/Shared/x"), (False, "Humans/ann/old")]
 
 
+@pytest.mark.parametrize("words, says", (("LogMemory: x\\nRan out of memory allocating 69324 (0.1 MiB) bytes\\n[Callstack] 0x1", "ran out of memory"), ("Error: appError called: Assertion failed: App.IsValid() [File:D:/x.h] [Line: 3]\\n[Callstack] 0x1", "crashed: Assertion failed: App.IsValid()")))
+def test_a_crash_is_told_in_one_sentence(tmp_path, capsys, words, says):
+    with pytest.raises(SystemExit) as e:
+        human.run([sys.executable, "-c", f"print('{words}'); raise SystemExit(3)"], str(tmp_path / "logs" / "x.log"))
+    assert says in str(e.value) and "\n" not in str(e.value) and "Callstack" not in str(e.value) + capsys.readouterr().out
+
+
+@pytest.mark.parametrize("why", ("unchecked", "failed", "lacking", "changed"))
+def test_a_refused_import_changes_nothing_in_the_project(tmp_path, monkeypatch, why):
+    game, humans = tmp_path / "game", tmp_path / "humans"
+    os.makedirs(game / "Content" / "Humans" / "ann"), os.makedirs(humans / "ann"), os.makedirs(tmp_path / "Engine" / "Build")
+    (tmp_path / "Engine" / "Build" / "Build.version").write_text(json.dumps(dict(MajorVersion=5, MinorVersion=9)))
+    (game / "Game.uproject").write_text("{}"), (game / "Content" / "Humans" / "ann" / "BP_ann.uasset").write_text("mine")
+    for k, v in dict(HUMANS=str(humans), SETTINGS=str(humans / "settings.json"), WORKSHOP=str(humans / "workshop"), lacks=lambda have: (["LiveLink"], {}) if why == "lacking" else ([], {}), stamps_meta=lambda *a: dict(checked="new" if why == "unchecked" else "old"), unreal=lambda *a, **k: pytest.fail("Unreal was started")).items():
+        monkeypatch.setattr(human, k, v)
+    meta(humans)
+    for name, what in {"settings.json": dict(project=str(game / "Game.uproject"), unreal=str(tmp_path)), "ann/ann_said.json": {}, "ann/built.json": dict(checked="old"), "ann/measured.json": [dict(what="layers", ok=why != "failed")], "ann/ann_unreal.json": dict(files=["/Game/Humans/ann/BP_ann"])}.items():
+        (humans / name).write_text(json.dumps(what))
+    look = lambda: {str(f): f.read_bytes() for f in game.rglob("*") if f.is_file()}
+    before = look()
+    monkeypatch.setattr(sys, "argv", ["human.py", "import", "ann"])
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO()))
+    with pytest.raises(SystemExit, match=dict(unchecked="not checked", failed="fails layers", lacking="project-settings", changed="not as import left them")[why]):
+        human.main()
+    assert look() == before
+
+
 def test_a_missing_layer_fails():
     spec = dict(grooms=dict(Hair="Hair_S", Beard=None, Eyelashes="Lash_L"))
     came = dict(meshes={"Body": dict(asset="b", triangles=9000), "Face": dict(asset="f", triangles=9000), "x": dict(asset="ann_outfit", triangles=100)}, grooms=dict(Hair="Hair_S", Eyelashes="Lash_L"), layers=["ann_outfit"], files=["/Game/Humans/ann/BP_ann"])
