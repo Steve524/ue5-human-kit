@@ -390,9 +390,7 @@ class Dressed:
         every, n, m = s.tree(s.q), s.ways["rest"], normals(s.q, s.cloth)
         hit = lambda t, v, w, r: (lambda h: h[1] is not None and h[1].dot(Vector(w)) > 0)(t.ray_cast(Vector(v), Vector(w), r))
         back = lambda t, v, w, r: (lambda h: h[1] is not None and h[1].dot(Vector(w)) > 0)(t.ray_cast(Vector(v), -Vector(w), r))
-        e = np.sort(np.concatenate([s.cloth[s.kind < 2][:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1)
-        e, times = np.unique(e, axis=0, return_counts=True)
-        ends = tree(s.q[np.unique(e[times == 1])]) if (times == 1).any() else None
+        ends = s.ends((s.kind < 2) | (s.q[s.cloth, 2].min(1) > 6))    # of shoes only the top: their soles and laces are full of edges
         shown = lambda v: ends and ends.find(v)[2] < edge
         s.under = {"skin": np.array([i for i, (v, w) in enumerate(zip(s.p, n)) if (hit(every, v, w, 6.) or back(every, v, w, reach)) and not shown(v)], int)}
         for a, b in ((2, 1), (1, 0), (0, 1)):    # shoes under trousers, trousers under a shirt, or the shirt tucked into them
@@ -409,6 +407,12 @@ class Dressed:
 
     def bend(s, p, w, move):
         return np.einsum("vij,vj->vi", np.tensordot(w, move, 1), np.c_[p, np.ones(len(p))])[:, :3]
+
+    def ends(s, which):
+        """The open edges of some of the cloth, to look near to."""
+        e = np.sort(np.concatenate([s.cloth[which][:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1)
+        e, times = np.unique(e, axis=0, return_counts=True)
+        return tree(s.q[np.unique(e[times == 1])]) if (times == 1).any() else None
 
     def tree(s, q, which=None):
         faces = s.cloth if which is None else s.cloth[which]
@@ -430,7 +434,7 @@ class Dressed:
         return out
 
 
-def let_out(rig, body, worn, turns=4, step=.5, most=1.2):
+def let_out(rig, body, worn, turns=5, step=.5, most=2.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
     skin, rest = trunk(body, places(body)), d.q.copy()
@@ -461,13 +465,15 @@ def let_out(rig, body, worn, turns=4, step=.5, most=1.2):
                 push[these] = drawn(rest[these], much, push[these][much], NEAR)
         d.q += push
         off = d.q - rest
-        far = np.where((d.part == 1) & (rest[:, 2] < 25), 2 * most, most)    # a cuff goes round a shoe that was made longer and wider
+        far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
-    over = d.tree(d.q, d.kind == outer)
+    over, hem, hidden = d.tree(d.q, d.kind == outer), d.ends(d.kind == outer), set(hidden.tolist())
     for i in np.nonzero(d.part == inner)[0] if over else ():    # last of all what is under stays under
         q, n, _, far = over.find_nearest(Vector(d.q[i]))
         out = (Vector(d.q[i]) - q).dot(n)
+        if hem and i not in hidden and hem.find(q)[2] < EDGE:    # just past the hem: it is seen, and stays
+            continue
         if far < 2 and abs(out) > .8 * far and out > -2 * UNDER:
             d.q[i] -= np.array(n) * (out + 2 * UNDER)
     worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
