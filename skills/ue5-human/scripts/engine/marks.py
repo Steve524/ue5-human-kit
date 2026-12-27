@@ -93,7 +93,12 @@ def main():
         if way == "left":
             line(a, *marks, (1, .9, .1), 0)
         save_jpg(os.path.join(OUT, f"marks_{way}.jpg"), a)
-    src, S, e, hairy, waste, *_ = sources.fitted(folder, head)    # a second copy: its points keep their places, S is where they go
+    try:
+        fitted = sources.fitted(folder, head)
+    except SystemExit:    # a face still turned away: that is what these pictures are for
+        print("MARKS an eye is not on the face yet: set turn from marks_front.jpg, then eyes. No marks_hair.jpg until then")
+        return
+    src, S, e, hairy, waste, *_ = fitted    # a second copy: its points keep their places, S is where they go
     o.hide_render = True
     (ax, ay), (bx, by) = head["eyes"]
     if abs(slope := math.degrees(math.atan2(by - ay, bx - ax))) > 1.5:

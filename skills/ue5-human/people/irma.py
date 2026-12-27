@@ -1,4 +1,4 @@
-"""Irma, about 27: brown shoulder-length hair, white tee, slim jeans, sneakers. The person this kit is tested with; copy her to start another.
+"""Irma, about 27: brown shoulder-length hair, white tee, slim jeans, tennis shoes. The person this kit is tested with; copy her to start another.
 
 Units are metres. x is out from the middle of the face, y back from its front, z up. Colours are linear light, 0 to 1.
 """
@@ -7,7 +7,7 @@ Units are metres. x is out from the middle of the face, y back from its front, z
 source = "4619b3126ad34ece905508d696721a59"
 
 head = dict(
-    # Read off the pictures `human.py marks` draws, in their pixels.
+    # Read off the pictures `human.py new irma` draws, in their pixels.
     turn=(22, 0, 0),                      # degrees that make the face look straight ahead: yaw, pitch, roll
     eyes=((432, 377), (597, 377)),        # the two pupils, in the front picture
     cut=((405, 680), (660, 640)),         # throat and nape, in the left picture: the neck is cut off along the line between them
@@ -32,4 +32,4 @@ wrinkles = .3
 
 shirt, shirt_colour = "tee", (.45, .45, .44)
 trousers, trousers_colour = "slim_jeans", (.05, .07, .12)
-shoes = "sneakers"
+shoes = "tennis"

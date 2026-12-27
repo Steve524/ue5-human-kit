@@ -67,8 +67,9 @@ def run(command, log, env=None, says=None):
     """Runs a program with its words in a log. Fails if it did, or if a script in it did: Blender and Unreal both leave with 0 after a Python error."""
     os.makedirs(os.path.dirname(log), exist_ok=True)
     began = time.time()
+    around = {k: v for k, v in os.environ.items() if k != "SKETCHFAB_TOKEN"}    # no business of theirs
     with open(log, "w", encoding="utf-8", errors="replace") as f:
-        code = subprocess.run(command, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUTF8": "1", **(env or {})}).returncode
+        code = subprocess.run(command, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env={**around, "PYTHONUTF8": "1", **(env or {})}).returncode
     with open(log, encoding="utf-8", errors="replace") as f:
         words = f.read()
     if code or "Traceback (most recent call last)" in words or re.search(r"^STOP: ", words, re.M) or says and says not in words:
@@ -162,9 +163,10 @@ def mannequin(have, content):
     """Puts Unreal's own mannequin into a project that lacks it. Never over a file that is there."""
     if os.path.exists(os.path.join(content, SKELETON)):
         return
-    theirs = os.path.join(have["unreal"], "Templates/TemplateResources/High/Characters/Content/Mannequins")
-    if not os.path.exists(theirs):
-        stop(f"{content} has no {SKELETON} and this Unreal has no copy to give. In the editor: Add > Add Feature or Content Pack > Third Person")
+    places = [os.path.join(os.path.dirname(have.get("project", "")), "Content/Characters/Mannequins"), os.path.join(have["unreal"], "Templates/TemplateResources/High/Characters/Content/Mannequins")]
+    theirs = next((p for p in places if os.path.exists(os.path.join(p, "Meshes/SK_Mannequin.uasset"))), None)
+    if not theirs:
+        stop("neither your project nor this Unreal has the mannequin. Open your project, choose Add > Add Feature or Content Pack > Third Person, and run this again")
     print("adding Unreal's mannequin to", content)
     for folder, _, files in os.walk(theirs):
         to = os.path.join(content, "Characters/Mannequins", os.path.relpath(folder, theirs))
@@ -193,6 +195,8 @@ def init(o):
         stop("no Unreal Engine 5 found. Say where it is with --unreal (the folder that holds Engine)")
     have.update(blender=slashes(b), unreal=slashes(u))
     if o.token_file:
+        if not os.path.exists(slashes(o.token_file)):
+            stop(f"no file {o.token_file}")
         have["token_file"] = slashes(o.token_file)
     project = o.project or had.get("project") or next(iter(glob.glob("*.uproject")), None)
     if project:
@@ -200,6 +204,9 @@ def init(o):
             stop(f"{project} is not a .uproject file")
         have["project"] = slashes(project)
     save(SETTINGS, have)    # so that a second try after a failure needs no arguments
+    if not os.path.exists(os.path.join(HUMANS, ".gitignore")):    # the person files are worth keeping, the rest is made from them
+        with open(os.path.join(HUMANS, ".gitignore"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("settings.json\n*/\n")
     resources = os.path.join(have["assets"], "blender")
     if not glob.glob(os.path.join(resources, "extensions", "*", "mpfb")):
         print("adding MPFB (MakeHuman) to a Blender profile of this kit's own; yours stays as it is")
@@ -251,7 +258,7 @@ def fetch(have, uid, archive=None):
         stop(f"{about['name']}: its licence is {licence}. Only CC BY and CC0 may be changed and shipped; pick another model")
     if not archive:
         token = os.environ.get("SKETCHFAB_TOKEN")
-        if not token and have.get("token_file"):
+        if not token and os.path.exists(have.get("token_file", "")):
             with open(have["token_file"], encoding="utf-8") as f:
                 token = f.read().strip()
         if not token:
@@ -263,6 +270,9 @@ def fetch(have, uid, archive=None):
     if not os.path.exists(os.path.join(to, "scene.gltf")):
         shutil.rmtree(to)
         stop(f"{archive} holds no scene.gltf: choose the glTF format, not USDZ, GLB or the original")
+    if not glob.glob(os.path.join(to, "textures", "*baseColor*")):
+        shutil.rmtree(to)
+        stop(f"{about['name']} has no colour picture: pick a textured model")
     save(os.path.join(to, "source.json"), dict(name=about["name"], author=about["user"]["displayName"], licence=licence, url=about["viewerUrl"]))
 
 
@@ -355,6 +365,14 @@ def stamp(*parts):
     return h.hexdigest()
 
 
+def stamps(have, who, spec):
+    """What the body, the head and the last check depend on. The same stamp means nothing has changed since."""
+    code = lambda *names: [os.path.join(ENGINE, n) for n in names]
+    body = stamp(json.dumps(spec["body_is"], sort_keys=True).encode(), *code("body.py", "paint.py", "mesh.py", "raster.py", "person.py"))
+    head = stamp(body.encode(), person_file(who), *code("head.py", "sources.py"))
+    return dict(body=body, head=head, checked=stamp(head.encode(), str(have["triangles"]).encode(), *code("measure.py", "poses.py")))
+
+
 def need_packs(have, wants):
     for pack in sorted({p for p, _ in wants}):
         name = "makehuman_system_assets" if pack == "system" else pack
@@ -375,10 +393,12 @@ def credits(have, source, wants):
     for pack, piece in wants:
         notes = [load(f) for f in glob.glob(os.path.join(have["assets"], "packs", pack, "packs", "*.json"))]
         a = next((n[piece] for n in notes if piece in n), None)
-        if not a or not a.get("license"):
+        free = re.fullmatch(r"CC[ _-]*(0|BY)[ \d.]*", (a or {}).get("license") or "", re.I)    # not NC, ND or SA
+        author = (a or {}).get("author")
+        if not free or free[1] != "0" and author in (None, "", "unknown"):    # CC0 asks for no name
             lacking.append(f"{pack}/{piece}")
             continue
-        lines.append(f"- {piece.split('_', 1)[-1].replace('_', ' ')}: by [{a.get('author') or 'an unnamed member of the MakeHuman community'}]({a.get('source') or 'http://www.makehumancommunity.org'}), {a['license'].replace('CC-BY', 'CC BY')}, altered to fit")
+        lines.append(f"- {piece.split('_', 1)[-1].replace('_', ' ')}: by [{author or 'an unnamed maker'}]({a.get('source') or 'http://www.makehumancommunity.org'}), {re.sub('[_-]', ' ', a['license'])}, altered to fit")
     return lines, lacking
 
 
@@ -393,9 +413,9 @@ def check(o):
     need_packs(have, spec["packs"])
     done = os.path.join(out, "built.json")
     was = load(done) if os.path.exists(done) else {}
-    code = lambda *names: [os.path.join(ENGINE, n) for n in names]
-    now = {"body": stamp(json.dumps(spec["body_is"], sort_keys=True).encode(), *code("body.py", "paint.py", "mesh.py", "raster.py", "person.py"))}
-    now["head"] = stamp(now["body"].encode(), path, *code("head.py", "sources.py"))
+    now = stamps(have, o.who, spec)
+    was.pop("checked", None)
+    save(done, was)
     for part, script, makes in (("body", "body.py", f"{o.who}_body.blend"), ("head", "head.py", f"{o.who}.fbx")):
         if was.get(part) == now[part] and os.path.exists(os.path.join(out, makes)):
             print(f"{part}: as it was")
@@ -414,8 +434,9 @@ def check(o):
     print("measuring")
     blender(have, "measure.py", log("measure"), out, path, str(have["triangles"]))
     found = load(os.path.join(out, "measured.json"))
-    found += [dict(what="credits", ok=not lacking, says="every maker is named in CREDITS.md" if not lacking else "no maker or licence found for " + ", ".join(lacking))]
+    found += [dict(what="credits", ok=not lacking, says="every maker is named in CREDITS.md" if not lacking else "no free licence or no maker known for " + ", ".join(lacking))]
     save(os.path.join(out, "measured.json"), found)
+    save(done, dict(was, checked=now["checked"]))
     if not o.no_pictures:
         print("drawing the pictures")
         blender(have, "pictures.py", log("pictures"), out, path)
@@ -430,18 +451,18 @@ def check(o):
 # --- import ----------------------------------------------------------------------------------------------------------------------------
 
 def bring(o):
-    have, path = settings(), read_person(o.who)
+    have = settings()
+    read_person(o.who)
     if not have.get("project"):
         stop("settings.json names no Unreal project. Run init --project X.uproject")
     out = os.path.join(HUMANS, o.who)
-    found = os.path.join(out, "measured.json")
-    if not os.path.exists(found):
-        stop(f"{o.who} has not been checked. Run `human.py check {o.who}` first")
-    bad = [f["what"] for f in load(found) if not f["ok"]]
+    built, said = os.path.join(out, "built.json"), os.path.join(out, o.who + "_said.json")
+    checked = os.path.exists(built) and os.path.exists(said) and load(built).get("checked")
+    if not checked or checked != stamps(have, o.who, load(said))["checked"]:
+        stop(f"{o.who} is not checked as they are now. Run `human.py check {o.who}` first")
+    bad = [f["what"] for f in load(os.path.join(out, "measured.json")) if not f["ok"]]
     if bad and not o.anyway:
         stop(f"{o.who} fails {', '.join(bad)}. Fix it, or import with --anyway")
-    if os.path.getmtime(path) > os.path.getmtime(found):
-        stop(f"{path} was changed after the last check. Run `human.py check {o.who}` again")
     mannequin(have, os.path.join(os.path.dirname(have["project"]), "Content"))
     print("importing into", have["project"])
     env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who}
@@ -449,8 +470,8 @@ def bring(o):
     for l in re.findall(r"(HUMAN .*)", words):
         print(" ", l.strip())
     print("taking pictures in Unreal")
-    unreal(have, have["project"], "picture.py", os.path.join(HUMANS, "logs", o.who + "_picture.log"), f"HUMAN pictures of {o.who} done", env, draws=True)
-    print(*sorted(glob.glob(os.path.join(out, "unreal_*.png"))), sep="\n")
+    words = unreal(have, have["project"], "picture.py", os.path.join(HUMANS, "logs", o.who + "_picture.log"), f"HUMAN pictures of {o.who} done", env, draws=True)
+    print(*re.findall(r"HUMAN no .*", words), *sorted(glob.glob(os.path.join(out, "unreal_*.png"))), sep="\n")
     print(f"In the editor: /Game/Humans/{o.who}/{o.who}")
 
 

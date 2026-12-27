@@ -30,14 +30,14 @@ class Shoot:
         s.world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
         unreal.SystemLibrary.execute_console_command(s.world, "r.TextureStreaming 0")    # whole textures at once: half-loaded ones look like cracked skin
         sun = spawn(unreal.DirectionalLight, turn=(0, -38, -60)).light_component
-        sun.set_intensity(1.8)
+        sun.set_intensity(1.1)
         sun.set_editor_property("atmosphere_sun_light", True)
         spawn(unreal.SkyAtmosphere)
         sky = spawn(unreal.SkyLight).light_component
         sky.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)    # the shadow side needs light too, and a sky captured in this short a life is black
         sky.set_editor_property("cubemap", unreal.load_asset("/Engine/MapTemplates/Sky/DaylightAmbientCubemap"))
         sky.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
-        sky.set_intensity(1.1)
+        sky.set_intensity(.7)
         floor = spawn(unreal.StaticMeshActor).static_mesh_component
         floor.set_static_mesh(unreal.load_asset("/Engine/BasicShapes/Plane"))
         floor.set_world_scale3d(unreal.Vector(60, 60, 1))

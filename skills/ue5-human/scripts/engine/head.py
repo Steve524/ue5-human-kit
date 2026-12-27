@@ -111,7 +111,7 @@ S = soft(S, e, 10, still=low_ < .05)
 # --- The neck: a tube laid on the old one, that takes the shape of the source's where that is cut off ---------------------------------------------------
 if KIT.get("drape"):    # long hair lies on the shoulders, chest and back, outside the clothes
     for turn_ in range(3):
-        for i in np.nonzero((hairy > .5) & (S[:, 2] < 1.545) & (S[:, 2] > KIT["down"] - .03))[0]:
+        for i in np.nonzero((hairy > .5) & (S[:, 2] < 1.545) & (S[:, 2] > KIT.get("down", 1.44) - .03))[0]:
             at_, out_v, _, far_ = body_tree_.find_nearest(Vector(S[i]))
             if at_ is None or far_ > .12:
                 continue
@@ -379,7 +379,10 @@ sheet.data.shade_smooth()
 
 def take(o, spots, folder, more=()):
     """Colour, roughness and bumped normal of the nearest place on o, any notes it carries, and how far off it was."""
-    pics = {k: pixels(os.path.join(folder, next(f for f in os.listdir(folder) if k in f))) for k in ("baseColor", "normal", "metallicRoughness")}
+    pics = {}
+    for k, plain in (("baseColor", None), ("normal", (.5, .5, 1)), ("metallicRoughness", (0, .55, 0))):    # many scans have only the first
+        f = next((f for f in os.listdir(folder) if k in f), None)
+        pics[k] = pixels(os.path.join(folder, f)) if f else np.tile(np.array(plain, np.float32), (4, 4, 1))
     k_ = corners_of(o, "src")
     tree = BVHTree.FromPolygons([Vector(v) for v in k_["at"]], np.arange(len(k_["at"])).reshape(-1, 3).tolist())
     hit = [tree.find_nearest(v) for v in spots.tolist()]
@@ -465,7 +468,7 @@ skin_col = col * whole_gain
 eye_d = np.minimum(np.hypot((x - KIT["apart"]) / 1.45, z - EYES[2]), np.hypot((x + KIT["apart"]) / 1.45, z - EYES[2]))
 sat_ = (col.max(1) - col.min(1)) / np.maximum(col.max(1), .01)
 white = ease(.0125, .009, eye_d) * ease(.45, .28, sat_) * (grey(col) > .10) * (y < -.08)
-skin_col = skin_col * (1 - white[:, None]) + np.minimum(col * np.array((.86, .82, .78)), (.36, .33, .31)) * white[:, None]    # a photograph's whites are brighter than an eye: they glowed in the sun
+skin_col = skin_col * (1 - white[:, None]) + np.minimum(col * np.array((.86, .82, .78)), (.28, .255, .24)) * white[:, None]    # a photograph's whites are brighter than an eye: they glowed in the sun
 done = plain_skin * (1 - trust[:, None]) + skin_col * trust[:, None]
 if KIT.get("gaze"):    # a source that looks to one side: its eyes painted again, looking ahead
     for side in (1, -1):
@@ -473,7 +476,7 @@ if KIT.get("gaze"):    # a source that looks to one side: its eyes painted again
         lid_ = np.where(dz_ > 0, .0058, .0050) * np.clip(1 - (dx_ / .0132) ** 2, 0, 1)
         open_ = (ease(1.05, .85, np.abs(dz_) / np.maximum(lid_, 1e-5)) * (np.abs(dx_) < .0130) * (y < -.075))[:, None]
         round__ = np.hypot(dx_, dz_ - .0004)
-        ball_ = np.array((.34, .30, .28)) * (1 - .45 * ease(.0015, .0058, dz_) - .30 * ease(.007, .0125, np.abs(dx_)))[:, None]
+        ball_ = np.array((.26, .235, .22)) * (1 - .45 * ease(.0015, .0058, dz_) - .30 * ease(.007, .0125, np.abs(dx_)))[:, None]
         iris_ = np.array(KIT["gaze"]) * (.65 + .8 * noise(np.stack([np.arctan2(dz_, dx_) * .01, round__ * .2, 0 * x], 1), .0009, 31) + .4 * ease(0, -.005, dz_))[:, None]
         iris_ = iris_ * (1 - .75 * ease(.0046, .0058, round__))[:, None]
         in_, pupil_, spark_ = (ease(b, a, d)[:, None] for b, a, d in ((.0062, .0056, round__), (.0026, .0021, round__), (.0011, .0006, np.hypot(dx_ + .0016, dz_ - .0024))))

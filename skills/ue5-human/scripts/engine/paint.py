@@ -307,7 +307,7 @@ def cloth(at, seen, original, bumps, spec, part):
         knee = step(.13, .02, abs(place[..., 2] - .50)) * step(.02, -.05, place[..., 1])
         thigh = step(.95, .60, place[..., 2]) * step(.35, .55, place[..., 2]) * step(.02, -.05, place[..., 1])
         c *= 1 + (knee * .35 + thigh * .28) * (1 if kind == "denim" else .30) * (.6 + .8 * fade)
-        mud = step(.32, .06, place[..., 2]) * step(.40, .62, noise(h, w, 70, 18, 4) + step(.25, .05, place[..., 2]) * .2)
+        mud = spec.get("mud", 0) * step(.32, .06, place[..., 2]) * step(.40, .62, noise(h, w, 70, 18, 4) + step(.25, .05, place[..., 2]) * .2)
     else:
         mud = np.zeros_like(c)
     slope = slopes(blur(height, .6), place, seen) + folds

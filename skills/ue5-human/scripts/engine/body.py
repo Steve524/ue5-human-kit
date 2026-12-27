@@ -1126,6 +1126,8 @@ def make(name, spec, humans, targets):
             o["facing"] = inside_out(o, done[0])  # pockets and hoods have layers that look inwards by right
             weld(o, .0006 if folder else .0001)
             sew(o)
+            if slot == "trousers":
+                drop_buttons(o)  # under a shirt that hangs over them they only came through it
             park_buttons(o)
             count = sum(len(f.vertices) - 2 for f in o.data.polygons)
             if count < (4700 if slot == "trousers" else 5600):

@@ -74,7 +74,7 @@ def test_every_garment_is_complete(tmp_path):
             assert {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
-@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(head=None)))
+@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(head=None), dict(skin="'fair'"), dict(head=GOOD["head"][:-1] + ", tail=True)"), dict(head=GOOD["head"][:-1] + ", gloss=True)")))
 def test_a_wrong_file_is_refused_in_one_sentence(tmp_path, change):
     with pytest.raises(person.Wrong) as e:
         person.load(written(tmp_path, **change))
@@ -118,9 +118,10 @@ def test_a_licence_that_forbids_a_changed_copy_is_refused(tmp_path, monkeypatch,
         human.fetch(dict(assets=str(tmp_path)), "a1" * 16, "x.zip")
 
 
-def test_credits_name_every_maker_or_say_whom_they_lack(tmp_path):
+@pytest.mark.parametrize("licence, author, fine", (("CC-BY", "Ann", True), ("CC BY 4.0", "Ann", True), ("CC_by", "Ann", True), ("CC0", "", True), ("CC-BY", "", False), ("CC-BY", "unknown", False), ("CC-BY-NC", "Ann", False), ("CC BY-ND", "Ann", False), ("AGPL3", "Ann", False), ("", "Ann", False)))
+def test_credits_pass_only_free_pieces_with_a_maker(tmp_path, licence, author, fine):
     os.makedirs(tmp_path / "sources" / "s"), os.makedirs(tmp_path / "packs" / "p" / "packs")
     (tmp_path / "sources" / "s" / "source.json").write_text(json.dumps(dict(name="N", author="Head Maker", licence="CC Attribution", url="http://u")))
-    (tmp_path / "packs" / "p" / "packs" / "p.json").write_text(json.dumps(dict(x_shirt=dict(author="Shirt Maker", license="CC-BY", source="http://s"))))
+    (tmp_path / "packs" / "p" / "packs" / "p.json").write_text(json.dumps(dict(x_shirt=dict(author=author, license=licence, source="http://s"))))
     lines, lacking = human.credits(dict(assets=str(tmp_path)), "s", [("p", "x_shirt"), ("p", "y_shoes")])
-    assert "Head Maker" in "".join(lines) and "Shirt Maker" in "".join(lines) and lacking == ["p/y_shoes"]
+    assert "Head Maker" in "".join(lines) and "p/y_shoes" in lacking and ("p/x_shirt" not in lacking) == fine and (author in "".join(lines) or not fine)

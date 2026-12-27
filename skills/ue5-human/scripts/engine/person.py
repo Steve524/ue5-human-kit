@@ -27,7 +27,7 @@ TROUSERS = dict(
     slim_jeans=("pants02/clothes/punkduck_female_tight_jeans", "denim", .02, .014),
     cargo=("pants01/clothes/cortu_cargo_pants", "twill", .04, .02),
     twill=("pants02/clothes/mindfront_male_trousers_1", "twill", .03, .02),
-    slacks=("pants02/clothes/mindfront_female_trousers_1", "twill", .03, .02),
+    worn_jeans=("pants02/clothes/mindfront_female_trousers_1", "twill", .03, .02),
 )
 SHOES = dict(
     ankle_boots="shoes01/clothes/toigo_ankle_boots_male", ankle_boots_slim="shoes01/clothes/toigo_ankle_boots_female", flats="shoes01/clothes/toigo_flats",
@@ -38,10 +38,12 @@ SHOES = dict(
 WOMAN = dict(dark=.48, shade=.76, tone=(.95, .86, .82), shoulders=(.166, .230), shirt="tee", trousers="slim_jeans", shoes="sneakers")
 MAN = dict(dark=.54, shade=.82, tone=(.94, .83, .77), shoulders=(.180, .252), shirt="button_up", trousers="straight_jeans", shoes="ankle_boots")
 BOTH = dict(wrinkles=.4, spots=.3, shape={}, shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.))
-OPTIONAL = {"cup", "button", "plaid", "plaid_line", "stripes", "slack"}
+OPTIONAL = {"cup", "button", "plaid", "plaid_line", "stripes", "slack", "mud"}
 BODY = dict(gender=None, age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, race=(0, 0, 1))
 HEAD = dict(turn=(0, 0, 0), eyes=None, cut=None, hairy=None, hair=None, apart=.0317, low=0, tris=30000, moves=())
-HEAD_OPTIONAL = {"waste", "long", "down", "ears", "lines", "drape", "ends", "comb", "strands", "even", "tail", "neck", "gaze", "brows", "liner", "gloss", "close"}
+# What else a head may have, each with an example of its kind: SKILL.md says what they do.
+HEAD_OPTIONAL = dict(waste=lambda: 0, long=True, down=1.50, ears=True, lines=True, drape=True, ends=.010, comb=28, strands=.55, even=True, tail=.008, neck=(.020, .066),
+                     gaze=(.105, .060, .030), brows=(.30, .18, .11), gloss=(.40, .12, .10), liner=True, close=((0.,), (0.,), (0.,), 1.6058))
 
 
 class Wrong(SystemExit):
@@ -54,10 +56,17 @@ def pick(table, name, what):
     return table[name]
 
 
+def kind(v):
+    return "a rule" if callable(v) else "True or False" if isinstance(v, bool) else "a number" if isinstance(v, (int, float)) else f"{len(v)} values" if isinstance(v, (tuple, list)) else "text"
+
+
 def filled(given, assumed, optional, where):
     odd = set(given) - set(assumed) - set(optional)
     if odd:
         raise Wrong(f"{where} does not know {', '.join(sorted(odd))}")
+    for k, v in given.items():    # True for a length in metres would be a metre
+        if isinstance(optional, dict) and k in optional and kind(v) != kind(optional[k]):
+            raise Wrong(f"{where}: {k} is {kind(v)}, but it has to be {kind(optional[k])}, such as {optional[k]}")
     out = {**assumed, **given}
     lacking = [k for k, v in out.items() if v is None]
     if lacking:
@@ -82,7 +91,8 @@ def load(path):
     source = said.pop("source")
     if not re.fullmatch(r"[0-9a-f]{32}", str(source)):
         raise Wrong(f"source = {source!r} is not a Sketchfab model id (32 letters and digits, the end of its address)")
-    out = filled(said, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN), "skin": skin_of(body)}, OPTIONAL, "the person file")
+    out = filled(said, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN)}, OPTIONAL, "the person file")
+    out["skin"] = skin_of(body)
     shirt, weave, loose, hem, more = pick(SHIRTS, out["shirt"], "shirt")
     trousers, weave2, loose2, hem2 = pick(TROUSERS, out["trousers"], "trousers")
     slack = {"shirt": loose, "trousers": loose2, **out.pop("slack", {})}

@@ -50,6 +50,8 @@ def load(folder, turn=(0, 0, 0), below=1.36):
     o.data.vertices.foreach_get("co", p)
     p = p.reshape(-1, 3)
     low, high = p.min(0), p.max(0)
+    if min(high[:2] - low[:2]) > .5 * (high[2] - low[2]):    # it is taken to be 1.80 m tall
+        raise SystemExit("STOP: this model is a bust or a sitting person. Pick somebody who stands, shown from head to toe")
     o.data.transform(Matrix.Scale(1.80 / (high[2] - low[2]), 4) @ Matrix.Translation((-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2])))
     bm = bmesh.new()
     bm.from_mesh(o.data)

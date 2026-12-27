@@ -10,12 +10,12 @@ The method and most of `scripts/engine` are by Matt, from the game BuckWild. Ski
 - Body and base mesh: [MakeHuman](http://www.makehumancommunity.org), CC0
 - crude t-shirt female: by [Joel Palmius](http://www.makehumancommunity.org/node/894), CC0, altered to fit
 - female tight jeans: by [punkduck](http://www.makehumancommunity.org/node/391), CC BY, altered to fit
-- sneakers: by [culturalibre](http://www.makehumancommunity.org/node/2555), CC BY, altered to fit
+- tennis shoes: by [punkduck](http://www.makehumancommunity.org/node/748), CC BY, altered to fit
 - Nora's head: [Casual Portrait Of A Young Woman In A Red Top](https://sketchfab.com/3d-models/casual-portrait-of-a-young-woman-in-a-red-top-b68a8a4ce0564e1e96d7283f20343efc) by restore50, CC BY 4.0, reshaped and repainted
 - male shirt untucked bd1: by [Elvaerwyn](http://www.makehumancommunity.org/node/1800), CC BY, altered to fit
 - cargo pants: by [Cortu](http://www.makehumancommunity.org/node/2798), CC0, altered to fit
 - winter boots: by [punkduck](http://www.makehumancommunity.org/node/444), CC BY, altered to fit
 - Vera's head: [Casual Young Adult Woman](https://sketchfab.com/3d-models/casual-young-adult-woman-cbd4b0dbdabc4ee7b91d69147dd44058) by restore50, CC BY 4.0, reshaped and repainted
 - knitted sweater 01: by [Mindfront](http://www.makehumancommunity.org/node/660), CC BY, altered to fit
-- female trousers 1: by [Mindfront](http://www.makehumancommunity.org/node/790), CC BY, altered to fit
+- male trousers 1: by [Mindfront](http://www.makehumancommunity.org/node/746), CC BY, altered to fit
 - flats: by [MargaretToigo](http://www.makehumancommunity.org/node/1117), CC0, altered to fit
