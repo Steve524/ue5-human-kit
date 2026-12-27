@@ -17,5 +17,5 @@ The method and most of `scripts/engine` are by Matt, from the game BuckWild. Ski
 - winter boots: by [punkduck](http://www.makehumancommunity.org/node/444), CC BY, altered to fit
 - Vera's head: [Casual Young Adult Woman](https://sketchfab.com/3d-models/casual-young-adult-woman-cbd4b0dbdabc4ee7b91d69147dd44058) by restore50, CC BY 4.0, reshaped and repainted
 - knitted sweater 01: by [Mindfront](http://www.makehumancommunity.org/node/660), CC BY, altered to fit
-- male trousers 1: by [Mindfront](http://www.makehumancommunity.org/node/746), CC BY, altered to fit
+- jeans straight leg: by [Elvaerwyn](http://www.makehumancommunity.org/node/1802), CC BY, altered to fit
 - flats: by [MargaretToigo](http://www.makehumancommunity.org/node/1117), CC0, altered to fit

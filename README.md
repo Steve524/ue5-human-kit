@@ -46,7 +46,7 @@ Everything about a person is in one short file, `humans/<name>.py`; the rest of 
 
 ## It checks its own work
 
-- **By measuring:** too many triangles, wrong material order, a loose skeleton, feet through the floor, holes in the head, missing textures, skin poking through clothes in six poses, missing credits.
+- **By measuring:** too many triangles, wrong material order, a loose skeleton, feet through the floor, holes in the head or the clothes, missing textures, skin poking through clothes in six poses, missing credits.
 - **By looking:** a second agent that did not build the person goes through the pictures with a [fixed checklist](skills/ue5-human/REVIEW.md).
 
 ## Good to know

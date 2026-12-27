@@ -207,7 +207,7 @@ print("NECK", grid_[0, 0].round(3), grid_[-1, 0].round(3), "back", grid_[0, ROUN
 below = S[:, 2] - cut_z(S[:, 1])
 if LONG:
     ends_ = np.arctan2(S[:, 0], -S[:, 1])    # `ends`: locks of uneven length, not one straight cut
-    ends_ = (KIT).get("ends", 0) * (np.sin(ends_ * 9) + .8 * np.sin(ends_ * 23 + 1) + .5 * np.sin(ends_ * 41 + 2))
+    ends_ = (KIT).get("ends", 0) * (np.sin(ends_ * 7) + .8 * np.sin(ends_ * 17 + 1))
     lock = (hairy > .5) & (S[:, 2] > (KIT.get("down", 1.44)) + ends_)
     keep = (below > 0) | lock
 else:
@@ -468,7 +468,7 @@ skin_col = col * whole_gain
 eye_d = np.minimum(np.hypot((x - KIT["apart"]) / 1.45, z - EYES[2]), np.hypot((x + KIT["apart"]) / 1.45, z - EYES[2]))
 sat_ = (col.max(1) - col.min(1)) / np.maximum(col.max(1), .01)
 white = ease(.0125, .009, eye_d) * ease(.45, .28, sat_) * (grey(col) > .10) * (y < -.08)
-skin_col = skin_col * (1 - white[:, None]) + np.minimum(col * np.array((.86, .82, .78)), (.28, .255, .24)) * white[:, None]    # a photograph's whites are brighter than an eye: they glowed in the sun
+skin_col = skin_col * (1 - white[:, None]) + np.minimum(col * np.array((.86, .82, .78)), (.22, .20, .19)) * white[:, None]    # a photograph's whites are brighter than an eye: they glowed in the sun
 done = plain_skin * (1 - trust[:, None]) + skin_col * trust[:, None]
 if KIT.get("gaze"):    # a source that looks to one side: its eyes painted again, looking ahead
     for side in (1, -1):
@@ -476,7 +476,7 @@ if KIT.get("gaze"):    # a source that looks to one side: its eyes painted again
         lid_ = np.where(dz_ > 0, .0058, .0050) * np.clip(1 - (dx_ / .0132) ** 2, 0, 1)
         open_ = (ease(1.05, .85, np.abs(dz_) / np.maximum(lid_, 1e-5)) * (np.abs(dx_) < .0130) * (y < -.075))[:, None]
         round__ = np.hypot(dx_, dz_ - .0004)
-        ball_ = np.array((.26, .235, .22)) * (1 - .45 * ease(.0015, .0058, dz_) - .30 * ease(.007, .0125, np.abs(dx_)))[:, None]
+        ball_ = np.array((.20, .18, .17)) * (1 - .45 * ease(.0015, .0058, dz_) - .30 * ease(.007, .0125, np.abs(dx_)))[:, None]
         iris_ = np.array(KIT["gaze"]) * (.65 + .8 * noise(np.stack([np.arctan2(dz_, dx_) * .01, round__ * .2, 0 * x], 1), .0009, 31) + .4 * ease(0, -.005, dz_))[:, None]
         iris_ = iris_ * (1 - .75 * ease(.0046, .0058, round__))[:, None]
         in_, pupil_, spark_ = (ease(b, a, d)[:, None] for b, a, d in ((.0062, .0056, round__), (.0026, .0021, round__), (.0011, .0006, np.hypot(dx_ + .0016, dz_ - .0024))))

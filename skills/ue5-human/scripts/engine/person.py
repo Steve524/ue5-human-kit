@@ -38,12 +38,16 @@ SHOES = dict(
 WOMAN = dict(dark=.48, shade=.76, tone=(.95, .86, .82), shoulders=(.166, .230), shirt="tee", trousers="slim_jeans", shoes="sneakers")
 MAN = dict(dark=.54, shade=.82, tone=(.94, .83, .77), shoulders=(.180, .252), shirt="button_up", trousers="straight_jeans", shoes="ankle_boots")
 BOTH = dict(wrinkles=.4, spots=.3, shape={}, shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.))
-OPTIONAL = {"cup", "button", "plaid", "plaid_line", "stripes", "slack", "mud"}
 BODY = dict(gender=None, age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, race=(0, 0, 1))
 HEAD = dict(turn=(0, 0, 0), eyes=None, cut=None, hairy=None, hair=None, apart=.0317, low=0, tris=30000, moves=())
-# What else a head may have, each with an example of its kind: SKILL.md says what they do.
-HEAD_OPTIONAL = dict(waste=lambda: 0, long=True, down=1.50, ears=True, lines=True, drape=True, ends=.010, comb=28, strands=.55, even=True, tail=.008, neck=(.020, .066),
-                     gaze=(.105, .060, .030), brows=(.30, .18, .11), gloss=(.40, .12, .10), liner=True, close=((0.,), (0.,), (0.,), 1.6058))
+# One of every value a file may give, of its kind. SKILL.md says what they do.
+RULE = lambda c, sat, X, Y, Z: c < .3
+IS_BODY = dict(gender=0., age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, race=(0., 0., 1.))
+IS_HEAD = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), cut=((405., 680.), (660., 640.)), hairy=RULE, hair=((.105, .045, .022), (.150, .075, .040), .10), apart=.0317, low=0., tris=30000, moves=(),
+               waste=RULE, long=True, down=1.50, ears=True, lines=True, drape=True, ends=.010, comb=28, strands=.55, even=True, tail=.008, neck=(.020, .066),
+               gaze=(.105, .060, .030), brows=(.30, .18, .11), gloss=(.40, .12, .10), liner=True, close=((), (), (), 1.6058))
+IS = dict(shirt="tee", trousers="slim_jeans", shoes="sneakers", shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.), button=(.30, .26, .20), plaid=.080, plaid_line=True, stripes=.0042, mud=.5,
+          slack=dict(shirt=.05), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
 
 
 class Wrong(SystemExit):
@@ -57,18 +61,31 @@ def pick(table, name, what):
 
 
 def kind(v):
-    return "a rule" if callable(v) else "True or False" if isinstance(v, bool) else "a number" if isinstance(v, (int, float)) else f"{len(v)} values" if isinstance(v, (tuple, list)) else "text"
+    if callable(v):
+        return "a rule"
+    if isinstance(v, (tuple, list)):
+        return f"{len(v)} values"
+    return {bool: "True or False", int: "a whole number", float: "a number", str: "text", dict: "a dict"}.get(type(v), type(v).__name__)
 
 
-def filled(given, assumed, optional, where):
-    odd = set(given) - set(assumed) - set(optional)
-    if odd:
-        raise Wrong(f"{where} does not know {', '.join(sorted(odd))}")
-    for k, v in given.items():    # True for a length in metres would be a metre
-        if isinstance(optional, dict) and k in optional and kind(v) != kind(optional[k]):
-            raise Wrong(f"{where}: {k} is {kind(v)}, but it has to be {kind(optional[k])}, such as {optional[k]}")
+def fits(v, example):
+    """Whether v is of the example's kind: True for a length in metres would be a metre."""
+    if isinstance(example, tuple) and len(example) and isinstance(v, (tuple, list)):
+        return len(v) == len(example) and all(fits(a, b) for a, b in zip(v, example))
+    if isinstance(example, float):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, (tuple, list)) if example == () else kind(v) == kind(example)
+
+
+def filled(given, examples, assumed, where):
+    """What was given, with what is assumed for the rest. examples: one of every value there may be."""
+    for k, v in given.items():
+        if k not in examples:
+            raise Wrong(f"{where} does not know {k}. It knows: {', '.join(sorted(examples))}")
+        if not fits(v, examples[k]):
+            raise Wrong(f"{where}: {k} is {kind(v)}, but it has to be {kind(examples[k])}" + ("" if callable(examples[k]) else f", such as {examples[k]}"))
     out = {**assumed, **given}
-    lacking = [k for k, v in out.items() if v is None]
+    lacking = [k for k in examples if k in assumed and out[k] is None]
     if lacking:
         raise Wrong(f"{where} still needs {', '.join(lacking)}")
     return out
@@ -86,12 +103,12 @@ def load(path):
     lacking = [k for k in ("source", "head", "body") if k not in said]
     if lacking:
         raise Wrong(f"{path} still needs {', '.join(lacking)}")
-    body = filled(said.pop("body"), BODY, (), "body")
-    head = filled(said.pop("head"), HEAD, HEAD_OPTIONAL, "head")
+    body = filled(said.pop("body"), IS_BODY, BODY, "body")
+    head = filled(said.pop("head"), IS_HEAD, HEAD, "head")
     source = said.pop("source")
     if not re.fullmatch(r"[0-9a-f]{32}", str(source)):
         raise Wrong(f"source = {source!r} is not a Sketchfab model id (32 letters and digits, the end of its address)")
-    out = filled(said, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN)}, OPTIONAL, "the person file")
+    out = filled(said, IS, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN)}, "the person file")
     out["skin"] = skin_of(body)
     shirt, weave, loose, hem, more = pick(SHIRTS, out["shirt"], "shirt")
     trousers, weave2, loose2, hem2 = pick(TROUSERS, out["trousers"], "trousers")

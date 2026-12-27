@@ -99,6 +99,16 @@ def through(o, rig, hidden):
     return out
 
 
+def see_through(p, n, v, s, hidden):
+    """Hidden skin of the trunk and legs with no cloth over it, in square centimetres: a hole through the person."""
+    worn, skin = tree(p, v[(s == 1) | (s == 2)]), v[s == 0]
+    skin = skin[hidden[skin].all(1) & (p[skin][:, :, 2] > .30).all(1) & (p[skin][:, :, 2] < 1.30).all(1) & (np.abs(p[skin][:, :, 0]) < .24).all(1)]
+    mid, way = p[skin].mean(1), n[skin].mean(1)
+    clear = np.array([worn.ray_cast(Vector(a), Vector(b), .12)[0] is None and worn.ray_cast(Vector(a), -Vector(b), .02)[0] is None for a, b in zip(mid, way)], bool)
+    a, b, c = (p[skin[clear]][:, k] for k in range(3))
+    return float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum() / 2 * 1e4)
+
+
 def main():
     out, path, most = sys.argv[sys.argv.index("--") + 1:]
     who, spec = person.load(path)
@@ -150,7 +160,10 @@ def main():
 
     c = np.empty(len(o.data.vertices) * 4, np.float32)
     o.data.color_attributes["Parts"].data.foreach_get("color", c)
-    got = through(o, rig, (c.reshape(-1, 4)[:, 0] > .97) | hair(o, v[s == 3], os.path.join(out, f"{who}_head_masks.png")))
+    covered = c.reshape(-1, 4)[:, 0] > .97
+    gap = see_through(p, points(o.data)[1], v, s, covered)
+    tell("no holes in the clothes", gap <= 2, f"{gap:.1f} cm2 where one looks through the person (at most 2)")
+    got = through(o, rig, covered | hair(o, v[s == 3], os.path.join(out, f"{who}_head_masks.png")))
     worst = max(got, key=lambda k: got[k][0])
     tell("skin under the clothes", got[worst][0] <= MOST_THROUGH, "; ".join(f"{k} {a} cm2" + (f" at {b}" if b else "") for k, (a, b) in got.items()) + f" (at most {MOST_THROUGH:g})")
     return found

@@ -50,7 +50,7 @@ Edit their file, then steps 6 to 9. A change to `head` alone reuses the body. Wh
 |---|---|
 | `long=True`, `down=1.50` | Hair below the neck cut, and the height in metres where it ends. Below about 1.47 it lies on the clothes: add `drape=True` |
 | `ears=True` | Long hair with the ears showing |
-| `ends=.010` | Metres by which the ends of long hair differ. Only over a closed collar: on a bare neck it paints hair |
+| `ends=.005` | Metres by which the ends of long hair differ. Only over a closed collar: on a bare neck it paints hair |
 | `comb=28` | Lumpy curls combed out: how many times it is smoothed, up to 160 |
 | `strands=.55` | Strands on long hair painted too smooth: how strong, 0 to 1 |
 | `tail=.008` | Wisps of a ponytail thinner than this many metres are cut |

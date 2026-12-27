@@ -28,7 +28,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 | The eyes look aside | `gaze=(r, g, b)` paints them anew, looking ahead, in that colour |
 | The source's collar, straps or earrings remain | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
 | Ragged scraps where long hair ends | `down=1.50`, so that it ends above the shoulders. Lower needs `drape=True` and `waste` for the source's clothes |
-| Hair ends in a line cut like a board | `ends=.010`, with a closed collar. Take it out if hair shows up on the neck |
+| Hair ends in a line cut like a board | `ends=.005`, with a closed collar. Take it out if hair shows up on the neck |
 | Teeth in the smile | Pick a source with a closed mouth. `close` can shut an open one, but its four curves have to be measured |
 | An older person looks thirty | `lines=True`, `age` past .7, paler `hair`, and `moves` that let cheeks and jaw hang: lines alone or shape alone are not enough |
 | Everybody has the same strong body | Give each their own `muscle`, `weight` and `shoulders`; `muscle` near 1 on every woman looks mannish |
@@ -40,6 +40,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Cloth jitters on an uneven mesh: smooth the movement, not the result.
 - Skin pokes through cloth in a stride: hide what cloth always covers (`tidy`, vertex colour red above .97) and give skin just under cloth the cloth's own weights.
 - A fold from upper arm to ribs: never move the arm's own weights to the spine.
+- One looks through the waist: a low waistband ended below a short hem, and the skin behind it was hidden. `tidy` shows the skin there; `measure.py` looks for such holes.
 - A thick sole stood under the floor, because the ankle's height is the mannequin's: the shoe is pressed flat from 4.5 cm down.
 
 **Head**

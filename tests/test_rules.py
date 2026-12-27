@@ -74,7 +74,8 @@ def test_every_garment_is_complete(tmp_path):
             assert {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
-@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(head=None), dict(skin="'fair'"), dict(head=GOOD["head"][:-1] + ", tail=True)"), dict(head=GOOD["head"][:-1] + ", gloss=True)")))
+@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(head=None), dict(skin="'fair'"), dict(head=GOOD["head"][:-1] + ", tail=True)"), dict(head=GOOD["head"][:-1] + ", gloss=True)"), dict(head=GOOD["head"][:-1] + ", comb=.5)"),
+                                    dict(head=GOOD["head"][:-1] + ", waste=3)"), dict(mud="'lots'"), dict(shirt_colour="'red'"), dict(shirt_colour="(1, 2)"), dict(body="dict(gender=0, race='asian')"), dict(body="dict(gender='woman')")))
 def test_a_wrong_file_is_refused_in_one_sentence(tmp_path, change):
     with pytest.raises(person.Wrong) as e:
         person.load(written(tmp_path, **change))

@@ -83,6 +83,8 @@ def fitted(folder, head):
         return np.array(hit)
     a, b = (ahead(*m) for m in head["eyes"])
     k = 2 * head["apart"] / np.linalg.norm(b - a)
+    if not .75 < k < 1.35:    # a whole person 1.80 m tall has their eyes about 63 mm apart
+        raise SystemExit(f"STOP: the eyes are {2000 * head['apart'] / k:.0f} mm apart on somebody 1.80 m tall. Either the eyes are marked wrong, or this is a bust or a sitting person: pick somebody shown from head to toe")
     mid = (a + b) / 2
     place = lambda q: (q - mid) * k + EYES
     throat, nape = (place(np.array((mid[0], (py - 500) * STEP, 1.62 + (500 - pz) * STEP))) for py, pz in head["cut"])

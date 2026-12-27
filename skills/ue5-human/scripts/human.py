@@ -195,7 +195,7 @@ def init(o):
         stop("no Unreal Engine 5 found. Say where it is with --unreal (the folder that holds Engine)")
     have.update(blender=slashes(b), unreal=slashes(u))
     if o.token_file:
-        if not os.path.exists(slashes(o.token_file)):
+        if not os.path.isfile(slashes(o.token_file)):
             stop(f"no file {o.token_file}")
         have["token_file"] = slashes(o.token_file)
     project = o.project or had.get("project") or next(iter(glob.glob("*.uproject")), None)
@@ -258,7 +258,7 @@ def fetch(have, uid, archive=None):
         stop(f"{about['name']}: its licence is {licence}. Only CC BY and CC0 may be changed and shipped; pick another model")
     if not archive:
         token = os.environ.get("SKETCHFAB_TOKEN")
-        if not token and os.path.exists(have.get("token_file", "")):
+        if not token and os.path.isfile(have.get("token_file", "")):
             with open(have["token_file"], encoding="utf-8") as f:
                 token = f.read().strip()
         if not token:
@@ -351,8 +351,7 @@ def new(o):
     print("drawing the marks")
     words = blender(have, "marks.py", os.path.join(HUMANS, "logs", o.who + "_marks.log"), have["assets"], out, path)
     print(*re.findall(r"^MARKS .*", words, re.M), sep="\n")
-    for f in ("marks_front.jpg", "marks_left.jpg", "marks_hair.jpg"):
-        print(" ", os.path.join(out, f))
+    print(*sorted(glob.glob(os.path.join(out, "marks_*.jpg"))), sep="\n")
 
 
 # --- check -----------------------------------------------------------------------------------------------------------------------------

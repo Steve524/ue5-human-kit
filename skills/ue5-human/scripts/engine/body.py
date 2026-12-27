@@ -764,6 +764,14 @@ def tidy(done, kinds, tucked):
         bmesh.ops.delete(bm, geom=[bm.verts[i] for i in gone], context="VERTS")
         bm.to_mesh(trousers.data)
         bm.free()
+        p, over = places(trousers), tree_of(shirt)
+        for i in np.nonzero(p[:, 2] > hem[turn(p)] - .01)[0]:  # and what is left there lies under the shirt
+            q, n, _, d = over.find_nearest(Vector(p[i]))
+            out = (Vector(p[i]) - q).dot(n)
+            if d < .03 and out > -.005:
+                p[i] -= np.array(n) * (out + .005)
+        trousers.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+        trousers.data.update()
     trees = [tree_of(o) for o in (shirt, trousers)]
     b = body.data
     parts = b.color_attributes["Parts"].data
@@ -791,6 +799,8 @@ def tidy(done, kinds, tucked):
     tree.balance()
     for v, c in zip(b.vertices, parts):
         hide = safe[v.index] or (told[v.index] and tree.find(v.co)[2] > (.07 if 1.36 < v.co.z and abs(v.co.x) < .15 else .025))
+        if hide and .80 < v.co.z < 1.25:  # a hem above a low waistband: skin there, or one looks through the person
+            hide = any(t.ray_cast(v.co, v.normal, .12)[0] or t.ray_cast(v.co, -v.normal, .02)[0] for t in trees)
         c.color = (float(hide), *c.color[1:])
     print("TIDY hidden", int(told.sum()), "->", int(sum(c.color[0] > .5 for c in parts)))
 

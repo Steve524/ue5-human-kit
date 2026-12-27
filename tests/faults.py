@@ -29,6 +29,7 @@ FAULTS = {
     "weights": "[o.vertex_groups[g.group].remove([v.index]) for v in list(o.data.vertices)[:200] for g in list(v.groups)]",
     "stands on the floor": "[setattr(v.co, 'z', v.co.z - 4) for v in o.data.vertices]",
     "no holes in the head": "import bmesh; bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm, geom=[x for x in bm.faces if x.material_index == 3 and x.calc_center_median().z > 172 and abs(x.calc_center_median().x) < 3], context='FACES'); bm.to_mesh(o.data)",
+    "no holes in the clothes": "import bmesh; bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm, geom=[x for x in bm.faces if x.material_index == 1 and 85 < x.calc_center_median().z < 90 and x.calc_center_median().x > 10], context='FACES'); bm.to_mesh(o.data)",
     "skin under the clothes": "[setattr(v, 'co', v.co - v.normal * 2.5) for v in o.data.vertices if of[v.index] == 1 and 105 < v.co.z < 135]; [setattr(c, 'color', (0, *c.color[1:])) for i, c in enumerate(o.data.color_attributes['Parts'].data) if of[i] == 0]",
 }
 

@@ -95,8 +95,10 @@ def main():
         save_jpg(os.path.join(OUT, f"marks_{way}.jpg"), a)
     try:
         fitted = sources.fitted(folder, head)
-    except SystemExit:    # a face still turned away: that is what these pictures are for
-        print("MARKS an eye is not on the face yet: set turn from marks_front.jpg, then eyes. No marks_hair.jpg until then")
+    except SystemExit as why:    # a face still turned away: that is what these pictures are for
+        print(f"MARKS {why.code[6:]}. Set turn first, then eyes. No marks_hair.jpg until then")
+        if os.path.exists(os.path.join(OUT, "marks_hair.jpg")):
+            os.remove(os.path.join(OUT, "marks_hair.jpg"))
         return
     src, S, e, hairy, waste, *_ = fitted    # a second copy: its points keep their places, S is where they go
     o.hide_render = True
