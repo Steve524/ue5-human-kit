@@ -52,7 +52,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 **Clothes on a MetaHuman**
 - Its skin hangs on twist and corrective bones that the game moves, hardly on the limbs' own. Cloth right on the skin needs exactly the weights of the triangle under it, or knees come through.
 - Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
-- Its body is not MakeHuman's: the upper back of a man lies 3 cm further out. Bring the garment there by the whole difference between the two bodies, matched again and again, before it hangs. Pushing single points out tears collars.
+- Collars in strips and a shirt back under the skin: not the shirt's fault. Stood as the mannequin, the body had a hump, because `spine_05` lies 7 cm higher in the mannequin. The back goes there by its two ends, not joint by joint. Draw the body itself after every step before you mend the clothes.
 - Cloth that is outside the skin is inside again once it has been subdivided. Lift the fine mesh too: cloth that starts inside stays inside.
 - Its feet are larger: a shoe is made over them like on a last, and the cuffs give way to the shoe, never the shoe to the cuffs.
 - `export_geometry` needs a window: in a commandlet the editor crashes. Use the hidden editor.
