@@ -455,7 +455,7 @@ def bag(o, s, worn):
     ahead /= np.linalg.norm(ahead, axis=1, keepdims=True)
     outward = np.cross(ahead, across)
     outward *= np.sign((outward * (line3 - line3.mean(0))).sum(1).mean())
-    skin = metahuman.tree_of_points(s.rest, s.body)
+    skin = BVHTree.FromPolygons(s.rest.tolist(), [tuple(f.vertices) for f in s.body.data.polygons])
     lean = np.array([np.array(skin.find_nearest(Vector(v))[1]) for v in line3])    # it lies flat on the shoulder, and hangs flat below it
     lean -= (lean * ahead).sum(1)[:, None] * ahead
     much = np.clip((line[:, 1] - .25) / .15, 0, 1)[:, None]
@@ -574,7 +574,7 @@ def main():
     base, flesh, here_eyes = base_body()
     here, there = skull(flesh, here_eyes), skull(s.rest[head], eyes)
     print("ACCESSORY MakeHuman's skull", {k: round(float(v), 3) for k, v in here.items()}, "this one", {k: round(float(v), 3) for k, v in there.items()})
-    skin = metahuman.tree_of_points(s.rest, s.body)
+    skin = BVHTree.FromPolygons(s.rest.tolist(), [tuple(f.vertices) for f in s.body.data.polygons])
     said, done = {}, []
     for n in names:
         what = WARDROBE[n]
