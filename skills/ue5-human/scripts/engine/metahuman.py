@@ -383,6 +383,7 @@ class Meta:
         bpy.data.objects.remove(s.flesh)
         bpy.data.objects.remove(s.skeleton)
         s.rig.name = s.rig.data.name = "root"
+        cut_shafts(whole)
         let_out(s.rig, s.body, whole)
         unseen = hidden(s.rig, s.body, whole)
         s.hide = sheet(s.body, unseen)
@@ -473,8 +474,8 @@ class Dressed:
         shown = lambda v: ends and ends.find(v)[2] < edge
         s.under = {"skin": np.array([i for i, (v, w) in enumerate(zip(s.p, n)) if (hit(every, v, w, 6.) or back(every, v, w, reach)) and not shown(v)], int)}
         for a, b in ((2, 1), (1, 0), (0, 1)):    # shoes under trousers, trousers under a shirt, or the shirt tucked into them
-            t = s.tree(s.q, s.kind == b)
-            s.under[a, b] = np.array([i for i in np.nonzero(part == a)[0] if t and hit(t, s.q[i], m[i], 6.)], int)
+            t, hem = s.tree(s.q, s.kind == b), s.ends(s.kind == b) if a == 2 else None
+            s.under[a, b] = np.array([i for i in np.nonzero(part == a)[0] if t and (hit(t, s.q[i], m[i], 6.) or hem and hem.find(s.q[i])[2] > reach and back(t, s.q[i], m[i], reach))], int)    # a boot may be out already; right at the hem it is to be seen
 
     def pulls(s, o):
         w, groups = pulls(o)
@@ -500,11 +501,11 @@ class Dressed:
         return tree(s.q[ids]) if len(ids) else None
 
     def openings(s):
-        """Where one can look in: the edges of what is worn, but not a hem over trousers, nor the waistband under it. Of shoes only the top: their soles and laces are
+        """Where one can look in: the edges of what is worn, but not a hem over trousers, nor the waistband under it, nor a boot inside them. Of shoes only the top: their soles and laces are
         full of edges."""
-        out = [s.rim((s.kind == 2) & (s.q[s.cloth, 2].min(1) > 6))]
-        for a, b in ((0, 1), (1, 0)):
-            ids, other, its = s.rim(s.kind == a), s.tree(s.q, s.kind == b), s.ends(s.kind == b)
+        out = []
+        for a, b in ((0, 1), (1, 0), (2, 1)):
+            ids, other, its = s.rim((s.kind == a) & (a < 2 or s.q[s.cloth, 2].min(1) > 6)), s.tree(s.q, s.kind == b), s.ends(s.kind == b)
             for i in ids:
                 q = other and other.find_nearest(Vector(s.q[i]))
                 if not (q and q[3] < LOOSE and (not its or its.find(q[0])[2] > EDGE)):
@@ -535,6 +536,36 @@ class Dressed:
             flesh = BVHTree.FromPolygons(s.stood[pose].tolist(), s.skin.tolist())
             out["skin"] = [h for h in out["skin"] if flesh.ray_cast(Vector(s.stood[pose][h[0]] + s.ways[pose][h[0]] * .05), Vector(s.ways[pose][h[0]]), FOLD)[1] is None]
         return out
+
+
+def cut_shafts(whole, inside=5.):
+    """Takes away what of a boot stands inside a trouser leg, but for `inside` centimetres above the hem: nobody sees it, and it came through at the calf."""
+    slots, slot = [m.name for m in whole.data.materials], np.zeros(len(whole.data.vertices), int)
+    if not {"clothes", "shoes"} <= set(slots):
+        return
+    for f in whole.data.polygons:
+        slot[list(f.vertices)] = f.material_index
+    p, second = places(whole), np.array([c.color[1] for c in whole.data.color_attributes["Parts"].data]) > .5
+    gone = np.zeros(len(p), bool)
+    for sign in (1, -1):
+        low = (p[:, 0] * sign > 0) & (p[:, 2] < 60)
+        boot, leg = np.nonzero(low & (slot == slots.index("shoes")))[0], np.nonzero(low & (slot == slots.index("clothes")) & second)[0]
+        if not len(boot) or not len(leg):
+            continue
+        middle = (p[leg, :2].max(0) + p[leg, :2].min(0)) / 2
+        turn = lambda q: ((np.arctan2(*(q[:, :2] - middle).T[::-1]) / math.tau + 1) * 12).astype(int) % 12
+        hem = np.array([p[leg[turn(p[leg]) == k], 2].min(initial=60.) for k in range(12)])
+        hem = np.max([np.roll(hem, k) for k in (-1, 0, 1)], 0)
+        gone[boot] = p[boot, 2] > hem[turn(p[boot])] + inside
+    bm = bmesh.new()
+    bm.from_mesh(whole.data)
+    bm.verts.ensure_lookup_table()
+    faces = [f for f in bm.faces if all(gone[v.index] for v in f.verts)]
+    print("META shafts:", len(faces), "faces of the shoes stood inside the trousers")
+    bmesh.ops.delete(bm, geom=faces, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(whole.data)
+    bm.free()
 
 
 def let_out(rig, body, worn, turns=5, step=.5, most=2.):
