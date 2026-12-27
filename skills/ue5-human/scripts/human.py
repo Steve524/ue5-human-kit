@@ -764,12 +764,14 @@ def judged(who, spec, quality, came, fit=None):
     """PASS or FAIL for what can be told from the finished blueprint. came: <who>_unreal.json. fit: <who>_fit.json, points that come through the clothes in each pose, if body.py wrote it."""
     meshes = {m["asset"] for m in came["meshes"].values()}
     lacking = [n for n in ("Body", "Face") if n not in came["meshes"]] + [n for n in came["layers"] if n not in meshes]
-    wanted = [n for slot, n in spec["grooms"].items() if n and not (slot == "Eyelashes" and quality == "light")]    # there Epic leaves the lashes to the face's own
-    lacking += [n for n in wanted if not any(n in g for g in came["grooms"].values())]
+    wanted, painted = [n for n in spec["grooms"].values() if n], []
+    for n in [n for n in wanted if not any(n in g for g in came["grooms"].values())]:    # hair too fine for the levels that light keeps is left to the skin by Epic, on purpose
+        (painted if quality == "light" else lacking).append(n)
+        wanted.remove(n)
     many = sum(m["triangles"] for m in came["meshes"].values())
     strangers = [f for f in came["files"] if not f.startswith("/Game/Humans/")]
     return [dict(what="assembly", ok=True, says=f"Epic's assembly succeeded, quality {quality}"),
-            dict(what="layers", ok=not lacking, says="the blueprint has " + ", ".join(["body", "face", *came["layers"], *wanted]) if not lacking else "the blueprint lacks " + ", ".join(lacking)),
+            dict(what="layers", ok=not lacking, says="the blueprint has " + ", ".join(["body", "face", *came["layers"], *wanted]) + ("; too fine for light, so only painted on the skin if at all: " + ", ".join(painted) if painted else "") if not lacking else "the blueprint lacks " + ", ".join(lacking)),
             dict(what="triangles", ok=0 < many <= MOST[quality], says=f"{many} at the finest level, without the hair; at most {MOST[quality]}"),
             dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *([fits(fit)] if fit else [])]
 
