@@ -984,6 +984,7 @@ def bring_meta(o, have, out):
     save(ledger, dict(every, **{have["project"]: {**was, **{f: digest(os.path.join(content, f)) for f in files if f not in kept}}}))
     if kept:
         print(f"left {len(kept)} shared files as they were in your project, such as Content/{kept[0]}")
+    print(f"{o.who} is in your project. In the editor: /Game/Humans/{o.who}/BP_{o.who}")
     if os.path.exists(os.path.join(UNREAL, "meta_picture.py")):
         mannequin(have, content)
         print("taking pictures in Unreal")
@@ -992,7 +993,6 @@ def bring_meta(o, have, out):
             print("joining the frames")
             run([sys.executable, "-X", "utf8", os.path.join(HERE, "video.py"), "--blender", have["blender"], "--film", out], os.path.join(HUMANS, "logs", o.who + "_film.log"))
         print(*sorted(f for kind in ("unreal_*.png", "*.mp4", "*.gif") for f in glob.glob(os.path.join(out, kind))), sep="\n")
-    print(f"In the editor: /Game/Humans/{o.who}/BP_{o.who}")
 
 
 def main():
