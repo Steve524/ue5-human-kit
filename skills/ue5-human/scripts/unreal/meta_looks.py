@@ -13,7 +13,7 @@ face = dict(mix=dict(Vivian=.4), nose_width=2, chin_length=-3, uneven=.5)
     ears                                               standing off
 skin = dict(tone=.3, red=.6, wrinkles=.5, stubble=0, marks=.5, freckles=.2, flush=.3, shine=.4, makeup=0, texture=58)
     tone 0 pale to 1 dark; red 0 cool to 1 warm. wrinkles, stubble, marks: 0 none, .5 some, 1 many: they choose one of Epic's scanned skins,
-    or name it yourself with texture (0 to 152). flush: redder nose, cheeks and ears. makeup: how much of the preset's stays; none if left out
+    or name it yourself with texture (0 to 152). There is no age as such: wrinkles=1, and a mix of Walter, Bruce or Lani, who are old in shape too. flush: redder nose, cheeks and ears. makeup: how much of the preset's stays; none if left out
 eyes = dict(warm=.9, light=.2, iris=3, pupil=.5, veins=.5)
     warm 0 blue or grey to 1 brown; light 0 dark to 1 pale; iris 1 to 9: its pattern; pupil 0 small to 1 wide; veins in the white
 hair = dict(style="Hair_S_Casual", melanin=.6, redness=.3, white=.4, rough=.4, beard=..., moustache=..., brows=..., lashes=...)
