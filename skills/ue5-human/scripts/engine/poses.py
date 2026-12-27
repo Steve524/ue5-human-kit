@@ -15,7 +15,11 @@ POSES = {
     "reach": {"clavicle_l": (0, -18, 0), "clavicle_r": (0, 18, 0), "upperarm_l": (0, -95, 0), "upperarm_r": (0, 95, 0), "lowerarm_l": (0, -10, 0), "lowerarm_r": (0, 10, 0)},
     "look": {"neck_01": (0, 0, 18), "neck_02": (0, 0, 14), "head": (-8, 0, 22)},
 }
-HANGING = ("stand", "walk", "sit", "look")    # those with the arms at the sides
+MORE = {    # for a MetaHuman's clothes only (metahuman.py): measure.py goes through all of POSES
+    "run": {"thigh_l": (-58, 0, 0), "calf_l": (28, 0, 0), "foot_l": (10, 0, 0), "thigh_r": (24, 0, 0), "calf_r": (100, 0, 0), "foot_r": (30, 0, 0),
+            "upperarm_l": (38, 0, 0), "upperarm_r": (-30, 0, 0), "lowerarm_l": (-40, 0, 0), "lowerarm_r": (-105, 0, 0)},
+}
+HANGING = ("stand", "walk", "run", "sit", "look")    # those with the arms at the sides
 
 
 def turned(way):
@@ -25,14 +29,15 @@ def turned(way):
 
 def bend(rig, pose):
     """Puts the skeleton into a pose. Returns what that does to the head, in centimetres."""
+    turns = {**POSES, **MORE}[pose]
     turn, down, at = {}, {}, {}    # each bone's swing, how far it hangs, and where that puts it
     for b in rig.pose.bones:    # parents come first
         rest, up = b.bone.matrix_local, b.parent
         q = turn[up.name].copy() if up else Quaternion()
         hang = down.get(up.name, Quaternion()) if up else Quaternion()
         here = (at[up.name] @ up.bone.matrix_local.inverted() @ rest).translation if up else rest.translation.copy()
-        if b.name in POSES[pose]:
-            q = q @ turned(POSES[pose][b.name])
+        if b.name in turns:
+            q = q @ turned(turns[b.name])
         if pose in HANGING and b.name[:-2] in ARMS_DOWN:
             w, x, y, z = ARMS_DOWN[b.name[:-2]]
             hang = Quaternion((w, x, y, z) if b.name.endswith("_l") else (w, x, -y, -z))

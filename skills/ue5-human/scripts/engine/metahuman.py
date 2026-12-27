@@ -9,12 +9,17 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 
-from mesh import limit, places, tree_of
+import poses
+from mesh import limit, nearest, places, tree_of, triangles
 
 SPINE = ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head")
 LIMBS = (("clavicle", "upperarm"), ("upperarm", "lowerarm"), ("lowerarm", "hand"), ("hand", "middle_01"), ("thigh", "calf"), ("calf", "foot"))
-OVER = .003    # metres that cloth lies over the skin at least
-NEAR = .025    # and how far round a place that is lifted the cloth goes along
+OVER = .3    # centimetres that cloth lies over the skin at least, in every pose of FIT
+EDGE = 1.5    # skin this near to where a garment ends may show
+UNDER = .1    # and one layer over another
+NEAR = 5.    # and how far round a place that is let out the cloth goes along
+SOLE = .005    # metres from the foot down to the ground: a foot's own sole is on the floor, so a shoe's goes that much below
+FIT = ("rest", "walk", "run", "sit", "reach")    # reach: arms up
 
 
 def bring(path):
@@ -117,7 +122,7 @@ class Meta:
         move = np.zeros_like(p)
         for i, v in enumerate(p):
             q, _, _, d = skin.find_nearest(Vector(v))
-            if d < .08 and v[2] < 1.52:
+            if d < .08 and v[2] < 1.60:
                 move[i] = np.array(q) - v
         e = np.array([x.vertices for x in body.data.edges])
         count = np.maximum(np.bincount(e.ravel(), minlength=len(p)), 1)[:, None]
@@ -136,24 +141,77 @@ class Meta:
             d = np.array([x[2] for x in n])
             a = np.exp(-(d / (d[0] + .02)) ** 2)
             out[i] += (a[:, None] * s.moves[[x[1] for x in n]]).sum(0) / a.sum()
+        skin = tree_of(s.flesh)    # and it starts outside the skin: cloth that starts inside stays there
+        for _ in range(3):
+            deep = {}
+            for i, v in enumerate(out):
+                q, n, _, d = skin.find_nearest(Vector(v))
+                if d < .06 and (Vector(v) - q).dot(n) < .004:
+                    deep[i] = np.array(n) * (.005 - (Vector(v) - q).dot(n))
+            if not deep:
+                break
+            ids = list(deep)
+            near = tree(out[ids])
+            for i, v in enumerate(out.copy()):
+                n = near.find_n(v, 6)
+                a = np.array([max(0, 1 - x[2] / .06) for x in n])
+                if a[0]:
+                    out[i] += (a[:, None] * [deep[ids[x[1]]] for x in n]).sum(0) / a.sum() * a[0]
         return out
 
-    def shoe(s, p, shoes):
-        """Shoes the size of these feet: as long and as wide as the foot and a little more."""
-        at = joints(s.rig)
+    def shoe(s, p, feet):
+        """Shoes cut for other feet (`feet`: points of MakeHuman's, bare, in the same place), made over these: as much longer, and at every place along them as much
+        wider and higher, as these feet are."""
+        at, mine, out = joints(s.skeleton, .01), places(s.flesh), p.copy()
+        step = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
         for t, sign in (("_l", 1), ("_r", -1)):
             d = at["ball" + t] - at["foot" + t]
             ahead = np.array((d.x, d.y)) / math.hypot(d.x, d.y)
             axes = np.stack([ahead, (-ahead[1], ahead[0])], 1)
-            foot = s.rest[(s.rest[:, 0] * sign > 0) & (s.rest[:, 2] < .05), :2] @ axes
-            mine = shoes & (p[:, 0] * sign > 0)
-            q = p[mine, :2] @ axes
-            sole = q[p[mine, 2] < .05]
-            low, high = foot.min(0) - (.008, .005), foot.max(0) + (.012, .005)
-            size = (high - low) / (sole.max(0) - sole.min(0))
-            print("META shoe" + t, "by", size.round(3).tolist())
-            fit = low + (q - sole.min(0)) * size
-            p[mine, :2] = fit @ axes.T
+            old, new = ((lambda q: np.c_[q[:, :2] @ axes, q[:, 2]])(q[(q[:, 0] * sign > 0) & (q[:, 2] < .16)]) for q in (feet, mine))
+            shoe = p[:, 0] * sign > 0
+            q = np.c_[p[shoe, :2] @ axes, p[shoe, 2]]
+            along, rows = np.linspace(0, 1, 13), []
+            for foot in (old, new):    # heel to toe, side to side, and how high the instep is
+                low = foot[foot[:, 2] < .05]
+                heel, toe = low[:, 0].min(), low[:, 0].max()
+                k = (foot[:, 0] - heel) / (toe - heel)
+                cut = [(foot[:, 2] < .07) & (abs(k - x) < .07) for x in along]
+                rows.append((heel, toe, np.array([(foot[c, 1].min(), foot[c, 1].max()) for c in cut]), np.array([foot[c, 2].max() if x > .55 else 0 for c, x in zip([abs(k - x) < .05 for x in along], along)])))
+            (h0, t0, w0, up0), (h1, t1, w1, up1) = rows
+            tall = np.where(up0 > 0, up1 / np.maximum(up0, 1e-6), 0)
+            tall = np.where(tall > 0, tall, np.interp(along, (0, .6), (1, tall[tall > 0][0])))
+            tall = np.convolve(np.pad(tall, 1, mode="edge"), (.25, .5, .25), "valid").clip(.8, 1.5)
+            k = (q[:, 0] - h0) / (t0 - h0)
+            side = [np.stack([np.interp(k, along, w[:, j]) for j in (0, 1)], 1) for w in (w0, w1)]
+            across = (q[:, 1] - side[0].mean(1)) * np.ptp(side[1], axis=1) / np.ptp(side[0], axis=1) + side[1].mean(1)
+            high = q[:, 2] * np.interp(k, along, tall)
+            print("META shoe" + t, "longer by", round((t1 - h1) / (t0 - h0), 3), "wider", (np.ptp(w1, axis=1) / np.ptp(w0, axis=1))[2:12:3].round(2).tolist(), "higher", tall[2:12:3].round(2).tolist())
+            out[shoe, :2] = np.c_[h1 + k * (t1 - h1), across] @ axes.T
+            out[shoe, 2] = high - SOLE * (1 - step(.0, .03, high))
+        return out
+
+    def own(s, p):
+        """The bones that points beside this skin go with. Right on it: exactly those of the skin there, or it comes through where a limb bends. Further out a mean of
+        what is near. A trouser leg asks its own leg only."""
+        tri, out = triangles(s.flesh)[0], np.zeros((len(p), len(s.names)), np.float32)
+        q, side = places(s.flesh), np.where(p[:, 2] < .78, np.sign(p[:, 0]), 0)
+        w = s.w[:len(q)]
+        for k in np.unique(side):
+            mine = np.nonzero(side == k)[0]
+            here = tri if k == 0 else tri[(q[tri, 0] * k > 0).all(1)]
+            t, share, far = nearest(q, here, p[mine].astype(np.float32))
+            out[mine] = (w[here[t]] * share[..., None]).sum(1)
+            points = np.unique(here)
+            near = tree(q[points])
+            for i, d in zip(mine, far):
+                loose = min(1, (d - .008) / .03)
+                if loose > 0:
+                    n = near.find_n(p[i], 24)
+                    d = np.array([x[2] for x in n])
+                    a = np.exp(-(d ** 2 - d[0] ** 2) / (.008 + .5 * d[0]) ** 2)
+                    out[i] += loose * ((a[:, None] * w[points[[x[1] for x in n]]]).sum(0) / a.sum() - out[i])
+        return out
 
     def back(s, whole):
         """From the joined person (centimetres, on the mannequin) only what is worn, resting as the MetaHuman rests and on its bones. Centimetres again."""
@@ -161,47 +219,26 @@ class Meta:
         slot = np.zeros(len(whole.data.vertices), int)
         for f in whole.data.polygons:
             slot[list(f.vertices)] = f.material_index
-        shoes, worn = slot == slots.index("shoes"), slot != slots.index("skin")
+        shoes, worn = slot == (slots.index("shoes") if "shoes" in slots else -1), slot != slots.index("skin")
         # Cloth goes with the skin beside it: by the same bones, and back by the very way that skin came.
-        p, near = places(whole) * .01, tree(places(s.flesh))
-        own = np.zeros((len(p), len(s.names)), np.float32)
-        for i in np.nonzero(worn)[0]:
-            n = near.find_n(p[i], 8)
-            a = 1 / (np.array([x[2] for x in n]) + .004)
-            own[i] = (a[:, None] * s.w[[x[1] for x in n]]).sum(0) / a.sum()
-        feet = [s.names.index("foot_l"), s.names.index("foot_r")]
-        for j, sign in zip(feet, (1, -1)):
+        p, own = places(whole) * .01, np.zeros((len(whole.data.vertices), len(s.names)), np.float32)
+        own[worn] = s.own(p[worn])
+        feet = [[s.names.index(n + t) for n in ("foot", "ball")] for t in ("_l", "_r")]
+        bare = own.copy()
+        for (j, _), sign in zip(feet, (1, -1)):
             mine = shoes & (p[:, 0] * sign > 0)
             own[mine] = 0
             own[mine, j] = 1
         there = np.einsum("vb,bij->vij", own[worn], s.moved)
         p[worn] = np.linalg.solve(there, np.c_[p[worn], np.ones(worn.sum())][..., None])[:, :3, 0]
-        s.shoe(p, shoes)
-        cloth, skin = np.nonzero(worn & ~shoes)[0], tree_of_points(s.rest, s.body)
-        lift = np.zeros((len(cloth), 3))
-        for k, i in enumerate(cloth):    # what lies too deep
-            q, n, _, _ = skin.find_nearest(Vector(p[i]))
-            over = (Vector(p[i]) - q).dot(n)
-            if -.03 < over < OVER:
-                lift[k] = np.array(n) * (OVER - over)
-        low = np.nonzero(lift.any(1))[0]
-        if len(low):    # takes the cloth round it along, both sides of a hem alike: single points would make a frill
-            deep = tree(p[cloth[low]])
-            for k, i in enumerate(cloth):
-                near = deep.find_n(p[i], 12)
-                if near[0][2] < NEAR:
-                    a = np.array([max(0, 1 - x[2] / NEAR) for x in near])
-                    push = lift[low[[x[1] for x in near]]]
-                    up = (a[:, None] * push).sum(0)
-                    far = (a * np.linalg.norm(push, axis=1)).max()
-                    p[i] += up / max(np.linalg.norm(up), 1e-9) * far
-        print("META points of cloth too near the skin:", len(low), "of", len(cloth))
         there = joints(s.rig)
-        for t, sign in (("_l", 1), ("_r", -1)):    # a shoe bends in one place only
-            mine = shoes & (p[:, 0] * sign > 0) & (p[:, 2] < .10)
+        for (j, k), t, sign in zip(feet, ("_l", "_r"), (1, -1)):    # a shoe is stiff and bends in one place only; its shaft goes with the leg in it
+            mine = shoes & (p[:, 0] * sign > 0)
             toe = np.clip((there["ball" + t].y + .01 - p[mine, 1]) / .03, 0, 1)
-            own[mine] = 0
-            own[mine, s.names.index("foot" + t)], own[mine, s.names.index("ball" + t)] = 1 - toe, toe
+            stiff = np.zeros((mine.sum(), len(s.names)), np.float32)
+            stiff[:, j], stiff[:, k] = 1 - toe, toe
+            leg = np.clip((p[mine, 2] - .08) / .05, 0, 1)[:, None]
+            own[mine] = stiff * (1 - leg) + bare[mine] * leg
         own = limit(own, 8)
         whole.parent = None
         whole.modifiers.clear()
@@ -225,10 +262,178 @@ class Meta:
         bpy.data.objects.remove(s.flesh)
         bpy.data.objects.remove(s.skeleton)
         s.rig.name = s.rig.data.name = "root"
+        let_out(s.rig, s.body, whole)
+        s.fit = fit(s.rig, s.body, whole)
+        for pose, x in s.fit["poses"].items():
+            print("META fit", pose, {k: v for k, v in x.items() if v}, "of", s.fit["covered"])
         s.body.hide_set(False)
         return whole
 
 
-def tree_of_points(p, o):
-    from mathutils.bvhtree import BVHTree
-    return BVHTree.FromPolygons(p.tolist(), [tuple(f.vertices) for f in o.data.polygons])
+def zip_up(o, top=.25, wide=.045):
+    """Closes the slits at the ankles of slim trousers, which gape on another leg: joins their two sides, from the top down."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    rim, to = {v for v in bm.verts if v.is_boundary and v.co.z < top}, {}
+    while rim:
+        ring = [max(rim, key=lambda v: v.co.z)]    # from its highest point, which is where a slit ends
+        rim.discard(ring[0])
+        while step := next((e.other_vert(ring[-1]) for e in ring[-1].link_edges if e.is_boundary and e.other_vert(ring[-1]) in rim), None):
+            ring.append(step)
+            rim.discard(step)
+        if len(ring) > 8 and ring[0].co.z - np.median([v.co.z for v in ring]) > .02:
+            for a, b in zip(ring[1:len(ring) // 2], ring[:len(ring) // 2:-1]):
+                steep = min(ring[0].co.z - v.co.z for v in (a, b)) > .4 * max((ring[0].co - v.co).length for v in (a, b))
+                if (a.co - b.co).length > wide or not steep:
+                    break
+                a.co = (a.co + b.co) / 2
+                to[b] = a
+    if to:
+        bmesh.ops.weld_verts(bm, targetmap=to)
+    print("META zipped", o.name, len(to))
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def through(p, ways, tree, reach):
+    """Points that have come out through the cloth: there is none before them, along their own way out, and some behind. As (point, face, how far out)."""
+    out = []
+    for i, (v, w) in enumerate(zip(p, ways)):
+        v, w = Vector(v), Vector(w)
+        _, n, f, behind = tree.ray_cast(v, -w, reach)
+        if n and n.dot(w) > .2:
+            _, n, _, _ = tree.ray_cast(v, w, reach * 2)
+            if not (n and n.dot(w) > 0):
+                out.append((i, f, behind))
+    return out
+
+
+def normals(p, tri):
+    n = np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
+    out = np.stack([np.bincount(tri.ravel(), np.repeat(n[:, j], 3), len(p)) for j in range(3)], 1)
+    return out / (np.linalg.norm(out, axis=1, keepdims=True) + 1e-12)
+
+
+def bent(rig, names, pose):
+    """What a pose does to what each bone carries, as 4x4 matrices."""
+    poses.bend(rig, pose)
+    out = np.stack([np.array(rig.pose.bones[n].matrix @ rig.pose.bones[n].bone.matrix_local.inverted()) for n in names])
+    poses.bend(rig, "rest")
+    return out
+
+
+class Dressed:
+    """A MetaHuman and what it wears, in centimetres, to be looked at in any pose: what lies under what, and what comes out through it."""
+
+    def __init__(s, rig, body, worn, moves=None, reach=3., edge=EDGE):
+        s.names, s.reach = [b.name for b in rig.data.bones], reach
+        s.moves = {p: bent(rig, s.names, p) for p in (FIT if moves is None else ("rest",))}
+        s.moves.update({k: np.stack([m.get(n, np.eye(4)) for n in s.names]) for k, m in (moves or {}).items()})
+        s.skin, s.cloth = triangles(body)[0], triangles(worn)[0]
+        kind = np.empty(len(worn.data.loop_triangles), int)
+        worn.data.loop_triangles.foreach_get("material_index", kind)
+        slots = [m.name for m in worn.data.materials]
+        part = np.zeros(len(worn.data.vertices), int)    # 0 shirt, 1 trousers, 2 shoes
+        part[np.array([c.color[1] for c in worn.data.color_attributes["Parts"].data]) > .5] = 1
+        if "shoes" in slots:
+            part[np.unique(s.cloth[kind == slots.index("shoes")])] = 2
+        s.part, s.kind = part, part[s.cloth[:, 0]]
+        s.p, s.q = places(body).astype(float), places(worn).astype(float)
+        s.wp, s.wq = s.pulls(body), s.pulls(worn)
+        s.stood = {k: s.bend(s.p, s.wp, m) for k, m in s.moves.items()}
+        s.ways = {k: normals(p, s.skin) for k, p in s.stood.items()}
+        # Who lies under something: cloth before them, or already behind.
+        every, n, m = s.tree(s.q), s.ways["rest"], normals(s.q, s.cloth)
+        hit = lambda t, v, w, r: (lambda h: h[1] is not None and h[1].dot(Vector(w)) > 0)(t.ray_cast(Vector(v), Vector(w), r))
+        back = lambda t, v, w, r: (lambda h: h[1] is not None and h[1].dot(Vector(w)) > 0)(t.ray_cast(Vector(v), -Vector(w), r))
+        e = np.sort(np.concatenate([s.cloth[s.kind < 2][:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1)
+        e, times = np.unique(e, axis=0, return_counts=True)
+        ends = tree(s.q[np.unique(e[times == 1])]) if (times == 1).any() else None
+        shown = lambda v: ends and ends.find(v)[2] < edge
+        s.under = {"skin": np.array([i for i, (v, w) in enumerate(zip(s.p, n)) if (hit(every, v, w, 6.) or back(every, v, w, reach)) and not shown(v)], int)}
+        for a, b in ((2, 1), (1, 0), (0, 1)):    # shoes under trousers, trousers under a shirt, or the shirt tucked into them
+            t = s.tree(s.q, s.kind == b)
+            s.under[a, b] = np.array([i for i in np.nonzero(part == a)[0] if t and hit(t, s.q[i], m[i], 6.)], int)
+
+    def pulls(s, o):
+        w, groups = pulls(o)
+        out = np.zeros((len(w), len(s.names)), np.float32)
+        for j, g in enumerate(groups):
+            if g in s.names:
+                out[:, s.names.index(g)] = w[:, j]
+        return out
+
+    def bend(s, p, w, move):
+        return np.einsum("vij,vj->vi", np.tensordot(w, move, 1), np.c_[p, np.ones(len(p))])[:, :3]
+
+    def tree(s, q, which=None):
+        from mathutils.bvhtree import BVHTree
+        faces = s.cloth if which is None else s.cloth[which]
+        return BVHTree.FromPolygons(q.tolist(), faces.tolist()) if len(faces) else None
+
+    def look(s, pose, over=0., under=0.):
+        """What comes out in a pose, or comes nearer than `over` (skin and shoes) or `under` (a shirt and trousers): {who: [(point, face, how far)]}"""
+        q = s.bend(s.q, s.wq, s.moves[pose])
+        m = normals(q, s.cloth)
+        out = {}
+        for who, ids in s.under.items():
+            p, n = (s.stood[pose][ids], s.ways[pose][ids]) if who == "skin" else (q[ids], m[ids])
+            faces = np.arange(len(s.cloth)) if who == "skin" else np.nonzero(s.kind == who[1])[0]
+            if len(ids) and len(faces):
+                out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, s.tree(q, faces), s.reach)]
+        return out
+
+
+def let_out(rig, body, worn, turns=4, step=.5, most=1.2):
+    """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
+    d = Dressed(rig, body, worn, edge=0)
+    skin, rest = tree_of(body), d.q.copy()
+    ways = np.array([skin.find_nearest(Vector(v))[1] for v in d.q])
+    hidden = np.concatenate([d.under[1, 0], d.under[0, 1]])    # a waistband under a shirt, or the tail in the trousers
+    near = {k: tree(d.q[d.part == k]) for k in np.unique(d.part)}
+    ids = {k: np.nonzero(d.part == k)[0] for k in near}
+    for turn in range(turns):
+        need = np.zeros(len(d.q))
+        for pose in d.moves:
+            for hits in d.look(pose, OVER, UNDER).values():
+                for _, f, far in hits:
+                    need[d.cloth[f]] = np.maximum(need[d.cloth[f]], min(step, far + .02))    # a single deep one is a ray gone astray: a little each turn
+        boots = d.tree(d.q, d.kind == 2)
+        for i in np.setdiff1d(np.nonzero(d.part < 2)[0], hidden):    # and no hem dips under between two points of the skin, or of a shoe
+            for t in (skin, boots if d.part[i] == 1 and d.q[i, 2] < 25 else None):
+                q, n, _, far = t.find_nearest(Vector(d.q[i])) if t else (None, None, None, 9)
+                if far < 2:
+                    far = OVER - (Vector(d.q[i]) - q).dot(n)
+                    if .02 < far < 2:
+                        need[i] = max(need[i], min(step, far))
+        print("META let out", int((need > 0).sum()), "points of", len(need), "by up to", round(float(need.max()), 2), "cm")
+        push = np.zeros(len(need))
+        for i in np.nonzero(need)[0]:
+            for _, j, far in near[d.part[i]].find_range(rest[i], NEAR):
+                j = ids[d.part[i]][j]
+                push[j] = max(push[j], need[i] * (1 - (far / NEAR) ** 2))
+        push[hidden] = need[hidden]
+        d.q += ways * push[:, None]
+        off = d.q - rest
+        d.q = rest + off * np.minimum(1, most / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
+    inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
+    over = d.tree(d.q, d.kind == outer)
+    for i in np.nonzero(d.part == inner)[0] if over else ():    # last of all what is under stays under
+        q, n, _, far = over.find_nearest(Vector(d.q[i]))
+        out = (Vector(d.q[i]) - q).dot(n)
+        if far < 2 and abs(out) > .8 * far and out > -2 * UNDER:
+            d.q[i] -= np.array(n) * (out + 2 * UNDER)
+    worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
+    worn.data.update()
+
+
+def fit(rig, body, worn, moves=None):
+    """How many points of the skin under the clothes come out through them when the MetaHuman moves, and of clothes under others. moves: {pose: {bone: 4x4}} to count in
+    those instead of the kit's own. Returns {covered: points of skin, poses: {pose: {skin, clothes: points, deepest: cm, where: {bone: points of skin}}}}."""
+    d, out = Dressed(rig, body, worn, moves), {}
+    for pose in d.moves:
+        hits = d.look(pose)
+        skin, rest = hits.pop("skin", []), [h for x in hits.values() for h in x]
+        bones, count = np.unique(np.array(d.names)[d.wp[[h[0] for h in skin]].argmax(1)] if skin else np.array([], str), return_counts=True)
+        out[pose] = dict(skin=len(skin), clothes=len(rest), deepest=round(max([h[2] for h in skin + rest], default=0), 2), where={str(bones[i]): int(count[i]) for i in np.argsort(-count)[:6]})
+    return dict(covered=len(d.under["skin"]), covered_clothes=sum(len(v) for k, v in d.under.items() if k != "skin"), poses=out)
