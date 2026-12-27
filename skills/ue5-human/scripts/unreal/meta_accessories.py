@@ -13,8 +13,9 @@ SHARED = "/Game/Humans/Shared"
 SKELETON = "/MetaHumanCharacter/Female/Medium/NormalWeight/Body/metahuman_base_skel"    # men have it too
 VERSION = "1"    # of the parent materials: raise it when their graphs change
 WHITE, FLAT = "/Engine/EngineResources/WhiteSquareTexture", "/Engine/EngineMaterials/DefaultNormal"
-# kind: (metallic, roughness, specular, how much loose fibres catch the light at the edges)
-KINDS = dict(metal=(1., .28, .5, 0.), plastic=(0., .22, .5, 0.), leather=(0., .48, .4, 0.), cloth=(0., .88, .2, .4), wool=(0., .95, .15, .9), felt=(0., .92, .15, .6))
+# kind: (metallic, roughness, specular, how much loose fibres catch the light at the edges). tinted: sunglasses, which nobody looks into. They are solid, or a MetaHuman's eyes,
+# which have a see-through layer of their own, are drawn over them.
+KINDS = dict(tinted=(0., .05, .7, 0.), metal=(1., .28, .5, 0.), plastic=(0., .22, .5, 0.), leather=(0., .48, .4, 0.), cloth=(0., .88, .2, .4), wool=(0., .95, .15, .9), felt=(0., .92, .15, .6))
 tools, lib, mel = unreal.AssetToolsHelpers.get_asset_tools(), unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
 
 
@@ -112,8 +113,8 @@ def glass(m):
     m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
     tint = node(m, "VectorParameter", parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
     edge = node(m, "Fresnel", exponent=4., base_reflect_fraction=.04)
-    dark = node(m, "ScalarParameter", parameter_name="Dark", default_value=.06)
-    ends(code(m, "return T*.6;", 3, T=(tint, "")), "", "BASE_COLOR")
+    dark = node(m, "ScalarParameter", parameter_name="Dark", default_value=.03)
+    ends(code(m, "return T*.04;", 3, T=(tint, "")), "", "BASE_COLOR")
     ends(code(m, "return saturate(D+F*.35);", 1, D=(dark, ""), F=(edge, "")), "", "OPACITY")
     ends(node(m, "Constant", r=.04), "", "ROUGHNESS")
     ends(node(m, "Constant", r=.6), "", "SPECULAR")

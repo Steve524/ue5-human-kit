@@ -22,13 +22,13 @@ ROOMY = CLOSE + ("Hair_S_HairLoss", "Hair_S_LowPonytail", "Hair_S_PulledBack", "
 # grey: the picture is made colourless, so that `colour` alone dyes it. split: "clear" or "bright" parts of the picture are other materials, of the kind and colour in `other`.
 WARDROBE = dict(
     glasses=dict(pack="glasses01", piece="spamrakuen_tbm_glasses_frames_01", where="nose", tris=3900, smooth=1, plain=True, lenses=True,
-                 kind="plastic", colour=(.012, .010, .009), other=("glass", (1., 1., 1., .06))),
+                 kind="plastic", colour=(.012, .010, .009), other=("glass", (1., 1., 1., .03))),
     wire_glasses=dict(pack="glasses01", piece="kwnet_at_optical_glasses", where="nose", tris=3900, plain=True, split="clear",
-                      kind="metal", colour=(.30, .29, .28), other=("glass", (1., 1., 1., .06))),
+                      kind="metal", colour=(.30, .29, .28), other=("glass", (1., 1., 1., .03))),
     round_glasses=dict(pack="glasses02", piece="punkduck_glasses_modern_form", where="nose", tris=3900, plain=True, split="clear",
-                       kind="plastic", colour=(.050, .022, .010), other=("glass", (1., 1., 1., .06))),
+                       kind="plastic", colour=(.050, .022, .010), other=("glass", (1., 1., 1., .03))),
     sunglasses=dict(pack="glasses02", piece="elvs_ladies_sunglass1", where="nose", tris=3900, plain=True, split="clear",
-                    kind="metal", colour=(.62, .46, .24), other=("glass", (.012, .014, .012, .96))),
+                    kind="metal", colour=(.62, .46, .24), other=("tinted", (.006, .007, .006))),
     beanie=dict(pack="hats03", piece="mindfront_knitted_hat_01", where="skull", tris=3900, smooth=1, thick=.0035, off=.011, grey=True, kind="wool", colour=(.10, .12, .16), hair=CLOSE),
     cap=dict(pack="hats01", piece="toigo_maga_hat", where="skull", tris=3900, off=.011, sit=(1, 1, .002, 8, 0), grey=True, clean=((.37, .035), (.64, .130), .12), kind="cloth", colour=(.030, .045, .085), hair=ROOMY),
     flat_cap=dict(pack="hats03", piece="elvs_male_flat_cap1", where="skull", tris=3900, off=.011, sit=(.90, .90, -.003, 5, -13), kind="wool", colour=(.55, .50, .44), hair=ROOMY),
