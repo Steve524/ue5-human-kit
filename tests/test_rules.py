@@ -301,6 +301,29 @@ def test_a_crash_is_told_in_one_sentence(tmp_path, capsys, words, says):
     assert says in str(e.value) and "\n" not in str(e.value) and "Callstack" not in str(e.value) + capsys.readouterr().out
 
 
+@pytest.mark.parametrize("falls", (0, 1, 2))
+def test_a_stage_that_falls_over_by_chance_is_tried_once_more(tmp_path, falls):
+    log, tries = tmp_path / "ann_dress.log", []
+
+    def make():
+        tries.append(1)
+        words = "bulkdata 12 with an invalid payload" if len(tries) <= falls else "all is well"
+        human.run([sys.executable, "-c", f"print({words!r}); raise SystemExit({int(len(tries) <= falls)})"], str(log))
+    if falls == 2:
+        with pytest.raises(SystemExit, match="Run the same command again"):
+            human.twice(make, str(log))
+    else:
+        human.twice(make, str(log))
+    assert len(tries) == min(falls + 1, 2) and (tmp_path / "ann_dress_crashed.log").exists() == (falls > 0)
+
+
+def test_a_fault_of_the_person_file_is_not_tried_again(tmp_path):
+    tries = []
+    with pytest.raises(SystemExit):
+        human.twice(lambda: (tries.append(1), human.run([sys.executable, "-c", "print('STOP: no such hair')"], str(tmp_path / "x.log"))), str(tmp_path / "x.log"))
+    assert len(tries) == 1
+
+
 def test_a_crash_without_a_word_is_told_too():
     assert "crashed without saying why" in human.crash("LogTemp: all is well", 0xC0000005) and human.crash("LogTemp: all is well", 1) is None and human.crash("Traceback (most recent call last)", 3) is None
 

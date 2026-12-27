@@ -90,6 +90,10 @@ def route(have):
     return "open" if kinds == {"source"} else "metahuman"
 
 
+class Chance(SystemExit):
+    """A failure that the same command, run again, may not meet."""
+
+
 def crash(words, code=0):
     """Why a program fell over, in one sentence, where its log tells; or None."""
     if re.search(r"Ran out of memory allocating|paging file is too small|^MemoryError|Calloc returns null|Malloc returns null", words, re.M):
@@ -97,6 +101,8 @@ def crash(words, code=0):
     m = re.search(r"appError called: (.+)", words)
     if m:
         return "Unreal crashed: " + re.sub(r"\s*\[File:.*", "", m[1]).strip()
+    if "bulkdata" in words and "with an invalid payload" in words:
+        return "Unreal lost the data of a texture while it saved it, which can be chance. Run the same command again: what is finished is kept"
     if code in (0xC0000005, 0xC0000409, 0xC0000374, -11, -6, 3) and "Traceback (most recent call last)" not in words:    # the system ended it: nothing in its log says why
         return "the program crashed without saying why, which can be chance. Run the same command again: what is finished is kept"
 
@@ -112,7 +118,7 @@ def run(command, log, env=None, says=None):
         words = f.read()
     if code or "Traceback (most recent call last)" in words or re.search(r"^STOP: ", words, re.M) or says and says not in words:
         if crash(words, code):
-            stop(f"{crash(words, code)}. Everything it said: {log}")
+            raise (Chance if "can be chance" in crash(words, code) else SystemExit)(f"STOP: {crash(words, code)}. Everything it said: {log}")
         at = max(words.rfind("Traceback (most recent call last)"), words.rfind("STOP: "))
         print(words[at:][:1500] if at >= 0 else words[-1500:])
         stop(f"that failed (code {code}). Everything it said: {log}")
@@ -214,6 +220,18 @@ def mannequin(have, content):
         for f in files:
             if not os.path.exists(os.path.join(to, f)):
                 shutil.copy2(os.path.join(folder, f), to)
+
+
+def twice(make, log):
+    """A stage once more, if it fell over by chance: Unreal's MetaHuman tools do so now and then. Its first log is kept beside the second."""
+    try:
+        make()
+    except Chance as e:
+        kept = log.replace(".log", "_crashed.log")
+        if os.path.exists(log):
+            os.replace(log, kept)
+        print(f"  {str(e)[6:].split(', which')[0]}: trying once more. What it said is in {kept}")
+        make()
 
 
 def unreal(have, project, script, log, says, env, draws=False, plugins=()):
@@ -843,7 +861,7 @@ def check_meta(o, have, path):
                 print(f"making the {part}")
             was.pop(part, None)
             save(done, was)
-            make()
+            twice(make, log(part))
             missing = [f for f in makes if not os.path.exists(f)]
             if missing:
                 stop(f"that made no {os.path.basename(missing[0])}: see humans/logs/{o.who}_{part}.log")
