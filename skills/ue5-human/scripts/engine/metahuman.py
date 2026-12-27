@@ -19,6 +19,7 @@ OVER = .3    # centimetres that cloth lies over the skin at least, in every pose
 EDGE = 1.5    # skin this near to where a garment ends may show
 UNDER = .1    # and one layer over another
 NEAR = 5.    # and how far round a place that is let out the cloth goes along
+FOLD = 2.    # with other skin or cloth this near before it, skin is in a fold (an armpit, the back of a bent knee), where nobody sees it
 SOLE = .005    # metres from the foot down to the ground: a foot's own sole is on the floor, so a shoe's goes that much below
 FIT = ("rest", "walk", "run", "sit", "reach")    # reach: arms up
 
@@ -102,7 +103,7 @@ def tree(p):
 def trunk(o, p):
     """The surface of a body without its head: a collar keeps clear of the neck, not of the chin."""
     w, names = pulls(o)
-    head = w[:, names.index("head")] > .4 if "head" in names else np.zeros(len(w), bool)
+    head = w[:, names.index("head")] > .75 if "head" in names else np.zeros(len(w), bool)
     return BVHTree.FromPolygons(p.tolist(), [f for f in triangles(o)[0].tolist() if not head[f].any()])
 
 
@@ -110,10 +111,10 @@ def drawn(p, ids, push, wide):
     """What pushes (vectors) at some points come to at every point round them: as they go there, less and less further out, or the cloth would frill."""
     out, near = np.zeros_like(p), tree(p[ids])
     for i, v in enumerate(p):
-        n = near.find_n(v, 8)
+        n = near.find_n(v, 32)
         far = np.array([x[2] for x in n])
         if far[0] < wide:
-            a = 1 / (far + wide / 10) ** 2
+            a = 1 / (far + wide / 5) ** 2
             out[i] = (a[:, None] * push[[x[1] for x in n]]).sum(0) / a.sum() * (1 - (far[0] / wide) ** 2) ** 2
     return out
 
@@ -160,7 +161,33 @@ class Meta:
             d = np.array([x[2] for x in n])
             a = np.exp(-(d / (d[0] + .02)) ** 2)
             out[i] += (a[:, None] * s.moves[[x[1] for x in n]]).sum(0) / a.sum()
-        return s.outside(out)
+        return s.outside(s.ring(out))
+
+    def ring(s, p):
+        """A collar stands round the neck in several layers: whichever way its skin is further out than the collar, all of the collar there goes out together."""
+        at, out = joints(s.skeleton, .01), p.copy()
+        low, high = at["neck_01"], at["head"]
+        t = np.clip((p[:, 2] - low.z) / (high.z - low.z), 0, 1.5)[:, None]
+        off = (p - (np.array(low) + t * (np.array(high) - np.array(low))))[:, :2]
+        far = np.linalg.norm(off, axis=1)
+        mine = np.nonzero((p[:, 2] > low.z - .06) & (far < .13) & (far > .02))[0]
+        if not len(mine):
+            return out
+        way = off[mine] / far[mine, None]
+        turn = ((np.arctan2(way[:, 1], way[:, 0]) / math.tau + 1) * 36).astype(int) % 36
+        need = np.zeros(36)
+        for i, w, k in zip(mine, way, turn):
+            hit = s.trunk.ray_cast(Vector((*(p[i, :2] - off[i]), p[i, 2])), Vector((*w, 0)), .10)[3]
+            if hit and p[i, 2] > low.z + .01:    # lower it would be the shoulders
+                need[k] = max(need[k], hit + .006 - far[i])
+        need = np.max([np.roll(need, k) for k in (-1, 0, 1)], 0).clip(0, .035)
+        for _ in range(4):
+            need = (np.roll(need, 1) + 2 * need + np.roll(need, -1)) / 4
+        print("META collar out by up to", round(float(need.max()), 3), "m, points", len(mine))
+        angle = (np.arctan2(way[:, 1], way[:, 0]) / math.tau % 1) * 36 - .5
+        much = np.interp(angle, np.arange(-1, 38), need[np.arange(-1, 38) % 36])
+        out[mine, :2] += way * (much * np.clip((p[mine, 2] - low.z + .06) / .07, 0, 1))[:, None]
+        return out
 
     def outside(s, p):
         """Cloth put outside the skin before it is hung, or it stays inside: what lies too deep, and the cloth round it along with it."""
@@ -319,8 +346,8 @@ def through(p, ways, tree, reach):
         v, w = Vector(v), Vector(w)
         _, n, f, behind = tree.ray_cast(v, -w, reach)
         if n and n.dot(w) > .2:
-            _, n, _, _ = tree.ray_cast(v, w, reach * 2)
-            if not (n and n.dot(w) > 0):
+            _, n, _, far = tree.ray_cast(v, w, reach * 2)
+            if not (n and (n.dot(w) > 0 or far < FOLD)):
                 out.append((i, f, behind))
     return out
 
@@ -344,7 +371,6 @@ class Dressed:
 
     def __init__(s, rig, body, worn, moves=None, reach=3., edge=EDGE):
         s.names, s.reach = [b.name for b in rig.data.bones], reach
-        s.fold = 1.5    # skin this near before other skin is in a fold, where nobody sees it
         s.moves = {p: bent(rig, s.names, p) for p in (FIT if moves is None else ("rest",))}
         s.moves.update({k: np.stack([m.get(n, np.eye(4)) for n in s.names]) for k, m in (moves or {}).items()})
         s.skin, s.cloth = triangles(body)[0], triangles(worn)[0]
@@ -400,7 +426,7 @@ class Dressed:
                 out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, s.tree(q, faces), s.reach)]
         if out.get("skin") and not over:
             flesh = BVHTree.FromPolygons(s.stood[pose].tolist(), s.skin.tolist())
-            out["skin"] = [h for h in out["skin"] if flesh.ray_cast(Vector(s.stood[pose][h[0]] + s.ways[pose][h[0]] * .05), Vector(s.ways[pose][h[0]]), s.fold)[1] is None]
+            out["skin"] = [h for h in out["skin"] if flesh.ray_cast(Vector(s.stood[pose][h[0]] + s.ways[pose][h[0]] * .05), Vector(s.ways[pose][h[0]]), FOLD)[1] is None]
         return out
 
 

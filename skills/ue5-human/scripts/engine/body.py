@@ -1202,7 +1202,7 @@ def make(name, spec, humans, targets):
             thin(o, np.array([float(i not in edge) for i in range(len(o.data.vertices))]), (10000 if meta else 5200) if slot == "trousers" else 9200)
             worn[slot] = (o, hi, folder)
         elif slot == "shoes":
-            weld(o, .0012)
+            weld(o, .0002 if meta else .0012)
             sew(o, .004)
             p = places(o)
             low = p[:, 2].min()
@@ -1224,7 +1224,7 @@ def make(name, spec, humans, targets):
             o.data.color_attributes["Parts"].data.foreach_set("color", flags.ravel())
             keep = .35 + .65 * paint.step(.02, .05, p[:, 2] - low)
             keep[[i for i in rims(o, 9) if p[i, 2] > .30]] = 0  # the top edge stays as it is
-            thin(o, keep, 4200)
+            thin(o, keep, 9000 if meta else 4200)
         kinds.append(slot)
         o.data.shade_smooth()
         done.append(o)
