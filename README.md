@@ -4,11 +4,11 @@
 
 ![Six people made with this kit](docs/people.jpg)
 
-They stand on Unreal's own mannequin skeleton, so the animations you already have just work:
+They are Epic's MetaHumans with faces of their own, in this kit's clothes. The mannequin animations you already have just work:
 
 ![The same six inside Unreal: up close, standing, walking, running](docs/unreal.jpg)
 
-This is a skill for coding agents such as Claude Code, Codex, Antigravity, OpenCode or Muse Code. You say who you want; the agent picks a free head, reshapes it into somebody new, dresses a body, checks its own work and imports it.
+This is a skill for coding agents such as Claude Code, Codex, Antigravity, OpenCode or Muse Code. You say who you want; the agent gives a MetaHuman a new face, skin and hair, dresses it, checks its own work and imports it, without opening the editor.
 
 ## Install
 
@@ -21,9 +21,12 @@ Or copy `skills/ue5-human` into your agent's skills folder.
 You also need:
 
 - [Blender](https://www.blender.org/download/) 5.3 or newer
-- Unreal Engine 5, with a project to put people into
+- Unreal Engine 5.6 or newer (tested on 5.9), with a project to put people into
+- **MetaHuman Creator Core Data**: in the Epic Games Launcher, Library > the arrow beside your engine > Options
+- An Epic account. The first person opens your browser once to sign in
 - Python 3.9 or newer
-- A free [Sketchfab](https://sketchfab.com) account, where the heads come from
+
+No Epic account, or don't want MetaHumans? The [open route](skills/ue5-human/SKETCHFAB.md) puts free Sketchfab heads on MakeHuman bodies instead. Your project remembers which one you chose.
 
 Then ask your agent, in your project's folder:
 
@@ -37,23 +40,27 @@ Your agent runs these. You can too.
 
 | Command | What it does |
 |---|---|
-| `init` | Finds Blender and Unreal and remembers your project |
-| `new` | Starts a person from a free Sketchfab head and shows you its marks |
-| `check` | Builds the person, looks for faults by itself, draws pictures of every side |
-| `import` | Puts them into Unreal and photographs them there |
+| `init` | Finds Blender and Unreal, and remembers your project, route and quality |
+| `new` | Starts a person from one of Epic's 29 presets |
+| `check` | Builds the person in a workshop of its own and looks for faults by itself |
+| `import` | Puts them into your project, photographs them and films them walking and running |
 
-Everything about a person is in one short file, `humans/<name>.py`; the rest of that folder is made from it and stays out of git. Change a line, run `check` again: a new face takes about 45 seconds, a new outfit about a minute.
+Everything about a person is in one short file, `humans/<name>.py`; the rest of that folder is made from it and stays out of git. Change a line and run `check` again: only what changed is made anew.
+
+## Layers
+
+Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can each be left out, so you can have a bare body, a body with hair, or the whole person. `init --quality light` makes lighter people for crowds.
 
 ## It checks its own work
 
-- **By measuring:** too many triangles, wrong material order, a loose skeleton, feet through the floor, holes in the head or the clothes, missing textures, skin poking through clothes in six poses, missing credits.
-- **By looking:** a second agent that did not build the person goes through the pictures with a [fixed checklist](skills/ue5-human/REVIEW.md).
+- **By measuring:** did Epic's assembly succeed, is every layer there, too many triangles, skin poking through clothes in several poses, missing credits.
+- **By looking:** a second agent that did not build the person goes through the pictures and clips with a [fixed checklist](skills/ue5-human/REVIEW.md).
 
 ## Good to know
 
-- **Licences.** Only CC BY and CC0 sources are allowed in. Each person comes with a `CREDITS.md`: ship it with your game.
-- **Nobody real.** Heads are reshaped into new people. Please don't use it to copy real ones.
-- **Not yet:** moving eyes, facial animation, swinging hair, dresses, hats.
+- **Licences.** Clothes and accessories are CC BY or CC0. Each person comes with a `CREDITS.md`: ship it with your game. MetaHumans come under [Epic's terms](https://www.metahuman.com/license): use them in your game, but don't put the finished files in a public repo.
+- **Nobody real.** Faces are reshaped into new people. Please don't use it to copy real ones.
+- **Not yet:** facial animation, swinging hair, dresses, belts, scarves, backpacks.
 - **Tested on** Windows 11 with Blender 5.3 and Unreal 5.9. Mac and Linux paths are in the code, but nobody has tried them.
 
 ## Working on the kit

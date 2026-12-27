@@ -16,7 +16,7 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 
 **The route is settled once.** `settings.json` keeps it, so ask nobody twice. `metahuman` is the default. It needs Unreal 5.6 or newer, an Epic account and MetaHuman Creator Core Data; `init` says where to click if that is missing. If the user cannot or will not use MetaHumans, run `init --route open` and follow [SKETCHFAB.md](SKETCHFAB.md) instead of the steps below.
 
-**Quality** is settled once too. `high` keeps the whole body under the clothes, so every layer comes off. `--quality light` is for crowds: far fewer triangles, and the skin that clothes cover is cut away.
+**Quality** is settled once too. `high` keeps the whole body under the clothes, so every layer comes off. `--quality light` is for crowds: far fewer triangles, and the skin that clothes cover is cut away. Buzz cuts and stubble are only painted on there, too pale, and `check` fails them: give a crowd longer hair and no stubble, or use `high`.
 
 ## Make a person
 
@@ -44,8 +44,8 @@ Edit their file, then steps 5 to 9. When the user has approved a look, copy the 
 
 ## Layers
 
-In Unreal the person is one blueprint, `/Game/Humans/<who>/BP_<who>`, and body, hair, clothes and each accessory are parts of it that can be shown, hidden or swapped alone. With `shirt`, `trousers` and `shoes` all `None` the body stands in plain underwear.
+In Unreal the person is one blueprint, `/Game/Humans/<who>/BP_<who>`, and body, hair, clothes and each accessory are parts of it that can be shown, hidden or swapped alone; at `light` the clothes stay on, because the skin under them is gone. With `shirt`, `trousers` and `shoes` all `None` the body stands in plain underwear.
 
 ## Limits
 
-Say these before the user finds them. The face is rigged, but this kit makes no expressions or lip sync yet. No dresses, sleeveless tops, scarves, belts, watches or backpacks: there is no free one good enough. Judge a MetaHuman in play: in the editor, without play, head and neck do not follow the body. MetaHumans come under Epic's terms: the finished files belong in the user's game, not in a public repository; the person file may be shared.
+Say these before the user finds them. The face is rigged, but this kit makes no expressions or lip sync yet, and hair does not swing: long ends stand off the back when somebody leans forward. No dresses, sleeveless tops, scarves, belts, watches or backpacks: there is no free one good enough. Judge a MetaHuman in play: in the editor, without play, head and neck do not follow the body. MetaHumans come under Epic's terms: the finished files belong in the user's game, not in a public repository; the person file may be shared.
