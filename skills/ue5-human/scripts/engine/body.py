@@ -762,15 +762,15 @@ def paint_clothes(name, spec, made):
     paint.save(OUT, f"{name}_clothes_normal", normal)
     paint.save(OUT, f"{name}_clothes_masks", masks)
     with open(os.path.join(OUT, name + "_body.json"), "w") as f:  # each weave, and how many metres the sheet is across and up
-        json.dump({part: dict(weave=spec["cloth"][part], metres=scales[part]) for part in ("shirt", "trousers")}, f)
+        json.dump({part: dict(weave=spec["cloth"][part], metres=scales[part]) for part in ("shirt", "trousers") if part in made}, f)
 
 
-def tidy(done, kinds, tucked):
-    """Fixes what shows through what, once everything has its final shape."""
+def tidy(done, kinds, tucked, whole):
+    """Fixes what shows through what, once everything has its final shape. whole: leave the skin alone, all of it is to stay."""
     part = dict(zip(kinds, done))
-    body, shirt, trousers = part["skin"], part["shirt"], part["trousers"]
-    p, s = places(trousers), places(shirt)
-    if not tucked:  # nothing of the trousers is left a hand's width above the shirt's hem
+    body, shirt, trousers = part["skin"], part.get("shirt"), part.get("trousers")
+    if shirt and trousers and not tucked:  # nothing of the trousers is left a hand's width above the shirt's hem
+        p, s = places(trousers), places(shirt)
         turn = lambda v: ((np.arctan2(v[:, 1], v[:, 0]) / math.tau + 1) * 24).astype(int) % 24
         low = (abs(s[:, 0]) < .20) & (s[:, 2] < 1.25)
         hem = np.array([s[low & (turn(s) == k), 2].min(initial=1.2) for k in range(24)])
@@ -791,7 +791,10 @@ def tidy(done, kinds, tucked):
                 p[i] -= np.array(n) * (out + deep)
         trousers.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         trousers.data.update()
-    trees = [tree_of(o) for o in (shirt, trousers)]
+    cloths = [o for o in (shirt, trousers) if o]
+    if whole or not cloths:
+        return
+    trees = [tree_of(o) for o in cloths]
     b = body.data
     parts = b.color_attributes["Parts"].data
     told = np.array([c.color[0] for c in parts]) > .5
@@ -799,7 +802,7 @@ def tidy(done, kinds, tucked):
     for v in b.vertices:
         under[v.index] = any(t.ray_cast(v.co, v.normal, .06)[0] or t.ray_cast(v.co, -v.normal, .014)[0] for t in trees)
     edges = np.array([e.vertices for e in b.edges])
-    for o, t in zip((shirt, trousers), trees):  # well away from any opening nothing may show, however an arm is lifted
+    for o, t in zip(cloths, trees):  # well away from any opening nothing may show, however an arm is lifted
         ends = rims(o, 9)
         near = KDTree(max(1, len(ends)))
         for i in ends:
@@ -1042,13 +1045,15 @@ def make(name, spec, humans, targets):
     rig = humans.add_builtin_rig(body, "game_engine")
     parts = []  # object, slot, folder
     for path, slot in ((spec["trousers"], "trousers"), (spec["shirt"], "shirt"), (spec["shoes"], "shoes")):
+        if not path:    # goes without
+            continue
         folder = find(path)
         o = humans.add_mhclo_asset(sorted(glob.glob(os.path.join(folder, "*.mhclo")))[0], body, asset_type="Clothes", subdiv_levels=0)
         parts.append((o, slot, folder))
     # Which skin do the clothes cover? The clothes say so by adding masks.
     covered = np.zeros(len(body.data.vertices), bool)
     shod = np.zeros(len(body.data.vertices), bool)  # inside the shoes, which never come off
-    shoes = os.path.basename(spec["shoes"]).split("_", 1)[1]
+    shoes = spec["shoes"] and os.path.basename(spec["shoes"]).split("_", 1)[1]
     for m in list(body.modifiers):
         if m.type == "MASK" and m.name != "Hide helpers":
             g = body.vertex_groups.get(m.vertex_group)
@@ -1056,13 +1061,14 @@ def make(name, spec, humans, targets):
                 for v in body.data.vertices:
                     if any(x.group == g.index and x.weight > .5 for x in v.groups):
                         covered[v.index] = True
-                        shod[v.index] |= shoes in g.name
+                        shod[v.index] |= bool(shoes) and shoes in g.name
             body.modifiers.remove(m)
     # Freeze the shape keys and drop the helper geometry.
-    keep = np.zeros(len(body.data.vertices), bool)
+    flesh = np.zeros(len(body.data.vertices), bool)
     g = body.vertex_groups["body"].index
     for v in body.data.vertices:
-        keep[v.index] = any(x.group == g for x in v.groups) and not shod[v.index]
+        flesh[v.index] = any(x.group == g for x in v.groups)
+    keep = flesh & ~shod
     if body.data.shape_keys:
         bpy.context.view_layer.objects.active = body
         body.shape_key_add(name="all", from_mix=True)
@@ -1112,6 +1118,9 @@ def make(name, spec, humans, targets):
                 q[mine, :2] += (middle - q[mine, :2]) * closer[mine, None]
         if o is body:
             flags[:, 0] = covered
+            e = np.array([x.vertices for x in o.data.edges])
+            e = e[flesh[e].all(1)]
+            feet = np.concatenate([q[e[:, 0]] * (1 - t) + q[e[:, 1]] * t for t in np.linspace(0, 1, 6)])    # its points alone are too few to measure
         flags[:, 1] = slot == "trousers"
         names, pulls = share(w, bones, q, skeleton)
         o.modifiers.clear()
@@ -1164,6 +1173,8 @@ def make(name, spec, humans, targets):
                 drop_buttons(o)  # under a shirt that hangs over them they only came through it
             park_buttons(o)
             if meta:    # only now: its open seams were sewn where they lay side by side
+                if slot == "trousers":
+                    metahuman.zip_up(o)
                 o.data.vertices.foreach_set("co", meta.follow(places(o)).astype(np.float32).ravel())
             count = sum(len(f.vertices) - 2 for f in o.data.polygons)
             if count < (4700 if slot == "trousers" else 5600):
@@ -1174,9 +1185,13 @@ def make(name, spec, humans, targets):
             bpy.context.scene.collection.objects.link(hi)
             while sum(len(f.vertices) - 2 for f in hi.data.polygons) < 24000:
                 subdivide(hi, 1)
+            if meta:    # rounding it off took it in again
+                hi.data.vertices.foreach_set("co", meta.outside(places(hi)).astype(np.float32).ravel())
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
             hang(hi, [meta.flesh if meta else done[0], *(x for x, k in zip(done, kinds) if k == "trousers")], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
+            if meta:
+                hi.data.vertices.foreach_set("co", meta.outside(places(hi)).astype(np.float32).ravel())
             if slot == "shirt" and (spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > .012), 40)
@@ -1184,15 +1199,18 @@ def make(name, spec, humans, targets):
             o.data.vertices.foreach_set("co", places(hi)[:own].ravel())
             o.data.update()
             edge = rims(o, 9)
-            thin(o, np.array([float(i not in edge) for i in range(len(o.data.vertices))]), 5200 if slot == "trousers" else 9200)
+            thin(o, np.array([float(i not in edge) for i in range(len(o.data.vertices))]), (10000 if meta else 5200) if slot == "trousers" else 9200)
             worn[slot] = (o, hi, folder)
         elif slot == "shoes":
-            weld(o, .0012)
+            weld(o, .0002 if meta else .0012)
             sew(o, .004)
             p = places(o)
             low = p[:, 2].min()
             p[:, 2] = np.where(p[:, 2] < .045, (p[:, 2] - low) * .045 / (.045 - low), p[:, 2])  # its sole on the floor: the ankle's height is the mannequin's, a thick sole went through
             o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+            if meta:
+                p = meta.shoe(p, feet)
+                o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
             low = 0.
             if "boots_male" in folder or "boots_female" in folder:  # a sole that sticks out, with a line above it
                 n = np.empty(len(p) * 3, np.float32)
@@ -1206,7 +1224,7 @@ def make(name, spec, humans, targets):
             o.data.color_attributes["Parts"].data.foreach_set("color", flags.ravel())
             keep = .35 + .65 * paint.step(.02, .05, p[:, 2] - low)
             keep[[i for i in rims(o, 9) if p[i, 2] > .30]] = 0  # the top edge stays as it is
-            thin(o, keep, 4200)
+            thin(o, keep, 9000 if meta else 4200)
         kinds.append(slot)
         o.data.shade_smooth()
         done.append(o)
@@ -1217,8 +1235,9 @@ def make(name, spec, humans, targets):
             if "normalmap" in files:
                 paint.save(OUT, f"{name}_{slot}_normal", paint.load(files["normalmap"], size=1024))
     by = dict(zip(kinds, done))
-    boots = tree_of(by["shoes"])
-    for o in worn["trousers"][:2]:  # cuffs go round the shoes
+    booted = "shoes" in by and "trousers" in by
+    boots = tree_of(by["shoes"]) if booted else None
+    for o in worn["trousers"][:2] if booted else ():  # cuffs go round the shoes
         p = places(o)
         for i in np.nonzero(p[:, 2] < .21)[0]:
             q, n, _, d = boots.find_nearest(Vector(p[i]))
@@ -1237,24 +1256,28 @@ def make(name, spec, humans, targets):
         p = straighten(p, rims(o, .3), .03)
         o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         o.data.update()
-    cuffs, shoe = tree_of(worn["trousers"][0]), by["shoes"]  # and tongues and shafts stay under them
-    p, under = places(shoe), 0
-    for i, v in enumerate(p):
-        q, n, _, d = cuffs.find_nearest(Vector(v))
-        flat = Vector((n.x, n.y, 0))
-        if d < .06 and abs(q.z - v[2]) < .5 * d + .003 and flat.length > .4 and (Vector(v) - q).dot(n) > -.004:
-            p[i, :2] = np.array(q - flat.normalized() * .006)[:2]
-            under += 1
-    shoe.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
-    shoe.data.update()
-    print("CUFFS", name, under, "points of the shoes put under them")
-    paint_clothes(name, spec, worn)
+    if booted and not meta:    # its feet are larger: there the cuffs give way, in let_out
+        cuffs, shoe = tree_of(worn["trousers"][0]), by["shoes"]  # and tongues and shafts stay under them
+        p, under = places(shoe), 0
+        for i, v in enumerate(p):
+            q, n, _, d = cuffs.find_nearest(Vector(v))
+            flat = Vector((n.x, n.y, 0))
+            if d < .06 and abs(q.z - v[2]) < .5 * d + .003 and flat.length > .4 and (Vector(v) - q).dot(n) > -.004:
+                p[i, :2] = np.array(q - flat.normalized() * .006)[:2]
+                under += 1
+        shoe.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+        shoe.data.update()
+        print("CUFFS", name, under, "points of the shoes put under them")
+    if worn:
+        paint_clothes(name, spec, worn)
     for part, (low, hi, _) in worn.items():
         bpy.data.objects.remove(hi)
         low.data.uv_layers[0].data.foreach_set("uv", sheet_uv(corners(low, 0), part).astype(np.float32).ravel())
     # Skin.
-    tidy(done, kinds, "tucked" in spec["shirt"] and "untucked" not in spec["shirt"])
-    paint_skin(name, spec, body)
+    tucked = bool(spec["shirt"]) and "tucked" in spec["shirt"] and "untucked" not in spec["shirt"]
+    tidy(done, kinds, tucked, bool(meta))
+    if not meta:    # it has its own
+        paint_skin(name, spec, body)
     body.data.uv_layers.remove(body.data.uv_layers["Old"])
     for part in worn:
         wrong = inside_out(by[part], body)
@@ -1262,13 +1285,14 @@ def make(name, spec, humans, targets):
         if wrong > by[part]["facing"] + .06:
             raise SystemExit("a garment is inside out: not publishing this one")
         hems(by[part])
-    if "tucked" in spec["shirt"] and "untucked" not in spec["shirt"]:
+    if tucked:
         tuck(by["shirt"])
-    for o in finish_shirt(name, spec, by["shirt"]):
+    for o in finish_shirt(name, spec, by["shirt"]) if "shirt" in by else ():
         done.append(o)
         kinds.append("shirt")
-    coarsen(body, first)
-    slim(body)
+    if not meta:
+        coarsen(body, first)
+        slim(body)
     bpy.data.objects.remove(rig)
     return done, kinds, skeleton, meta
 
@@ -1324,9 +1348,8 @@ def settle_shoulders(name, spec, done, kinds, skeleton):
         q = np.einsum("vij,vj->vi", m, np.c_[p, np.ones(len(p))])[:, :3]
         arm = w[:, [i for i, n in enumerate(names) if n.startswith(("upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"))]].sum(1)
         worn.append((o, names, w, m, p, q, arm))
-    shirt = worn[kinds.index("shirt")]
-    q, arm = shirt[5], shirt[6]
-    if ((arm > .5) & (abs(q[:, 2] - 1.36) < .03)).sum() < 40:  # no sleeves: the bare arms are measured with it
+    q, arm = worn[kinds.index("shirt") if "shirt" in kinds else 0][5:]
+    if "shirt" not in kinds or ((arm > .5) & (abs(q[:, 2] - 1.36) < .03)).sum() < 40:  # no sleeves: the bare arms are measured with it
         q, arm = np.concatenate([x[5] for x in worn]), np.concatenate([x[6] for x in worn])
     wide = np.mean([np.percentile((sign * q[:, 0])[(arm > .5) & (abs(q[:, 2] - 1.36) < .03) & (sign * q[:, 0] > 0)], 98) for sign in (1, -1)])
     inward = float(np.clip(wide - half, 0, .045))
@@ -1424,11 +1447,14 @@ def main():
     humans, targets = services()
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
-    paint.weaves(OUT, sorted(set(spec["cloth"].values())))
+    paint.weaves(OUT, sorted({v for v in spec["cloth"].values() if v}))
     done, kinds, skeleton, meta = make(name, spec, humans, targets)
     whole = join(name, spec, done, kinds, skeleton, meta)
-    if meta:
+    if meta and len(done) > 1:    # or there is nothing to wear
         export(OUT, name + "_outfit", meta.back(whole), meta.rig)
+        paint.save(OUT, name + "_hidden", meta.hide)
+        with open(os.path.join(OUT, name + "_fit.json"), "w") as f:
+            json.dump(meta.fit, f, indent=1)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, name + "_body.blend"), copy=True)
 
 

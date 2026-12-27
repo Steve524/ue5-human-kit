@@ -49,6 +49,14 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Loose jeans creased all over like crushed paper: cloth that resists being pushed together as much as being pulled buckles everywhere. It keeps a fiftieth (`SQUEEZE` in `cloth.py`). Tune cloth on loose clothes; tight ones hide it.
 - A thick sole stood under the floor, because the ankle's height is the mannequin's: the shoe is pressed flat from 4.5 cm down.
 
+**Clothes on a MetaHuman**
+- Its skin hangs on twist and corrective bones that the game moves, hardly on the limbs' own. Cloth right on the skin needs exactly the weights of the triangle under it, or knees come through.
+- Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
+- Its body is not MakeHuman's: the upper back of a man lies 3 cm further out. Bring the garment there by the whole difference between the two bodies, matched again and again, before it hangs. Pushing single points out tears collars.
+- Cloth that is outside the skin is inside again once it has been subdivided. Lift the fine mesh too: cloth that starts inside stays inside.
+- Its feet are larger: a shoe is made over them like on a last, and the cuffs give way to the shoe, never the shoe to the cuffs.
+- `export_geometry` needs a window: in a commandlet the editor crashes. Use the hidden editor.
+
 **Head**
 - A seam between a new head and the old neck: no blending hides it. Lay a neck of our own on the body down into the collar, fill head and neck as one solid (voxel remesh) and bake one texture over both.
 - A second mouth or chin shows through the new one: the body's own was left standing. `gone` in `head.py` must take it.
