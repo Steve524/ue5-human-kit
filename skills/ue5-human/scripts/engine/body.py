@@ -1175,9 +1175,12 @@ def make(name, spec, humans, targets):
             if meta:    # only now: its open seams were sewn where they lay side by side
                 if slot == "trousers":
                     metahuman.zip_up(o)
-                o.data.vertices.foreach_set("co", meta.follow(places(o)).astype(np.float32).ravel())
+                meta.follow(o)
             count = sum(len(f.vertices) - 2 for f in o.data.polygons)
             if count < (4700 if slot == "trousers" else 5600):
+                subdivide(o, 1)
+                count *= 4
+            while meta and count < 5000:    # some garments are so coarse that one face spans a thigh
                 subdivide(o, 1)
                 count *= 4
             hi = o.copy()
@@ -1186,12 +1189,12 @@ def make(name, spec, humans, targets):
             while sum(len(f.vertices) - 2 for f in hi.data.polygons) < 24000:
                 subdivide(hi, 1)
             if meta:    # rounding it off took it in again
-                hi.data.vertices.foreach_set("co", meta.outside(places(hi)).astype(np.float32).ravel())
+                meta.outside(hi)
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
             hang(hi, [meta.flesh if meta else done[0], *(x for x, k in zip(done, kinds) if k == "trousers")], slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
             if meta:
-                hi.data.vertices.foreach_set("co", meta.outside(places(hi)).astype(np.float32).ravel())
+                meta.outside(hi)
             if slot == "shirt" and (spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > .012), 40)
