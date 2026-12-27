@@ -1,8 +1,12 @@
 """Rules that must hold for any input. Needs no Blender: python -m pytest tests  (pip install numpy hypothesis pytest)"""
+import glob
 import importlib.util
+import io
+import itertools
 import json
 import os
 import sys
+import tempfile
 import zipfile
 
 import numpy as np
@@ -128,12 +132,181 @@ def test_a_wrong_file_is_refused_in_one_sentence(tmp_path, change):
     assert "\n" not in str(e.value) and len(str(e.value)) > 15
 
 
+# --- MetaHuman files ----------------------------------------------------------------------------------------------------------------------
+META = dict(preset="'Jelena'", face="dict()", skin="dict(tone=.4)", eyes="dict()", hair="dict(style='Hair_M_BobStraight', melanin=.5, redness=.3, beard='Beard_S_Full', lashes=None)", body="dict(gender=0, height=168)")
+KIT = dict(glasses=dict(pack="glasses01", piece="g", where="nose"), sunglasses=dict(pack="glasses02", piece="s", where="nose"), cap=dict(pack="hats01", piece="c", where="skull", hair=("Hair_S_BuzzCut",)))
+
+
+def meta(folder, **more):
+    return written(folder, **{**dict(source=None, head=None), **META, **more})
+
+
+def test_a_metahuman_goes_to_blender_and_to_unreal_as_each_needs_it(tmp_path):
+    _, spec = person.load(meta(tmp_path, shirt="'tee'", trousers="'slim_jeans'", shoes="'tennis'"))
+    said = spec["person"]
+    assert said["preset"] == "Jelena" and said["skin"] == dict(tone=.4) and said["body"]["height"] == 168 and said["shirt"] == "tee" and said["accessories"] == []
+    assert spec["body"]["height"] == .5 and spec["shirt"].startswith("shirts01/") and spec["skin"].startswith("system/")    # what body.py reads
+    assert spec["grooms"] == dict(Hair="Hair_M_BobStraight", Beard="Beard_S_Full", Mustache=None, Eyelashes=None)    # the brows stay the preset's
+    json.dumps(spec)
+
+
+@pytest.mark.parametrize("off", [c for n in range(4) for c in itertools.combinations(("shirt", "trousers", "shoes"), n)])
+def test_any_garment_may_be_left_off(tmp_path, off):
+    _, spec = person.load(meta(tmp_path, **dict.fromkeys(off, "None")))
+    assert [k for k in ("shirt", "trousers", "shoes") if spec[k] is None] == list(off)
+    assert all(set(spec[k]) == {"shirt", "trousers"} - set(off) for k in ("cloth", "slack", "hem"))
+    assert len(person.packs(spec)) == 4 - len(off)
+
+
+def test_no_hair_is_bald(tmp_path):
+    for hair in ("dict()", None):
+        assert person.load(meta(tmp_path, hair=hair))[1]["grooms"] == dict(Hair=None, Beard=None, Mustache=None)
+
+
+@pytest.mark.parametrize("change", (dict(preset="3"), dict(preset="''"), dict(preset="'../Ada'"), dict(source="'" + "a1" * 16 + "'"), dict(head="dict()"), dict(body=None), dict(body="dict(gender=0, height=1.68)"), dict(body="dict(gender=0, height=.5)"), dict(face="3"), dict(skin="'fair'"), dict(eyes="None"),
+                                    dict(eyes="dict(colour=np.zeros(3))"), dict(face="dict(rule=lambda: 1)"), dict(hair="'long'"), dict(hair="dict(style=3)"), dict(hair="dict(colour=.3)"), dict(hair="dict(melanin=3.)"), dict(hair="dict(beard=dict(length=.3))"), dict(hair="dict(hair='x')"), dict(wrinkles=".3"), dict(shirt="'cape'"),
+                                    dict(sirt="None"), dict(shirt_colour="None"), dict(accessories="'glasses'"), dict(accessories="['monocle']"), dict(accessories="[3]"), dict(accessories="['cap', 'cap']"), dict(accessories="['glasses', 'sunglasses']"), dict(accessories="['cap']")))
+def test_a_wrong_metahuman_is_refused_in_one_sentence(tmp_path, monkeypatch, change):
+    monkeypatch.setattr(person, "wardrobe", lambda: KIT)
+    with pytest.raises(person.Wrong) as e:
+        person.load(meta(tmp_path, **change))
+    assert "\n" not in str(e.value) and len(str(e.value)) > 15
+
+
+def test_what_looks_knows_is_what_a_file_may_say(tmp_path, monkeypatch):
+    monkeypatch.setattr(person, "looks", lambda: dict(face=dict(nose=2.), skin=dict(tone=.3), eyes=dict(iris=3), hair=dict(style="H", melanin=.5, white=.2)))
+    person.load(meta(tmp_path, face="dict(nose=-1)", hair="dict(style='H', white=.3, brows=dict(white=0))"))
+    for change in (dict(face="dict(nase=1)"), dict(skin="dict(tone='pale')"), dict(eyes="dict(iris=.5)"), dict(hair="dict(white=2)"), dict(hair="dict(redness=.5)")):
+        with pytest.raises(person.Wrong):
+            person.load(meta(tmp_path, **{**dict(hair="dict()"), **change}))
+
+
+def test_accessories_are_known_by_the_wardrobe_there_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(person, "wardrobe", lambda: KIT)
+    _, spec = person.load(meta(tmp_path, accessories="['glasses', 'cap']", hair="dict(style='Hair_S_BuzzCut')"))
+    assert spec["accessories"] == ["glasses", "cap"] and {("glasses01", "g"), ("hats01", "c")} < set(person.packs(spec))
+    monkeypatch.setattr(person, "wardrobe", dict)    # a kit without accessories.py
+    assert person.load(meta(tmp_path, accessories="[]"))[1]["accessories"] == []
+    with pytest.raises(person.Wrong, match="no accessories yet"):
+        person.load(meta(tmp_path, accessories="['glasses']"))
+
+
+# --- Settings, stamps, and what is changed in somebody's project --------------------------------------------------------------------------
+def test_the_route_is_metahuman_unless_they_have_people_of_the_old_kind(tmp_path, monkeypatch):
+    monkeypatch.setattr(human, "HUMANS", str(tmp_path))
+    assert human.route({}) == "metahuman" and human.route(dict(route="open")) == "open"
+    written(tmp_path, "old")
+    assert human.route({}) == "open" and human.route(dict(route="metahuman")) == "metahuman"
+    written(tmp_path, "new", source=None, head=None, **META)
+    assert human.route({}) == "metahuman" and human.is_meta(str(tmp_path / "new.py")) and not human.is_meta(str(tmp_path / "old.py"))
+
+
+def test_init_remembers_and_does_not_ask(tmp_path, monkeypatch):
+    for k, v in dict(HUMANS=str(tmp_path), SETTINGS=str(tmp_path / "settings.json"), find_blender=lambda said: __file__, find_unreal=lambda said: str(tmp_path), editor=lambda u: u, presets=lambda have: ["Ada"], lacks=lambda have: ([], {})).items():
+        monkeypatch.setattr(human, k, v)
+    monkeypatch.chdir(tmp_path)
+    os.makedirs(tmp_path / "assets" / "blender" / "extensions" / "x" / "mpfb"), (tmp_path / "assets" / "skeleton.fbx").write_text("")
+
+    def init(*said):
+        monkeypatch.setattr(sys, "argv", ["human.py", "init", "--assets", str(tmp_path / "assets"), *said])
+        monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO()))
+        human.main()
+        have = json.loads((tmp_path / "settings.json").read_text())
+        return have["route"], have["quality"]
+    assert init() == ("metahuman", "high")
+    assert init("--route", "open", "--quality", "light") == ("open", "light") == init()
+    (tmp_path / "settings.json").write_text(json.dumps(dict(assets=str(tmp_path / "assets"))))    # from before there was a choice
+    written(tmp_path, "old")
+    assert init() == ("open", "high")
+
+
+def test_a_haircut_or_a_shirt_repeats_neither_rig_nor_textures(tmp_path, monkeypatch):
+    os.makedirs(tmp_path / "Engine" / "Build"), (tmp_path / "Engine" / "Build" / "Build.version").write_text(json.dumps(dict(MajorVersion=5, MinorVersion=9)))
+    APART = ("person", "grooms", "preset", "accessories")
+
+    def stamps(quality="high", **change):
+        _, spec = person.load(meta(tmp_path, **change))
+        return human.stamps_meta(dict(unreal=str(tmp_path), quality=quality), dict(person=spec["person"], body_is={k: v for k, v in spec.items() if k not in APART}))
+    first = stamps()
+    changed = lambda **c: {k for k, v in stamps(**c).items() if v != first[k]}
+    assert changed() == set()
+    assert changed(hair="dict(style='Hair_S_BuzzCut')") == {"dress", "checked"} == changed(quality="light")
+    assert changed(shirt="'polo'") == {"outfit", "accessories", "dress", "checked"} == changed(shoes="None")
+    for c in (dict(preset="'Ada'"), dict(face="dict(jaw=.2)"), dict(skin="dict()"), dict(eyes="dict(blue=1)"), dict(body="dict(gender=0, height=170)")):
+        assert changed(**c) == {"body", "outfit", "accessories", "dress", "checked"}
+
+
+@pytest.mark.parametrize("end", ("\n", "\r\n"))
+def test_an_ini_gets_what_it_lacks_and_keeps_the_rest(end):
+    head = "[/Script/Engine.RendererSettings]"
+    text = end.join(["; mine", "[Other]", "r.SkinCache.CompileShaders=False", "", head, "r.Mine=1", "r.skincache.compileshaders=0", "", "[Last]", "x=1", ""])
+    new, lacking = human.with_lines(text, human.RENDERING)
+    assert set(lacking) == set(human.RENDERING)
+    assert human.with_lines(new, human.RENDERING) == (new, {})
+    lines = new.split(end)
+    assert lines[:3] == ["; mine", "[Other]", "r.SkinCache.CompileShaders=False"] and "r.Mine=1" in lines and lines[-3:] == ["[Last]", "x=1", ""]
+    assert lines.index("r.SkinCache.CompileShaders=True") < lines.index("[Last]") and "0" not in [l.split("=")[-1] for l in lines]
+    assert human.with_lines("", human.RENDERING)[0].splitlines()[0] == head
+    assert human.with_lines(f"{head}\nr.SkinCache.CompileShaders=1\n", {"r.SkinCache.CompileShaders": "True"})[1] == {}
+
+
+@given(st.integers(0, 5), st.sets(st.integers(0, 4)))
+def test_files_are_carried_all_or_none(broken, there):
+    with tempfile.TemporaryDirectory() as folder:
+        at = lambda *p: os.path.join(folder, *p)
+        os.makedirs(at("from")), os.makedirs(at("to"))
+        for i in range(5):
+            if i != broken:
+                with open(at("from", str(i)), "w") as f:
+                    f.write(f"new {i}")
+        for i in there:
+            with open(at("to", str(i)), "w") as f:
+                f.write(f"old {i}")
+        look = lambda: {n: open(at("to", n)).read() for n in os.listdir(at("to"))}
+        before, moves = look(), [(at("from", str(i)), at("to", str(i))) for i in range(4)] + [(None, at("to", "4"))]
+        if broken < 4:
+            with pytest.raises(OSError):
+                human.carry(moves, at("spare"))
+        else:
+            undo = human.carry(moves, at("spare"))
+            assert look() == {str(i): f"new {i}" for i in range(4)}
+            undo()
+        assert look() == before and not os.path.exists(at("spare"))
+
+
+def test_import_replaces_only_what_it_brought(tmp_path):
+    def put(where, **files):
+        for name, text in files.items():
+            p = tmp_path / where / "Humans" / name.replace("__", "/")
+            os.makedirs(p.parent, exist_ok=True), p.write_text(text)
+    put("from", ann__a="1", ann__b="1", Shared__x="1", Shared__y="1", Shared__z="1")
+    files, where = ["Humans/ann/a", "Humans/ann/b", "Humans/Shared/x", "Humans/Shared/y", "Humans/Shared/z"], (str(tmp_path / "from"), str(tmp_path / "to"))
+    moves, kept, theirs = human.plan(files, *where, {}, "ann")
+    assert len(moves) == 5 and not kept and not theirs
+    put("to", ann__a="0", ann__b="mine", ann__old="0", Shared__x="0", Shared__y="mine", Shared__z="1", bob__c="0")
+    was = {f: human.digest(str(tmp_path / "to" / f)) for f in ("Humans/ann/a", "Humans/ann/old", "Humans/Shared/x", "Humans/bob/c")}
+    moves, kept, theirs = human.plan(files, *where, was, "ann")
+    assert theirs == ["Humans/ann/b"] and kept == ["Humans/Shared/y", "Humans/Shared/z"]
+    assert [(bool(a), os.path.relpath(b, where[1]).replace("\\", "/")) for a, b in moves] == [(True, "Humans/ann/a"), (True, "Humans/ann/b"), (True, "Humans/Shared/x"), (False, "Humans/ann/old")]
+
+
+def test_a_missing_layer_fails():
+    spec = dict(grooms=dict(Hair="Hair_S", Beard=None, Eyelashes="Lash_L"))
+    came = dict(meshes={"Body": dict(asset="b", triangles=9000), "Face": dict(asset="f", triangles=9000), "x": dict(asset="ann_outfit", triangles=100)}, grooms=dict(Hair="Hair_S", Eyelashes="Lash_L"), layers=["ann_outfit"], files=["/Game/Humans/ann/BP_ann"])
+    ok = lambda quality="high", **c: [f["what"] for f in human.judged("ann", spec, quality, {**came, **c}, []) if not f["ok"]]
+    assert ok() == []
+    assert ok(layers=["ann_outfit", "ann_cap"]) == ["layers"] == ok(grooms=dict(Hair="Hair_S")) and ok("light", grooms=dict(Hair="Hair_S")) == []
+    assert ok(files=["/Game/Work/x"]) == ["files"] and ok(meshes=dict(came["meshes"], Body=dict(asset="b", triangles=10 ** 6))) == ["triangles"]
+
+
 def test_the_template_and_the_example_are_understood(tmp_path):
     path = tmp_path / "ann.py"
+    path.write_text(human.META.format(who="ann", preset="Ada", grooms="G", person="P", looks="L"), encoding="utf-8")
+    assert person.load(str(path))[1]["preset"] == "Ada"
     path.write_text(human.TEMPLATE.format(who="ann", uid="a1" * 16, name="n", author="a", licence="CC0"), encoding="utf-8")
     person.load(str(path))
-    for f in os.listdir(os.path.join(SKILL, "people")):
-        person.load(os.path.join(SKILL, "people", f))
+    for f in glob.glob(os.path.join(SKILL, "people", "**", "*.py"), recursive=True):
+        person.load(f)
 
 
 # --- What comes from outside --------------------------------------------------------------------------------------------------------------
