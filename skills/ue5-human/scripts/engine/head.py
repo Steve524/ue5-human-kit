@@ -66,8 +66,8 @@ for v in her.data.vertices:
 folder = os.path.join(FOLDER, "sources", SPEC["source"])
 src, S, e, hairy, waste, throat, nape = sources.fitted(folder, KIT)
 X, Y, Z = S.T
-hairy = soft(1. * hairy, e, 14)    # a cropped head's edge fades over a centimetre
-note(src, "hairy", np.stack([hairy, soft(1. * waste, e, 2), 0 * hairy], 1))
+hairy = soft(1. * (hairy if LONG else hairy & ~waste), e, 14)    # a cropped head's edge fades over a centimetre
+note(src, "hairy", np.stack([hairy, np.maximum(waste, soft(1. * waste, e, 2)), 0 * hairy], 1))
 
 # --- Reshaped: nobody keeps the source's face quite as it was ----------------------------------------------------------------------------------
 F = np.stack([np.abs(X), Y, Z], 1)
@@ -420,7 +420,7 @@ if KIT.get("ends"):    # and what hangs beside the neck is hair, not the source'
 over_cut = z - cut_z(y)
 trust = ease(.000, .030, over_cut) * ease(.006, .003, off) * (1 - gone_)
 hair_ = hair_ if KIT.get("ends") else hair_ * (np.maximum(ease(.008, .004, off), (z > EYES[2] + .03) | (y > .030) & (z > 1.60)) if LONG else ease(.008, .004, off))
-skinny = (hair_ < .05) & (col[:, 0] > col[:, 1] * 1.10) & (grey(col) > .02)
+skinny = (hair_ < .05) & (gone_ < .05) & (col[:, 0] > col[:, 1] * 1.10) & (grey(col) > .02)
 flat = lambda a, ok: np.median(a[ok], 0)
 was_hair = hair_
 if KIT.get("close"):    # no teeth, a soft line where the lips meet, and lips

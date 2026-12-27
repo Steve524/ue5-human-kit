@@ -28,6 +28,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 | A pale strip or scrap at a man's nape | The source's light collar is read as grey hair. Put the nape of `cut` higher, just inside the hair, and catch the rest with `waste` |
 | A torn tuft on the crown | It is in the source's shape, and nothing here mends it. Pick another source |
 | A beard | Let `hairy` take what is dark below the nose: `\| (Z < EYES[2] - .055)`, with a limit darker than the lips. Leave light stubble to the skin |
+| A sweater gives a man a bust | `knit`, `sweater` and `fisherman` are cut for women. Put him in `button_up`, `flannel` or `polo` |
 | The eyes look aside | `gaze=(r, g, b)` paints them anew, looking ahead, in that colour |
 | The source's collar, straps or earrings remain | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
 | Ragged scraps where long hair ends | `down=1.50`, so that it ends above the shoulders. Lower needs `drape=True` and `waste` for the source's clothes |

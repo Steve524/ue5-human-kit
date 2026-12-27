@@ -96,6 +96,6 @@ def fitted(folder, head):
     from_eye = np.minimum(np.hypot((X - head["apart"]) / .022, (Z - EYES[2]) / .013), np.hypot((X + head["apart"]) / .022, (Z - EYES[2]) / .013))
     eye = (from_eye < 1) & (Y < -.07)
     brow = (Y < -.075) & (np.abs(X) < .062) & (Z > EYES[2] + .008) & (Z < EYES[2] + .038)
-    waste = head["waste"](top, sat, X, Y, Z) if "waste" in head else np.zeros(len(S), bool)
     hairy = head["hairy"](top, sat, X, Y, Z) & ~eye & ~brow
+    waste = head["waste"](top, sat, X, Y, Z) if "waste" in head else np.zeros(len(S), bool)
     return src, S, e, hairy, waste, throat, nape

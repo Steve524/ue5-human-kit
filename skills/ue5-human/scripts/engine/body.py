@@ -436,8 +436,8 @@ def tuck(shirt, deep=.035):
 
 
 def mend(o, most=.06):
-    """Closes small holes in a shirt, such as an eyelet or a slit at the chest: one would look through the person there. Not a neck, a hem or a cuff: those are wider.
-    Nor the rim of a pocket or a button, which are pieces of their own."""
+    """Closes small holes in a shirt, such as an eyelet or a slit at the chest: one would look through the person there. Not a neck or a hem, which are wider,
+    nor a cuff, which is out on the arm, nor the rim of a pocket or a button, which are pieces of their own."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
     big = set().union(*[p for p in pieces(bm) if len(p) >= .06 * len(bm.verts)])
@@ -453,14 +453,15 @@ def mend(o, most=.06):
                         left.discard(x)
                         todo.append(x)
         at = np.array([v.co for e in ring for v in e.verts])
-        if len(ring) > 2 and np.linalg.norm(at.max(0) - at.min(0)) < most and all(sum(x in ring for x in v.link_edges) == 2 for e in ring for v in e.verts):
+        if len(ring) > 2 and np.linalg.norm(at.max(0) - at.min(0)) < most and abs(at[:, 0].mean()) < .22 and all(sum(x in ring for x in v.link_edges) == 2 for e in ring for v in e.verts):
             uv = {v: next(l[layer].uv.copy() for l in v.link_loops) for e in ring for v in e.verts}
             new = bmesh.ops.holes_fill(bm, edges=ring, sides=0)["faces"]
-            for f in bmesh.ops.triangulate(bm, faces=new)["faces"]:
+            for f in new:    # before they are cut in triangles, which take it over
                 f.smooth = True
                 for l in f.loops:
                     l[layer].uv = uv[l.vert]
-            closed += 1
+            bmesh.ops.triangulate(bm, faces=new)
+            closed += len(new) > 0
     print("MENDED", o.name, closed)
     bm.to_mesh(o.data)
     bm.free()
