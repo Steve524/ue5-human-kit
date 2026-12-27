@@ -428,6 +428,8 @@ class Dressed:
             faces = np.arange(len(s.cloth)) if who == "skin" else np.nonzero(s.kind == who[1])[0]
             if len(ids) and len(faces):
                 out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, s.tree(q, faces), s.reach)]
+        if "skin" in out:    # deeper, it is not the shoe that skin came through, but the sole under what a low shoe leaves bare
+            out["skin"] = [h for h in out["skin"] if s.kind[h[1]] != 2 or h[2] < 1.5]
         if out.get("skin") and not over:
             flesh = BVHTree.FromPolygons(s.stood[pose].tolist(), s.skin.tolist())
             out["skin"] = [h for h in out["skin"] if flesh.ray_cast(Vector(s.stood[pose][h[0]] + s.ways[pose][h[0]] * .05), Vector(s.ways[pose][h[0]]), FOLD)[1] is None]
