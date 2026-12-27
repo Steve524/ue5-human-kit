@@ -85,7 +85,7 @@ def test_blood_paints_what_numpy_does(seed, w, h, deep):
 
 
 @sums
-def test_nearest_place_and_cloth():
+def test_nearest_place():
     rng = np.random.default_rng(1)
     p, corners, spots = rng.random((60, 3), np.float32), rng.integers(0, 60, (200, 3)).astype(np.int32), rng.uniform(-.5, 1.5, (300, 3)).astype(np.float32)
     out = np.empty((300, 4), np.float32)

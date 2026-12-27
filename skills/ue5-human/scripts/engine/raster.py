@@ -69,7 +69,7 @@ def spread(image, seen, steps=12):
     h, w = seen.shape
     if bake.LIB:
         out = np.array(image, np.float32, order="C")
-        bake.call("bake_spread", out, seen.astype(np.uint8), w, steps)
+        bake.call("bake_spread", out, bake.of(seen, np.uint8), w, steps)
         return out
     flat, seen = image.reshape(h * w, -1).copy(), seen.ravel().copy()
 

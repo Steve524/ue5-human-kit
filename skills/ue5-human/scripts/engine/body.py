@@ -778,7 +778,7 @@ def tidy(done, kinds, tucked):
         bm = bmesh.new()
         bm.from_mesh(trousers.data)
         bm.verts.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[v for v in bm.verts if gone[v.index] and all(gone[e.other_vert(v).index] for e in v.link_edges)], context="VERTS")  # a point takes its triangles along, and large ones reach below the hem
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if gone[v.index] and all(gone[w.index] for f in v.link_faces for w in f.verts)], context="VERTS")  # a point takes its faces along, and large ones reach below the hem
         bm.to_mesh(trousers.data)
         bm.free()
         p, over = places(trousers), tree_of(shirt)

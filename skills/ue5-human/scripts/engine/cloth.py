@@ -32,7 +32,7 @@ def settle(o, colliders, hold, more, slack, trousers):
     """Where o's points come to rest. hold: 0 free to 1 fixed. The cloth is cut too big by `slack`, and by more where `more` is 1."""
     r = places(o)
     edges = np.array([e.vertices for e in o.data.edges])
-    quads = np.array([f.vertices for f in o.data.polygons if len(f.vertices) == 4])
+    quads = np.array([f.vertices for f in o.data.polygons if len(f.vertices) == 4], int).reshape(-1, 4)
     kinds = (edges, PULL), (np.concatenate([quads[:, [0, 2]], quads[:, [1, 3]]]), SHEAR), (across(quads), BEND)
     pairs = np.concatenate([p for p, _ in kinds])
     size = lambda p: np.linalg.norm(r[p[:, 0]] - r[p[:, 1]], axis=1)
