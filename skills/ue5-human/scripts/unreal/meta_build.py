@@ -172,18 +172,30 @@ class Tailor:
         need(unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).regenerate_lod(m, 4, True, False), f"Unreal made no lower levels of {name}")
         return s.k["keep"](m)
 
+    def hidden(s, name):
+        """engine/metahuman.py draws it. Only for assembly: the finished person does not carry it."""
+        a = s.k["brought"](f"{FROM}/{name}.png", HOME)
+        a.set_editor_property("srgb", False)
+        a.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_GRAYSCALE)
+        return s.k["keep"](a)
+
     def outfit(s):
         return s.mesh(f"{WHO}_outfit", lambda slot: s.clothes() if slot == "clothes" else s.other(slot, f"{WHO}_{slot}"))
 
 
-def item(mesh):
-    """The wardrobe item that lets a MetaHuman wear a mesh of ours."""
+def item(mesh, covers=None):
+    """The wardrobe item that lets a MetaHuman wear a mesh of ours. covers: a picture on the body's own sheet, black where assembly may cut the skin away under it."""
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     w = need(tools.create_asset("WI_" + mesh.get_name(), HOME, unreal.MetaHumanWardrobeItem, unreal.MetaHumanWardrobeItemFactory()), f"no wardrobe item for {mesh.get_name()}")
     w.set_pipeline_from_class(unreal.MetaHumanDefaultSkeletalMeshPipeline)
     what = w.get_editor_property("principal_asset")
     what.import_text(f'(Asset="{mesh.get_path_name()}")')
     w.set_editor_property("principal_asset", what)
+    if covers:
+        how = w.get_pipeline().get_editor_property("editor_pipeline")
+        hide = how.get_editor_property("body_hidden_face_map_texture")
+        hide.set_editor_property("texture", covers)
+        how.set_editor_property("body_hidden_face_map_texture", hide)
     return w
 
 
@@ -199,28 +211,50 @@ def choose(character, slot, chosen):
         collection.default_instance.set_single_slot_selection(slot, key)
 
 
+# With the arm's other helpers the body stops using these too, but Epic's list of what it gives up does not name them.
+UNNAMED = [f"{b}_{side}" for b in ("clavicle_out", "clavicle_pec", "clavicle_scap", "upperarm_bck", "upperarm_fwd", "upperarm_in", "upperarm_out") for side in "lr"]
+
+
+def given_up(body, level):
+    """The bones that nothing moves any more at a level of the body."""
+    said = str(unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).get_lod_properties(body, level)["BonesToRemove"])
+    names = set(said.split('"')[1::2])
+    return names | (set(UNNAMED) if "upperarm_bicep_l" in names else set())
+
+
+def pairs():
+    """Which level of a component is drawn at each level of the body: {component: [level, ...]}. Epic's light people begin with level 1 of what they wear."""
+    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = need(actors.spawn_actor_from_object(unreal.load_asset(BLUEPRINT), unreal.Vector()), f"{BLUEPRINT} cannot be put in a level")
+    out = {str(k): list(v.get_editor_property("mapping")) for c in actor.get_components_by_class(unreal.LODSyncComponent) for k, v in c.get_editor_property("custom_lod_mapping").items()}
+    actors.destroy_actor(actor)
+    return out
+
+
 def along(layers):
     """From afar the body gives up its small helper bones, and nothing moves them any more: cloth that still hangs on one stays behind and tears.
-    So each level of what is worn gives up the bones that the body's own level gives up, and no others, or it would not follow the body up close."""
+    So each level of what is worn gives up the bones that the body gives up where that level is drawn, and no others, or it would not follow the body up close."""
     edit, shares = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem), SHARES[os.environ["HUMAN_QUALITY"]]
-    light = shares[0] < 1
-    if not hasattr(edit, "set_lod_properties"):
-        say("this Unreal is older than 5.9, which cannot be told which bones to leave out: look at the clothes from afar")
-        for mesh in layers if light else ():
-            mesh.set_editor_property("min_lod", unreal.PerPlatformInt(1))
-        return
-    body, gone, names = parts()[0]["Body"], "BonesToRemove", lambda text: set(text.split('"')[1::2])
-    lists = [str(edit.get_lod_properties(body, i)[gone]) for i in range(edit.get_lod_count(body))]
-    for mesh in layers:
-        edit.remove_lods(mesh, list(range(1, edit.get_lod_count(mesh))))
-        need(edit.regenerate_lod(mesh, len(lists), True, False), f"Unreal made no lower levels of {mesh.get_name()}")
-        for level, bones in enumerate(lists):
-            share = shares[min(level, len(shares) - 1)] / (shares[0] if level else 1)    # Unreal counts the lower ones from what is left of the first
-            edit.set_lod_properties(mesh, level, {gone: bones, **({"ReductionSettings": f"(NumOfTrianglesPercentage={share})"} if level or light else {})})
-        need(edit.regenerate_lod(mesh, len(lists), True, light), f"Unreal made no lower levels of {mesh.get_name()}")
-        left = [level for level, bones in enumerate(lists) if names(bones) - names(str(edit.get_lod_properties(mesh, level)[gone]))]
-        need(not left, f"{mesh.get_name()} kept bones at the levels {left} that the body has given up")
-        say(mesh.get_name(), "points at each level", [edit.get_num_verts(mesh, i) for i in range(edit.get_lod_count(mesh))], "of the body", [edit.get_num_verts(body, i) for i in range(len(lists))])
+    table, (meshes, _) = pairs(), parts()
+    for component, mesh in meshes.items():
+        if mesh not in layers:
+            continue
+        many = edit.get_lod_count(meshes["Body"])
+        drawn = (table.get(component) or list(range(many)))[:many]
+        mesh.set_editor_property("min_lod", unreal.PerPlatformInt(drawn[0]))    # what is never drawn need not be shipped
+        if not hasattr(edit, "set_lod_properties"):
+            say("this Unreal is older than 5.9, which cannot be told which bones to leave out: look at the clothes from afar")
+            continue
+        need(edit.regenerate_lod(mesh, drawn[-1] + 1, True, False), f"Unreal made no lower levels of {mesh.get_name()}")
+        for i, level in enumerate(drawn):
+            if level:    # the first is as it came
+                bones = "(" + ",".join(f'(BoneName="{b}")' for b in sorted(given_up(meshes["Body"], i))) + ")"
+                share = shares[min(i, len(shares) - 1)]    # 8 bones a point, as the body has: Unreal's usual 4 would leave some of its small pulls out
+                edit.set_lod_properties(mesh, level, {"BonesToRemove": bones, "ReductionSettings": f"(NumOfTrianglesPercentage={share},MaxBonesPerVertex=8)"})
+        need(edit.regenerate_lod(mesh, drawn[-1] + 1, True, False), f"Unreal made no lower levels of {mesh.get_name()}")
+        left = [level for i, level in enumerate(drawn) if level and given_up(meshes["Body"], i) != set(str(edit.get_lod_properties(mesh, level)["BonesToRemove"]).split('"')[1::2])]
+        need(not left, f"the levels {left} of {mesh.get_name()} do not go with the body's bones")
+        say(mesh.get_name(), "points at each level", [edit.get_num_verts(mesh, i) for i in range(edit.get_lod_count(mesh))], "of which are drawn", drawn, "beside the body's", [edit.get_num_verts(meshes["Body"], i) for i in range(many)])
 
 
 def dress(said):
@@ -232,7 +266,8 @@ def dress(said):
     if person["accessories"]:
         layers += need(optional("meta_accessories"), "this kit has no meta_accessories.py").bring(WHO, person, FROM).values()
     for mesh in layers:
-        choose(character, "SkeletalMesh", item(mesh))
+        under = f"{WHO}_hidden" if mesh.get_name() == f"{WHO}_outfit" and os.environ["HUMAN_QUALITY"] == "light" else None    # in a crowd nobody is undressed; high keeps the whole body
+        choose(character, "SkeletalMesh", item(mesh, covers=under and tailor.hidden(under)))
     how = unreal.MetaHumanCharacterEditorBuildParameters()
     how.pipeline_type, how.pipeline_quality = unreal.MetaHumanDefaultPipelineType.OPTIMIZED, getattr(unreal.MetaHumanQualityLevel, QUALITY[os.environ["HUMAN_QUALITY"]])
     how.absolute_build_path, how.name_override, how.common_folder_path, how.enable_wardrobe_item_validation = HUMANS, WHO, SHARED, False

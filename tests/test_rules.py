@@ -234,7 +234,7 @@ def test_a_haircut_or_a_shirt_repeats_neither_rig_nor_textures(tmp_path, monkeyp
     assert changed(mud="0.") == {"outfit", "accessories", "dress", "checked"} and changed(_note="'x'") == {"checked"}    # an edit that builds nothing still has to be looked at
     assert changed(hair="dict(style='Hair_S_BuzzCut')") == {"dress", "checked"} == changed(quality="light")
     assert changed(shirt="'polo'") == {"outfit", "accessories", "dress", "checked"} == changed(shoes="None")
-    for c in (dict(preset="'Ada'"), dict(face="dict(jaw=.2)"), dict(skin="dict()"), dict(eyes="dict(blue=1)"), dict(body="dict(gender=0, height=170)")):
+    for c in (dict(preset="'Ada'"), dict(face="dict(jaw_width=2)"), dict(skin="dict()"), dict(eyes="dict(warm=1)"), dict(body="dict(gender=0, height=170)")):
         assert changed(**c) == {"body", "outfit", "accessories", "dress", "checked"}
 
 
@@ -327,8 +327,8 @@ def test_a_missing_layer_fails():
     ok = lambda quality="high", **c: [f["what"] for f in human.judged("ann", spec, quality, {**came, **c}) if not f["ok"]]
     assert ok() == []
     assert ok(layers=["ann_outfit", "ann_cap"]) == ["layers"] == ok(grooms=dict(Hair="Hair_S")) and ok("light", grooms=dict(Hair="Hair_S")) == [] and ok("light", grooms=dict(Eyelashes="Lash_L")) == ["layers"]
-    fit = lambda n: human.fits(dict(covered=16000, poses=dict(rest=dict(skin=1, clothes=0, where={}), run=dict(skin=n, clothes=2, where=dict(calf_l=n)))))
-    assert fit(38)["ok"] and not fit(39)["ok"] and "calf_l" in fit(39)["says"]
+    fit = lambda n, quality="high": human.fits(dict(covered=16000, poses=dict(rest=dict(skin=1, seen=0, clothes=0, where={}), run=dict(skin=n, seen=0, clothes=2, where=dict(calf_l=n)))), quality)
+    assert fit(500, "light")["ok"] and fit(38)["ok"] and not fit(39)["ok"] and "calf_l" in fit(39)["says"]
     assert ok(files=["/Game/Work/x"]) == ["files"] and ok(meshes=dict(came["meshes"], Body=dict(asset="b", triangles=10 ** 6))) == ["triangles"]
 
 
