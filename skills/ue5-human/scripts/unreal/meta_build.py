@@ -256,7 +256,7 @@ def along(layers):
             if level:    # the first is as it came
                 bones = "(" + ",".join(f'(BoneName="{b}")' for b in sorted(given_up(meshes["Body"], i))) + ")"
                 share = shares[min(i, len(shares) - 1)]    # 8 bones a point, as the body has: Unreal's usual 4 would leave some of its small pulls out
-                edit.set_lod_properties(mesh, level, {"BonesToRemove": bones, "ReductionSettings": f"(NumOfTrianglesPercentage={share},MaxBonesPerVertex=8)"})
+                edit.set_lod_properties(mesh, level, {"BonesToRemove": bones, "ReductionSettings": f"(NumOfTrianglesPercentage={share},MaxBonesPerVertex=8,bLockColorBounaries=True)"})    # Unreal's own spelling: points that body.py marked by colour stay, or knees come through
         need(edit.regenerate_lod(mesh, drawn[-1] + 1, True, False), f"Unreal made no lower levels of {mesh.get_name()}")
         left = [level for i, level in enumerate(drawn) if level and given_up(meshes["Body"], i) != set(str(edit.get_lod_properties(mesh, level)["BonesToRemove"]).split('"')[1::2])]
         need(not left, f"the levels {left} of {mesh.get_name()} do not go with the body's bones")
