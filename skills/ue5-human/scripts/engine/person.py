@@ -1,8 +1,11 @@
 """What a person file may say, the wardrobe it picks from, and what is assumed when it says nothing.
 
+There are two kinds. One with `preset` is a MetaHuman; one with `source` has a head from Sketchfab on a MakeHuman body.
 A person file is Python, so its rules for hair can be written as they are thought: plain assignments, with `np` and `EYES` at hand. See people/irma.py.
 It runs as code. Read one from somebody else before you build it.
 """
+import importlib.util
+import json
 import os
 import re
 
@@ -48,6 +51,15 @@ IS_HEAD = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), cut=((405.,
                gaze=(.105, .060, .030), brows=(.30, .18, .11), gloss=(.40, .12, .10), liner=True, close=((), (), (), 1.6058))
 IS = dict(shirt="tee", trousers="slim_jeans", shoes="sneakers", shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.), button=(.30, .26, .20), plaid=.080, plaid_line=True, stripes=.0042, mud=.5,
           slack=dict(shirt=.05), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
+
+# The same for a MetaHuman. What shapes or paints MakeHuman's skin has no place there.
+SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone")
+IS_WORN = {k: v for k, v in IS.items() if k not in SKIN_ONLY}
+IS_META_BODY = dict(IS_BODY, height=168.)    # in centimetres
+TALL = (140, 210)
+IS_HAIR = dict(style="Hair_M_BobStraight", melanin=.5, redness=.5)
+# what the file calls it: (MetaHuman's slot for it, the folder of Epic's grooms that fit there)
+GROOMS = dict(hair=("Hair", "Hair"), beard=("Beard", "Beards"), moustache=("Mustache", "Mustaches"), brows=("Eyebrows", "Eyebrows"), lashes=("Eyelashes", "Eyelashes"))
 
 
 class Wrong(SystemExit):
@@ -105,9 +117,19 @@ def load(path):
     with open(path, encoding="utf-8") as f:
         exec(compile(f.read(), path, "exec"), said)
     said = {k: v for k, v in said.items() if k not in ("np", "EYES", "__builtins__") and not k.startswith("_")}
-    lacking = [k for k in ("source", "head", "body") if k not in said]
+    if "preset" in said and "source" in said:
+        raise Wrong(f"{path} has both preset and source: keep preset for a MetaHuman, or source for a head from Sketchfab")
+    return name, metahuman(path, said) if "preset" in said else sketchfab(path, said)
+
+
+def need(path, said, *names):
+    lacking = [k for k in names if k not in said]
     if lacking:
-        raise Wrong(f"{path} still needs {', '.join(lacking)}")
+        raise Wrong(f"{path} still needs {', '.join(lacking)}" + (" (or preset, for a MetaHuman)" if "source" in lacking else ""))
+
+
+def sketchfab(path, said):
+    need(path, said, "source", "head", "body")
     body = filled(said.pop("body"), IS_BODY, BODY, "body")
     head = filled(said.pop("head"), IS_HEAD, HEAD, "head")
     for m in head["moves"]:
@@ -117,12 +139,109 @@ def load(path):
     if not re.fullmatch(r"[0-9a-f]{32}", str(source)):
         raise Wrong(f"source = {source!r} is not a Sketchfab model id (32 letters and digits, the end of its address)")
     out = filled(said, IS, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN)}, "the person file")
-    out["skin"] = skin_of(body)
-    shirt, weave, loose, hem, more = pick(SHIRTS, out["shirt"], "shirt")
-    trousers, weave2, loose2, hem2 = pick(TROUSERS, out["trousers"], "trousers")
-    slack = {"shirt": loose, "trousers": loose2, **out.pop("slack", {})}
-    return name, {**more, **out, "source": source, "head": head, "body": body, "shirt": shirt, "trousers": trousers, "shoes": pick(SHOES, out["shoes"], "shoes"),
-                  "cloth": dict(shirt=weave, trousers=weave2), "slack": slack, "hem": dict(shirt=hem, trousers=hem2)}
+    return {**dressed(out, body), "source": source, "head": head}
+
+
+def metahuman(path, said):
+    """`person` is what the file says, with the gaps filled: that goes to Unreal. The rest is for body.py, which cuts the clothes on a MakeHuman body first."""
+    need(path, said, "body")
+    preset = said.pop("preset")
+    if not isinstance(preset, str) or not re.fullmatch(r"[A-Za-z][A-Za-z-]*", preset):
+        raise Wrong(f"preset = {preset!r} is not the name of a MetaHuman preset, such as 'Jelena'")
+    body = filled(said.pop("body"), IS_META_BODY, dict(BODY, height=170), "body")
+    if not TALL[0] <= body["height"] <= TALL[1]:
+        raise Wrong(f"body: height = {body['height']} has to be in centimetres, {TALL[0]} to {TALL[1]}")
+    inside, known = {}, looks()
+    for k in ("face", "skin", "eyes"):
+        inside[k] = said.pop(k, {})
+        if not isinstance(inside[k], dict):
+            raise Wrong(f"{k} is {kind(inside[k])}, but it has to be a dict")
+        if k in known:
+            filled(inside[k], known[k], {}, k)
+    hair = said.pop("hair", {})
+    chosen = grooms(hair)
+    accessories = worn_too(said.pop("accessories", []), chosen["Hair"])
+    off = [k for k in ("shirt", "trousers", "shoes") if k in said and said[k] is None]
+    out = filled({k: v for k, v in said.items() if k not in off}, IS_WORN, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN)}, "the person file")
+    out.update(dict.fromkeys(off))
+    person = dict(preset=preset, **inside, hair=hair, body=body, **{k: v for k, v in out.items() if k in IS_WORN}, accessories=accessories)
+    try:
+        json.dumps(person)
+    except (TypeError, ValueError):
+        raise Wrong(f"{path}: face, skin, eyes and hair may only hold numbers, text, True or False, lists and dicts") from None
+    return {**dressed(out, dict(body, height=.5)), "preset": preset, "grooms": chosen, "accessories": accessories, "person": person}
+
+
+def looks():
+    """One of every value that face, skin, eyes and hair may give: EXAMPLES in unreal/meta_looks.py, which uses them. Without that file any dict will do for the first three."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "unreal", "meta_looks.py")
+    if not os.path.exists(path):
+        return {}
+    spec = importlib.util.spec_from_file_location("meta_looks", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.EXAMPLES
+
+
+def grooms(hair):
+    """Epic's groom for each of MetaHuman's slots: None empties it. Brows and lashes that are not named stay the preset's."""
+    own_dye = looks().get("hair", IS_HAIR)
+    if not isinstance(hair, dict):
+        raise Wrong(f"hair is {kind(hair)}, but it has to be a dict")
+    own = {k: hair[k] for k in GROOMS if k in hair}
+    top = {k: v for k, v in hair.items() if k not in own}
+    if "hair" in own:
+        raise Wrong("hair does not know hair: the hair on the head is its style")
+    for where, h in (("hair", top), *((f"hair: {k}", dict(style=v) if isinstance(v, str) else v) for k, v in own.items() if v is not None)):
+        for k, v in filled(h, own_dye, {}, where).items():
+            if k != "style" and not 0 <= v <= 1:
+                raise Wrong(f"{where}: {k} = {v} has to lie between 0 and 1")
+    out = dict(Hair=top.get("style"), Beard=None, Mustache=None)
+    for k, v in own.items():
+        out[GROOMS[k][0]] = v if v is None or isinstance(v, str) else v.get("style")
+    return out
+
+
+def wardrobe():
+    """Glasses, hats and bags: the table of accessories.py, or none in a kit without that file."""
+    try:
+        import accessories
+    except ModuleNotFoundError as e:
+        if e.name != "accessories":
+            raise
+        return {}
+    return accessories.WARDROBE
+
+
+def worn_too(names, hair):
+    if not isinstance(names, (list, tuple)) or not all(isinstance(n, str) for n in names):
+        raise Wrong('accessories has to be a list of names, such as ["glasses"]')
+    known = wardrobe()
+    for n in names:
+        if n not in known:
+            raise Wrong(f"accessories: {n!r} is not in the wardrobe. " + (f"Choose from: {', '.join(known)}" if known else "This kit has no accessories yet"))
+    if len(set(names)) < len(names):
+        raise Wrong("accessories names the same thing twice")
+    for where, what in (("nose", "pair of glasses"), ("skull", "hat")):
+        if sum(known[n].get("where") == where for n in names) > 1:
+            raise Wrong(f"accessories: one {what} at a time")
+    for n in names:
+        if hair and known[n].get("hair") and hair not in known[n]["hair"]:
+            raise Wrong(f"accessories: {hair} comes through the {n}. Under it goes {', '.join(known[n]['hair'])}, or no hair")
+    return list(names)
+
+
+def dressed(out, body):
+    """The names of the clothes looked up in the wardrobe. A garment that is None is left off, here and in cloth, slack and hem."""
+    out = dict(out, skin=skin_of(body), body=body)
+    cloth, slack, hem, more = {}, {}, {}, {}
+    if out["shirt"] is not None:
+        out["shirt"], cloth["shirt"], slack["shirt"], hem["shirt"], more = pick(SHIRTS, out["shirt"], "shirt")
+    if out["trousers"] is not None:
+        out["trousers"], cloth["trousers"], slack["trousers"], hem["trousers"] = pick(TROUSERS, out["trousers"], "trousers")
+    if out["shoes"] is not None:
+        out["shoes"] = pick(SHOES, out["shoes"], "shoes")
+    return {**more, **out, "cloth": cloth, "slack": {**slack, **out.get("slack", {})}, "hem": hem}
 
 
 def skin_of(body):
@@ -134,4 +253,5 @@ def skin_of(body):
 
 def packs(spec):
     """The garments and skin of theirs, as (pack, piece): what to download and whom to credit."""
-    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"])]
+    known = wardrobe() if spec.get("accessories") else {}
+    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ())]
