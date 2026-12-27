@@ -100,24 +100,33 @@ def tree(p):
     return t
 
 
-def trunk(o, p):
-    """The surface of a body without its head: a collar keeps clear of the neck, not of the chin."""
-    w, names = pulls(o)
-    head = w[:, names.index("head")] > .75 if "head" in names else np.zeros(len(w), bool)
-    return BVHTree.FromPolygons(p.tolist(), [f for f in triangles(o)[0].tolist() if not head[f].any()])
+ARM = ("upperarm", "lowerarm", "hand", "wrist", "thumb", "index_", "middle_", "ring_", "pinky")
 
 
-def leg(p, skin):
-    """Which leg's a point is: 1 left, -1 right, 0 neither, for it is above where the two of this skin part. Of a trouser leg the other leg is often the nearer."""
+def in_arm(w, names):
+    """How far each point is of an arm, by its weights."""
+    return w[:, [i for i, n in enumerate(names) if n.startswith(ARM)]].sum(1)
+
+
+def limbs(p, skin, arm=None):
+    """Which skin a point of cloth belongs to, as regions() names them: 1 the left leg, -1 the right, below where the two part, and 2 an arm. Else 0. Where limbs touch, the
+    nearest skin is often another limb's. arm: in_arm() of the cloth."""
     tall = skin[:, 2].max()
     middle = (abs(skin[:, 0]) < .004 * tall) & (skin[:, 2] > .35 * tall)
-    return np.where(p[:, 2] < skin[middle, 2].min(), np.sign(p[:, 0]), 0)
+    out = np.where(p[:, 2] < skin[middle, 2].min(), np.sign(p[:, 0]), 0).astype(int)
+    return out if arm is None else np.where((out == 0) & (arm > .5), 2, out)
 
 
-def by_leg(p, tri, whole):
-    """What cloth has to keep clear of, by leg(): the whole of a body, or that leg alone. Where thighs touch, cloth round the one lies inside the other, and is right there."""
-    one = lambda k: BVHTree.FromPolygons(p.tolist(), tri[(p[tri, 0] * k > -.002 * p[:, 2].max()).all(1)].tolist())
-    return {0: whole, 1: one(1), -1: one(-1)}
+def regions(p, tri, w, names):
+    """The triangles of the skin that cloth of each limb goes by. Cloth round one thigh lies inside the other where they touch, and is right there. None is all of it, and
+    never the head: a collar keeps clear of the neck, not of the chin."""
+    arm, head = in_arm(w, names)[tri], w[:, names.index("head")][tri].max(1) > .75
+    leg = lambda k: tri[(p[tri, 0] * k > -.002 * p[:, 2].max()).all(1)]
+    return {None: tri[~head], 0: tri[~head & (arm < .7).all(1)], 2: tri[(arm > .3).all(1)], 1: leg(1), -1: leg(-1)}
+
+
+def trees(p, parts):
+    return {k: BVHTree.FromPolygons(p.tolist(), t.tolist()) for k, t in parts.items()}
 
 
 def drawn(p, ids, push, wide):
@@ -148,13 +157,13 @@ class Meta:
         p = np.einsum("vb,bij,vj->vi", s.w, s.moved, np.c_[s.rest, np.ones(len(s.rest))])[:, :3]
         s.flesh.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         s.flesh.data.update()
-        s.trunk = trunk(s.flesh, p)
-        s.clear = by_leg(p, triangles(s.flesh)[0], s.trunk)
+        s.parts = regions(p, triangles(s.flesh)[0], s.w, s.names)
+        s.clear = trees(p, s.parts)
         s.body.hide_set(True)
 
     def shift(s, body):
         """How far MakeHuman's body is from this one, all over it: garments cut for the one move by it to fit the other."""
-        p, skin = places(body), s.trunk
+        p, skin = places(body), s.clear[None]
         move = np.zeros_like(p)
         e = np.array([x.vertices for x in body.data.edges])
         high = np.clip((1.62 - p[:, 2]) / .04, 0, 1)[:, None]    # not the head
@@ -191,7 +200,7 @@ class Meta:
         turn = ((np.arctan2(way[:, 1], way[:, 0]) / math.tau + 1) * 36).astype(int) % 36
         need = np.zeros(36)
         for i, w, k in zip(mine, way, turn):
-            hit = s.trunk.ray_cast(Vector((*(p[i, :2] - off[i]), p[i, 2])), Vector((*w, 0)), .10)[3]
+            hit = s.clear[None].ray_cast(Vector((*(p[i, :2] - off[i]), p[i, 2])), Vector((*w, 0)), .10)[3]
             if hit and p[i, 2] > low.z + .01:    # lower it would be the shoulders
                 need[k] = max(need[k], hit + .006 - far[i])
         need = np.max([np.roll(need, k) for k in (-1, 0, 1)], 0).clip(0, .035)
@@ -205,11 +214,11 @@ class Meta:
 
     def outside(s, p):
         """Cloth put outside the skin before it is hung, or it stays inside: what lies too deep, and the cloth round it along with it."""
-        out, side = p.copy(), leg(p, places(s.flesh))
+        out, side = p.copy(), limbs(p, places(s.flesh))
         for _ in range(3):
             deep = {}
             for i, v in enumerate(out):
-                q, n, _, d = s.clear[side[i]].find_nearest(Vector(v))
+                q, n, _, d = s.clear[side[i] or None].find_nearest(Vector(v))
                 if d < .06 and (Vector(v) - q).dot(n) < .004:
                     deep[i] = np.array(n) * (.005 - (Vector(v) - q).dot(n))
             if not deep:
@@ -249,16 +258,16 @@ class Meta:
             out[shoe, 2] = high - SOLE * (1 - step(.0, .03, high))
         return out
 
-    def own(s, p):
+    def own(s, p, arm):
         """The bones that points beside this skin go with. Right on it: exactly those of the skin there, or it comes through where a limb bends. Further out a mean of
-        what is near. A trouser leg asks its own leg only."""
-        tri, out = triangles(s.flesh)[0], np.zeros((len(p), len(s.names)), np.float32)
+        what is near. It asks its own limb only: see limbs()."""
+        out = np.zeros((len(p), len(s.names)), np.float32)
         q = places(s.flesh)
-        side = leg(p, q)
+        side = limbs(p, q, arm)
         w = s.w[:len(q)]
         for k in np.unique(side):
             mine = np.nonzero(side == k)[0]
-            here = tri if k == 0 else tri[(q[tri, 0] * k > 0).all(1)]
+            here = s.parts[k]
             t, share, far = nearest(q, here, p[mine].astype(np.float32))
             out[mine] = (w[here[t]] * share[..., None]).sum(1)
             points = np.unique(here)
@@ -281,7 +290,7 @@ class Meta:
         shoes, worn = slot == (slots.index("shoes") if "shoes" in slots else -1), slot != slots.index("skin")
         # Cloth goes with the skin beside it: by the same bones, and back by the very way that skin came.
         p, own = places(whole) * .01, np.zeros((len(whole.data.vertices), len(s.names)), np.float32)
-        own[worn] = s.own(p[worn])
+        own[worn] = s.own(p[worn], in_arm(*pulls(whole))[worn])
         feet = [[s.names.index(n + t) for n in ("foot", "ball")] for t in ("_l", "_r")]
         bare = own.copy()
         for (j, _), sign in zip(feet, (1, -1)):
@@ -454,8 +463,8 @@ class Dressed:
 def let_out(rig, body, worn, turns=5, step=.5, most=2.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
-    skin, rest = trunk(body, places(body)), d.q.copy()
-    side, clear = leg(d.q, d.p), by_leg(d.p, d.skin, skin)
+    rest = d.q.copy()
+    side, clear = limbs(d.q, d.p, in_arm(d.wq, d.names)), trees(d.p, regions(d.p, d.skin, d.wp, d.names))
     ways = np.array([clear[k].find_nearest(Vector(v))[1] for v, k in zip(d.q, side)])
     hidden = np.concatenate([d.under[1, 0], d.under[0, 1]])    # a waistband under a shirt, or the tail in the trousers
     free = np.ones(len(d.q), bool)
