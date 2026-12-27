@@ -234,7 +234,7 @@ def test_a_haircut_or_a_shirt_repeats_neither_rig_nor_textures(tmp_path, monkeyp
     assert changed(mud="0.") == {"outfit", "accessories", "dress", "checked"} and changed(_note="'x'") == {"checked"}    # an edit that builds nothing still has to be looked at
     assert changed(hair="dict(style='Hair_S_BuzzCut')") == {"dress", "checked"} == changed(quality="light")
     assert changed(shirt="'polo'") == {"outfit", "accessories", "dress", "checked"} == changed(shoes="None")
-    for c in (dict(preset="'Ada'"), dict(face="dict(jaw_width=.2)"), dict(skin="dict()"), dict(eyes="dict(blue=1)"), dict(body="dict(gender=0, height=170)")):
+    for c in (dict(preset="'Ada'"), dict(face="dict(jaw_width=.2)"), dict(skin="dict()"), dict(eyes="dict(warm=.3)"), dict(body="dict(gender=0, height=170)")):
         assert changed(**c) == {"body", "outfit", "accessories", "dress", "checked"}
 
 
