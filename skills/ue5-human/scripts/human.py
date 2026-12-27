@@ -47,7 +47,7 @@ AGENT = {"User-Agent": "ue5-human-kit"}
 WORKSHOP = os.path.join(HUMANS, "workshop")
 CREATOR = "Engine/Plugins/MetaHuman/MetaHumanCharacter"
 GROOMS = dict(Hair="Hair", Beard="Beards", Mustache="Mustaches", Eyebrows="Eyebrows", Eyelashes="Eyelashes")
-MOST = dict(high=200000, light=40000)    # triangles of a dressed MetaHuman at its finest level, without the hair
+MOST = dict(high=150000, light=40000)    # triangles of a dressed MetaHuman at its finest level, without the hair
 # What a project needs for a finished MetaHuman to look right: the plugins it leans on, and what Epic's own check of a MetaHuman asks for.
 PLUGINS = ("HairStrands", "RigLogic", "MetaHumanSDK", "LiveLink", "ControlRig", "Niagara")
 RENDERER = "/Script/Engine.RendererSettings"
@@ -736,7 +736,7 @@ def workshop(have):
         yield project
 
 
-def stamps_meta(have, spec):
+def stamps_meta(have, who, spec):
     """What each stage depends on. Rigging and textures take Epic's cloud a minute or two, so the body's stamp knows nothing of hair and clothes."""
     there = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
     said = lambda what: json.dumps(what, sort_keys=True).encode()
@@ -747,7 +747,7 @@ def stamps_meta(have, spec):
     outfit = stamp(body.encode(), said(spec["body_is"]), *there(ENGINE, "body.py", "metahuman.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
     accessories = stamp(outfit.encode(), said(person["accessories"]), *there(ENGINE, "accessories.py", "metahuman.py", "mesh.py"))
     dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py"), *looks)
-    return dict(body=body, outfit=outfit, accessories=accessories, dress=dress, checked=dress)
+    return dict(body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
 
 
 def judged(who, spec, quality, came, fit):
@@ -770,7 +770,7 @@ def check_meta(o, have, path):
     need_epics(have, spec)
     need_packs(have, spec["packs"])
     done, worn = os.path.join(out, "built.json"), [k for k in ("shirt", "trousers", "shoes") if spec["body_is"][k]]
-    was, now = load(done) if os.path.exists(done) else {}, stamps_meta(have, spec)
+    was, now = load(done) if os.path.exists(done) else {}, stamps_meta(have, o.who, spec)
     was.pop("checked", None)
     save(done, was)
     env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who, "HUMAN_QUALITY": quality}
@@ -815,9 +815,10 @@ def check_meta(o, have, path):
                   ("dress", dress, [os.path.join(out, o.who + "_unreal.json"), os.path.join(home, f"BP_{o.who}.uasset")]))
         for part, make, makes in stages:
             if was.get(part) == now[part] and all(map(os.path.exists, makes)):
-                print(f"{part}: as it was")
+                print(f"{part}: as it was" if makes else f"{part}: none")
                 continue
-            print(f"making the {part}")
+            if makes:
+                print(f"making the {part}")
             was.pop(part, None)
             save(done, was)
             make()
@@ -846,7 +847,7 @@ def bring(o):
     out = os.path.join(HUMANS, o.who)
     built, said = os.path.join(out, "built.json"), os.path.join(out, o.who + "_said.json")
     checked = os.path.exists(built) and os.path.exists(said) and load(built).get("checked")
-    if not checked or checked != (stamps_meta(have, load(said)) if is_meta(path) else stamps(have, o.who, load(said)))["checked"]:
+    if not checked or checked != (stamps_meta if is_meta(path) else stamps)(have, o.who, load(said))["checked"]:
         stop(f"{o.who} is not checked as they are now. Run `human.py check {o.who}` first")
     bad = [f["what"] for f in load(os.path.join(out, "measured.json")) if not f["ok"]]
     if bad and not o.anyway:

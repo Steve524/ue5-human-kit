@@ -252,12 +252,21 @@ def parts():
     return {k: v for k, v in meshes.items() if v}, {k: v for k, v in grooms.items() if v}
 
 
+def triangles(mesh):
+    """At the finest level that is ever drawn."""
+    edit = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
+    if not hasattr(edit, "list_lo_ds"):    # before 5.9 only the first level's number is told
+        return int(lib.find_asset_data(mesh.get_path_name()).get_tag_value("Triangles") or 0)
+    levels = [x.num_triangles for x in edit.list_lo_ds(mesh)]
+    return levels[min(mesh.get_editor_property("min_lod").default, len(levels) - 1)]
+
+
 def found(layers):
     registry.scan_paths_synchronous([HUMANS], True)
     meshes, grooms = parts()
-    edit, corners = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem), lambda m: int(lib.find_asset_data(m.get_path_name()).get_tag_value("Triangles") or 0)
+    edit = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
     ours, others = leans_on(BLUEPRINT)
-    return dict(layers=layers, meshes={k: dict(asset=m.get_name(), triangles=corners(m), points=[edit.get_num_verts(m, i) for i in range(edit.get_lod_count(m))]) for k, m in meshes.items()},
+    return dict(layers=layers, meshes={k: dict(asset=m.get_name(), triangles=triangles(m), points=[edit.get_num_verts(m, i) for i in range(edit.get_lod_count(m))]) for k, m in meshes.items()},
                 grooms={k: g.get_name() for k, g in grooms.items()}, files=ours, others=others)
 
 

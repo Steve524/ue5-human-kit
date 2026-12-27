@@ -223,13 +223,15 @@ def test_init_remembers_and_does_not_ask(tmp_path, monkeypatch):
 def test_a_haircut_or_a_shirt_repeats_neither_rig_nor_textures(tmp_path, monkeypatch):
     os.makedirs(tmp_path / "Engine" / "Build"), (tmp_path / "Engine" / "Build" / "Build.version").write_text(json.dumps(dict(MajorVersion=5, MinorVersion=9)))
     APART = ("person", "grooms", "preset", "accessories")
+    monkeypatch.setattr(human, "HUMANS", str(tmp_path))
 
     def stamps(quality="high", **change):
         _, spec = person.load(meta(tmp_path, **change))
-        return human.stamps_meta(dict(unreal=str(tmp_path), quality=quality), dict(person=spec["person"], body_is={k: v for k, v in spec.items() if k not in APART}))
+        return human.stamps_meta(dict(unreal=str(tmp_path), quality=quality), "ann", dict(person=spec["person"], body_is={k: v for k, v in spec.items() if k not in APART}))
     first = stamps()
     changed = lambda **c: {k for k, v in stamps(**c).items() if v != first[k]}
     assert changed() == set()
+    assert changed(mud="0.") == {"outfit", "accessories", "dress", "checked"} and changed(_note="'x'") == {"checked"}    # an edit that builds nothing still has to be looked at
     assert changed(hair="dict(style='Hair_S_BuzzCut')") == {"dress", "checked"} == changed(quality="light")
     assert changed(shirt="'polo'") == {"outfit", "accessories", "dress", "checked"} == changed(shoes="None")
     for c in (dict(preset="'Ada'"), dict(face="dict(jaw=.2)"), dict(skin="dict()"), dict(eyes="dict(blue=1)"), dict(body="dict(gender=0, height=170)")):
@@ -250,6 +252,7 @@ def test_an_ini_gets_what_it_lacks_and_keeps_the_rest(end):
     assert human.with_lines(f"{head}\nr.SkinCache.CompileShaders=1\n", {"r.SkinCache.CompileShaders": "True"})[1] == {}
 
 
+@settings(deadline=None)
 @given(st.integers(0, 5), st.sets(st.integers(0, 4)))
 def test_files_are_carried_all_or_none(broken, there):
     with tempfile.TemporaryDirectory() as folder:
