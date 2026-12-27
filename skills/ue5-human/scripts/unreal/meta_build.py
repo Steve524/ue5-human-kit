@@ -100,6 +100,7 @@ def body(said):
 
 # --- dress -----------------------------------------------------------------------------------------------------------------------------
 
+SWING = False    # whether hair has physics. Epic's throws longer hair up at every step
 # What is left of the clothes' triangles at each level. More than of the body's: cloth too coarse cuts its corners through the skin.
 SHARES = dict(high=(1., .6, .4, .25), light=(.4, .25, .15, .1))
 
@@ -298,14 +299,48 @@ def combed():
             edit.update_material_instance(m)
 
 
+def settle(groom):
+    """How this hair moves: with the skin of the head, and by itself only if SWING."""
+    groom.set_editor_property("enable_global_interpolation", False)    # it asks for points on the face that are not there, and leaves the hair hanging
+    groups = []
+    for g in groom.get_editor_property("hair_groups_physics"):
+        solver = g.get_editor_property("solver_settings")
+        solver.set_editor_property("enable_simulation", SWING and solver.get_editor_property("enable_simulation"))
+        g.set_editor_property("solver_settings", solver)
+        groups.append(g)
+    groom.set_editor_property("hair_groups_physics", groups)
+
+
+def settled(character):
+    """Settles all hair they wear, what the preset chose too, before assembly binds a copy of it to this face: a finished one comes loose when it is changed.
+    Epic's own files are changed in memory only."""
+    for chosen in character.internal_collection.default_instance.get_slot_selections():
+        if str(chosen.slot_name) in (*FOLDERS, "Peachfuzz"):
+            named = chosen.selected_item.export_text().split(EPIC + "/")
+            wardrobe = len(named) > 1 and unreal.load_asset(EPIC + "/" + named[1].split(".")[0])
+            settle(need(wardrobe, f"no wardrobe item for the {chosen.slot_name}: {chosen.selected_item.export_text()}").get_editor_property("principal_asset").load_synchronous().get_editor_property("groom"))
+
+
+def moving():
+    """The finished person's hair that would still move by itself or hang on points that are not there."""
+    out = []
+    for path in lib.list_assets(HOME + "/Grooms"):
+        g = unreal.load_asset(path)
+        if isinstance(g, unreal.GroomAsset):
+            swings = any(x.get_editor_property("solver_settings").get_editor_property("enable_simulation") for x in g.get_editor_property("hair_groups_physics"))
+            forced = any(l.get_editor_property("simulation") == unreal.GroomOverrideType.ENABLE for x in g.get_editor_property("hair_groups_lod") for l in x.get_editor_property("lo_ds"))
+            say(g.get_name(), "physics", swings or forced, "face points", g.get_editor_property("enable_global_interpolation"))
+            if (swings or forced) and not SWING or g.get_editor_property("enable_global_interpolation"):
+                out.append(g.get_name())
+    return out
+
+
 def dress(said):
     character = need(unreal.load_asset(SELF), f"there is no {SELF}: the stage before this one made none")
     for slot, style in said["grooms"].items():
         wardrobe = style and need(unreal.load_asset(f"{EPIC}/Optional/Grooms/Bindings/{FOLDERS[slot]}/WI_{style}"), f"there is no groom {style}")
-        if wardrobe:    # before assembly, which binds a copy of the hair to this face; Epic's own file is not saved
-            still = wardrobe.get_editor_property("principal_asset").load_synchronous().get_editor_property("groom")
-            still.set_editor_property("enable_global_interpolation", False)    # it asks for points on the face that are not there, and leaves the hair hanging
         choose(character, slot, wardrobe)
+    settled(character)
     tailor, person = Tailor(said), said["person"]
     layers = [tailor.outfit()] if os.path.exists(f"{FROM}/{WHO}_outfit.fbx") else []
     if person["accessories"]:
@@ -326,6 +361,8 @@ def dress(said):
             if HARMLESS not in str(e):
                 raise
     need(lib.does_asset_exist(BLUEPRINT), "assembly made no " + BLUEPRINT)
+    loose = moving()
+    need(not loose, "assembly did not take over how the hair moves: " + ", ".join(loose))
     along(layers)
     combed()
     for a in [*lib.list_assets(HOME), *lib.list_assets(SHARED)]:

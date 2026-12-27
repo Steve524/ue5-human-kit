@@ -90,12 +90,15 @@ def route(have):
     return "open" if kinds == {"source"} else "metahuman"
 
 
-def crash(words):
+def crash(words, code=0):
     """Why a program fell over, in one sentence, where its log tells; or None."""
     if re.search(r"Ran out of memory allocating|paging file is too small|^MemoryError|Calloc returns null|Malloc returns null", words, re.M):
         return "the computer ran out of memory. Close other programs, above all other Unreals, and run the same command again: what is finished is kept"
     m = re.search(r"appError called: (.+)", words)
-    return m and "Unreal crashed: " + re.sub(r"\s*\[File:.*", "", m[1]).strip()
+    if m:
+        return "Unreal crashed: " + re.sub(r"\s*\[File:.*", "", m[1]).strip()
+    if code in (0xC0000005, 0xC0000409, 0xC0000374, -11, -6, 3) and "Traceback (most recent call last)" not in words:    # the system ended it: nothing in its log says why
+        return "the program crashed without saying why, which can be chance. Run the same command again: what is finished is kept"
 
 
 def run(command, log, env=None, says=None):
@@ -108,8 +111,8 @@ def run(command, log, env=None, says=None):
     with open(log, encoding="utf-8", errors="replace") as f:
         words = f.read()
     if code or "Traceback (most recent call last)" in words or re.search(r"^STOP: ", words, re.M) or says and says not in words:
-        if crash(words):
-            stop(f"{crash(words)}. Everything it said: {log}")
+        if crash(words, code):
+            stop(f"{crash(words, code)}. Everything it said: {log}")
         at = max(words.rfind("Traceback (most recent call last)"), words.rfind("STOP: "))
         print(words[at:][:1500] if at >= 0 else words[-1500:])
         stop(f"that failed (code {code}). Everything it said: {log}")
