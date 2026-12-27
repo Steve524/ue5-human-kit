@@ -12,6 +12,7 @@ import json
 import os
 import struct
 import sys
+import time
 import zlib
 
 import unreal
@@ -75,13 +76,17 @@ def body(said):
         else:
             say("no meta_looks.py: the face and body stay the preset's")
         say("rigging and painting in Epic's cloud")
-        how = unreal.MetaHumanCharacterAutoRiggingRequestParams()
-        how.blocking, how.report_progress, how.rig_type = True, False, unreal.MetaHumanRigType.JOINTS_AND_BLEND_SHAPES
-        system.request_auto_rigging(character, how)
-        how = unreal.MetaHumanCharacterTextureRequestParams()
-        how.blocking, how.report_progress = True, False
-        system.request_texture_sources(character, how)
-        need(system.can_build_meta_human(character), "Epic's cloud did not finish the rig or the textures: are you signed in, and online? The lines above say more")
+        rig, paint = unreal.MetaHumanCharacterAutoRiggingRequestParams(), unreal.MetaHumanCharacterTextureRequestParams()
+        rig.blocking, rig.report_progress, rig.rig_type = True, False, unreal.MetaHumanRigType.JOINTS_AND_BLEND_SHAPES
+        paint.blocking, paint.report_progress = True, False
+        for wait in (20, 40, 60, 0):    # it takes one rig at a time from an account, and says "Busy" to a second
+            system.request_auto_rigging(character, rig)
+            system.request_texture_sources(character, paint)
+            if system.can_build_meta_human(character) or not wait:
+                break
+            say(f"the cloud did not finish; trying again in {wait} s")
+            time.sleep(wait)
+        need(system.can_build_meta_human(character), "Epic's cloud did not finish the rig or the textures in four tries: are you signed in, and online, or is another MetaHuman being rigged? The log says more")
         how = unreal.MetaHumanGeometryExportParams()
         how.project_path, how.full_body_skeletal_mesh, how.head_skeletal_mesh, how.body_skeletal_mesh, how.overwrite_existing_assets = WORK, True, False, False, True
         unreal.MetaHumanCharacterExportBlueprintLibrary.export_geometry(character, how)
@@ -257,6 +262,42 @@ def along(layers):
         say(mesh.get_name(), "points at each level", [edit.get_num_verts(mesh, i) for i in range(edit.get_lod_count(mesh))], "of which are drawn", drawn, "beside the body's", [edit.get_num_verts(meshes["Body"], i) for i in range(many)])
 
 
+def combed():
+    """Two faults of Epic's hair from afar.
+    The solid cap it changes to does not move with the head: it hangs in the air while they walk. So the last level of cards is drawn from there on.
+    And cards are lit as if they were paler and redder than the strands they stand for: with these numbers they look alike."""
+    blueprint, edit = unreal.load_asset(BLUEPRINT), unreal.MaterialEditingLibrary
+    _, grooms = parts()
+    kinds, system, tell = unreal.GroomGeometryType, unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem), unreal.SubobjectDataBlueprintFunctionLibrary
+    for handle in system.k2_gather_subobject_data_for_blueprint(blueprint):    # the blueprint's own part: a change to a person in a level is lost when its parts are built anew
+        sync = tell.get_object(tell.get_data(handle))
+        if not isinstance(sync, unreal.LODSyncComponent):
+            continue
+        table = sync.get_editor_property("custom_lod_mapping")
+        for slot, groom in grooms.items():
+            if slot not in table:
+                continue
+            drawn = list(table[slot].get_editor_property("mapping"))
+            groups = [g.get_editor_property("lo_ds") for g in groom.get_editor_property("hair_groups_lod")]
+            seen = lambda level, kind: any(g[level].get_editor_property("visible") and g[level].get_editor_property("geometry_type") == kind for g in groups if level < len(g))
+            cards = [level for level in drawn if seen(level, kinds.CARDS)]
+            better = [cards[-1] if cards and seen(level, kinds.MESHES) else level for level in drawn]
+            if better != drawn:
+                pairing = unreal.LODMappingData()
+                pairing.set_editor_property("mapping", better)
+                table[slot] = pairing
+                say(slot, "levels", drawn, "are now", better)
+        sync.set_editor_property("custom_lod_mapping", table)
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    for path in lib.list_assets(HOME + "/Grooms"):
+        if path.endswith(("_Hair_Cards", "_Hair_Helmet")):
+            m = unreal.load_asset(path)
+            melanin, redness = (edit.get_material_instance_scalar_parameter_value(m, n) for n in ("hairMelanin", "hairRedness"))
+            edit.set_material_instance_scalar_parameter_value(m, "hairMelanin", melanin + (1 - melanin) * .18)
+            edit.set_material_instance_scalar_parameter_value(m, "hairRedness", redness * .67)
+            edit.update_material_instance(m)
+
+
 def dress(said):
     character = need(unreal.load_asset(SELF), f"there is no {SELF}: the stage before this one made none")
     for slot, style in said["grooms"].items():
@@ -282,6 +323,7 @@ def dress(said):
                 raise
     need(lib.does_asset_exist(BLUEPRINT), "assembly made no " + BLUEPRINT)
     along(layers)
+    combed()
     for a in [*lib.list_assets(HOME), *lib.list_assets(SHARED)]:
         if a.split(".")[0] != SELF:    # it stays as the stage before left it: undressed
             need(lib.save_asset(a, False), "could not save " + a)
