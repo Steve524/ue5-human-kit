@@ -107,6 +107,19 @@ def trunk(o, p):
     return BVHTree.FromPolygons(p.tolist(), [f for f in triangles(o)[0].tolist() if not head[f].any()])
 
 
+def leg(p, skin):
+    """Which leg's a point is: 1 left, -1 right, 0 neither, for it is above where the two of this skin part. Of a trouser leg the other leg is often the nearer."""
+    tall = skin[:, 2].max()
+    middle = (abs(skin[:, 0]) < .004 * tall) & (skin[:, 2] > .35 * tall)
+    return np.where(p[:, 2] < skin[middle, 2].min(), np.sign(p[:, 0]), 0)
+
+
+def by_leg(p, tri, whole):
+    """What cloth has to keep clear of, by leg(): the whole of a body, or that leg alone. Where thighs touch, cloth round the one lies inside the other, and is right there."""
+    one = lambda k: BVHTree.FromPolygons(p.tolist(), tri[(p[tri, 0] * k > -.002 * p[:, 2].max()).all(1)].tolist())
+    return {0: whole, 1: one(1), -1: one(-1)}
+
+
 def drawn(p, ids, push, wide):
     """What pushes (vectors) at some points come to at every point round them: as they go there, less and less further out, or the cloth would frill."""
     out, near = np.zeros_like(p), tree(p[ids])
@@ -136,6 +149,7 @@ class Meta:
         s.flesh.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         s.flesh.data.update()
         s.trunk = trunk(s.flesh, p)
+        s.clear = by_leg(p, triangles(s.flesh)[0], s.trunk)
         s.body.hide_set(True)
 
     def shift(s, body):
@@ -191,11 +205,11 @@ class Meta:
 
     def outside(s, p):
         """Cloth put outside the skin before it is hung, or it stays inside: what lies too deep, and the cloth round it along with it."""
-        skin, out = s.trunk, p.copy()
+        out, side = p.copy(), leg(p, places(s.flesh))
         for _ in range(3):
             deep = {}
             for i, v in enumerate(out):
-                q, n, _, d = skin.find_nearest(Vector(v))
+                q, n, _, d = s.clear[side[i]].find_nearest(Vector(v))
                 if d < .06 and (Vector(v) - q).dot(n) < .004:
                     deep[i] = np.array(n) * (.005 - (Vector(v) - q).dot(n))
             if not deep:
@@ -239,7 +253,8 @@ class Meta:
         """The bones that points beside this skin go with. Right on it: exactly those of the skin there, or it comes through where a limb bends. Further out a mean of
         what is near. A trouser leg asks its own leg only."""
         tri, out = triangles(s.flesh)[0], np.zeros((len(p), len(s.names)), np.float32)
-        q, side = places(s.flesh), np.where(p[:, 2] < .78, np.sign(p[:, 0]), 0)
+        q = places(s.flesh)
+        side = leg(p, q)
         w = s.w[:len(q)]
         for k in np.unique(side):
             mine = np.nonzero(side == k)[0]
@@ -339,7 +354,7 @@ def zip_up(o, top=.25, wide=.045):
     bm.free()
 
 
-def through(p, ways, tree, reach):
+def through(p, ways, tree, reach, fold):
     """Points that have come out through the cloth: there is none before them, along their own way out, and some behind. As (point, face, how far out)."""
     out = []
     for i, (v, w) in enumerate(zip(p, ways)):
@@ -347,7 +362,7 @@ def through(p, ways, tree, reach):
         _, n, f, behind = tree.ray_cast(v, -w, reach)
         if n and n.dot(w) > .2:
             _, n, _, far = tree.ray_cast(v, w, reach * 2)
-            if not (n and (n.dot(w) > 0 or far < FOLD)):
+            if not (n and (n.dot(w) > 0 or far < fold)):
                 out.append((i, f, behind))
     return out
 
@@ -427,7 +442,7 @@ class Dressed:
             p, n = (s.stood[pose][ids], s.ways[pose][ids]) if who == "skin" else (q[ids], m[ids])
             faces = np.arange(len(s.cloth)) if who == "skin" else np.nonzero(s.kind == who[1])[0]
             if len(ids) and len(faces):
-                out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, s.tree(q, faces), s.reach)]
+                out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, s.tree(q, faces), s.reach, 0 if over else FOLD)]    # when it is let out a fold counts too: it opens in some other pose
         if "skin" in out:    # deeper, it is not the shoe that skin came through, but the sole under what a low shoe leaves bare
             out["skin"] = [h for h in out["skin"] if s.kind[h[1]] != 2 or h[2] < 1.5]
         if out.get("skin") and not over:
@@ -440,7 +455,8 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
     skin, rest = trunk(body, places(body)), d.q.copy()
-    ways = np.array([skin.find_nearest(Vector(v))[1] for v in d.q])
+    side, clear = leg(d.q, d.p), by_leg(d.p, d.skin, skin)
+    ways = np.array([clear[k].find_nearest(Vector(v))[1] for v, k in zip(d.q, side)])
     hidden = np.concatenate([d.under[1, 0], d.under[0, 1]])    # a waistband under a shirt, or the tail in the trousers
     free = np.ones(len(d.q), bool)
     free[hidden] = False
@@ -452,7 +468,7 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
                     need[d.cloth[f]] = np.maximum(need[d.cloth[f]], min(step, far + .02))    # a single deep one is a ray gone astray: a little each turn
         boots = d.tree(d.q, d.kind == 2)
         for i in np.setdiff1d(np.nonzero(d.part < 2)[0], hidden):    # and no hem dips under between two points of the skin, or of a shoe
-            for t in (skin, boots if d.part[i] == 1 and d.q[i, 2] < 25 else None):
+            for t in (clear[side[i]], boots if d.part[i] == 1 and d.q[i, 2] < 25 else None):
                 q, n, _, far = t.find_nearest(Vector(d.q[i])) if t else (None, None, None, 9)
                 if far < 2:
                     far = OVER - (Vector(d.q[i]) - q).dot(n)
