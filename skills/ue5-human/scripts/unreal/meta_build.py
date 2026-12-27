@@ -301,7 +301,11 @@ def combed():
 def dress(said):
     character = need(unreal.load_asset(SELF), f"there is no {SELF}: the stage before this one made none")
     for slot, style in said["grooms"].items():
-        choose(character, slot, style and need(unreal.load_asset(f"{EPIC}/Optional/Grooms/Bindings/{FOLDERS[slot]}/WI_{style}"), f"there is no groom {style}"))
+        wardrobe = style and need(unreal.load_asset(f"{EPIC}/Optional/Grooms/Bindings/{FOLDERS[slot]}/WI_{style}"), f"there is no groom {style}")
+        if wardrobe:    # before assembly, which binds a copy of the hair to this face; Epic's own file is not saved
+            still = wardrobe.get_editor_property("principal_asset").load_synchronous().get_editor_property("groom")
+            still.set_editor_property("enable_global_interpolation", False)    # it asks for points on the face that are not there, and leaves the hair hanging
+        choose(character, slot, wardrobe)
     tailor, person = Tailor(said), said["person"]
     layers = [tailor.outfit()] if os.path.exists(f"{FROM}/{WHO}_outfit.fbx") else []
     if person["accessories"]:
