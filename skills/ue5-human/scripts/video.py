@@ -30,9 +30,13 @@ def join(blender, patterns, mp4=None, gif=None, fps=FPS, width=WIDTH, limit=LIMI
             os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
             if os.path.exists(out):
                 os.remove(out)    # an old one must not pass for the new
+    return inside(blender, said, [o for o in (mp4, gif) if o])
+
+
+def inside(blender, said, makes=()):
     ran = subprocess.run([blender, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", json.dumps(said)],
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    lacking = [o for o in (mp4, gif) if o and not os.path.exists(o)]
+    lacking = [m for m in makes if not os.path.exists(m)]
     if ran.returncode or lacking:
         raise RuntimeError(f"no film {lacking}:\n" + (ran.stdout + ran.stderr)[-2000:])
     return [line for line in ran.stdout.splitlines() if line.startswith("FILM ")]
@@ -41,6 +45,7 @@ def join(blender, patterns, mp4=None, gif=None, fps=FPS, width=WIDTH, limit=LIMI
 def film(blender, folder, to=None):
     with open(os.path.join(folder, "film.json"), encoding="utf-8") as f:
         shot = json.load(f)
+    inside(blender, dict(close=[[os.path.abspath(os.path.join(folder, p)) for p in pair] for c in shot["clips"].values() for pair in zip(c["views"], c["leads"])]))
     with ThreadPoolExecutor(4) as several:    # each in a Blender of its own
         jobs = []
         for name, clip in shot["clips"].items():
@@ -59,6 +64,23 @@ def pictures(pattern):
     if not found:
         raise SystemExit(f"STOP: no {pattern % 0}")
     return found
+
+
+def close_loop(pattern, lead):
+    """Fades the last pictures into those from before the first, which run on into it. Body and ground are the same in both: only the hair is not."""
+    import OpenImageIO as oiio
+    if not os.path.exists(lead % 0):    # done before
+        return
+    clip, before = pictures(pattern), pictures(lead)
+    for n, (old, new) in enumerate(zip(clip[-len(before):], before)):
+        share = (n + 1) / (len(before) + 1)
+        a = (read(old) * (1 - share) + read(new) * share + .5).astype("uint8")
+        out = oiio.ImageOutput.create(old)
+        out.open(old, oiio.ImageSpec(a.shape[1], a.shape[0], 3, "uint8"))
+        out.write_image(a)
+        out.close()
+    for p in before:
+        os.remove(p)
 
 
 def read(path):
@@ -244,10 +266,12 @@ def write_gif(clips, path, fps, width, limit):
 def main():
     if "bpy" in sys.modules or "--" in sys.argv:
         said = json.loads(sys.argv[sys.argv.index("--") + 1])
-        clips = [pictures(p) for p in said["patterns"]]
-        if said["gif"]:
+        for pair in said.get("close", []):
+            close_loop(*pair)
+        clips = [pictures(p) for p in said.get("patterns", [])]
+        if said.get("gif"):
             write_gif(clips, said["gif"], said["fps"], said["width"], said["limit"])
-        if said["mp4"]:
+        if said.get("mp4"):
             write_mp4(clips, said["mp4"], said["fps"])
         return
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

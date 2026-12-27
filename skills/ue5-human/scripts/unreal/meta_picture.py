@@ -10,7 +10,6 @@ Nothing is saved to the project: the level and the floor's material are new ones
 import glob
 import json
 import os
-import re
 import time
 import traceback
 
@@ -21,10 +20,12 @@ ONLY = os.environ.get("HUMAN_ONLY", "stills walk run turn").replace(",", " ").sp
 ANIMS = "/Game/Characters/Mannequins/Anims/Unarmed/"
 IDLE = "MM_Idle"
 FPS, WIDE, HIGH = 30, 960, 1200
-SETTLE = 2.    # seconds of their time before the first frame, for hair to come to rest and light to gather
+STEPS = 4    # the engine goes on by this many for every picture: at 30 a second a runner's head goes so far in one that the hair flies apart
+LEAD = 8    # pictures from before the first one: hair never swings twice the same, so video.py fades the end of a clip into these, and they run on into its beginning
+SETTLE, START = 60, 30    # frames before the first picture, for hair to come to rest and light to gather; over how many of them they come up to speed
 # view: (camera from, camera to, field of view), in centimetres; the person faces +Y
 STILLS = {"face": ((18, 95, 160), (0, 5, 153), 28), "near": ((60, 150, 165), (0, 0, 138), 34), "front": ((50, 520, 115), (0, 0, 85), 20), "back": ((-70, -520, 125), (0, 0, 85), 20)}
-LAYERS = {"body": "body", "hair": "body hair", "clothes": "clothes", "all": "body hair clothes"}    # picture: what is seen in it
+LAYERS = {"all": "body hair clothes", "hair": "body hair", "body": "body", "clothes": "clothes"}    # picture: what is seen in it. Hair once hidden stays hidden: it comes back tangled
 CLIPS = {"walk": ("Walk/MF_Unarmed_Walk_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 85), 20), "side": ((-520, 0, 105), (0, 0, 85), 20)}),
          "run": ("Jog/MF_Unarmed_Jog_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 84), 23), "side": ((-520, 0, 105), (0, 0, 84), 23)}),
          "turn": (IDLE, {"front": ((0, 520, 115), (0, 0, 85), 20)})}
@@ -34,7 +35,6 @@ float2 line2 = 1 - smoothstep(.35, .35 + soft, at);
 return lerp(float3(.20, .195, .185), float3(.13, .127, .12), max(line2.x, line2.y)) * (1 - Far);"""
 BACKDROP = (.21, .215, .22)
 FLOOR = 400    # metres
-STIFF = .15    # how hard hair is to bend; MetaHumans come with .01
 
 
 def spawn(kind, at=(0, 0, 0), turn=(0, 0, 0), tag=None):
@@ -84,27 +84,6 @@ def backdrop(node, link):
     yield node("Constant3Vector", constant=unreal.LinearColor(*BACKDROP)), "MP_EMISSIVE_COLOR"
 
 
-def calm(person):
-    """Hair as MetaHumans have it is so limp that a walk throws it about and a run lays it over the face. Stiffer, it swings.
-
-    Before play only: in play the hair would vanish. Leaves alone hair that does not move, is stiffer already, or was set by somebody."""
-    for n in range(len(person.get_components_by_class(unreal.GroomComponent))):
-        hair = person.get_components_by_class(unreal.GroomComponent)[n]
-        asset, now = hair.get_editor_property("groom_asset"), hair.get_editor_property("simulation_settings").copy()
-        groups = [g.export_text() for g in asset.get_editor_property("hair_groups_physics")] if asset else []    # their values are closed to Python, but not their text
-        limp = [g for g in groups if "EnableSimulation=True" in g and float(re.search(r"BendStiffness=([\d.]+)", g)[1]) < STIFF]
-        if not limp or now.get_editor_property("override_settings"):
-            continue
-        own = {k: float(re.search(rf"\b{v}=([\d.]+)", limp[0])[1]) for k, v in dict(stretch_damping="StretchDamping", stretch_stiffness="StretchStiffness", static_friction="StaticFriction", kinetic_friction="KineticFriction", strands_viscosity="StrandsViscosity", collision_radius="CollisionRadius").items()}
-        for part, values in dict(simulation_setup=dict(linear_velocity_scale=.3, angular_velocity_scale=.3), solver_settings=dict(enable_simulation=True), material_constraints=dict(own, bend_stiffness=STIFF, bend_damping=.1)).items():
-            x = now.get_editor_property(part).copy()
-            for k, v in values.items():
-                x.set_editor_property(k, v)
-            now.set_editor_property(part, x)
-        now.set_editor_property("override_settings", True)
-        hair.set_editor_property("simulation_settings", now)
-
-
 def scene():
     """Soft daylight, the same for everybody."""
     unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
@@ -112,8 +91,8 @@ def scene():
     for command in ("r.TextureStreaming 0", "t.MaxFPS 0"):    # whole textures at once: half-loaded ones look like cracked skin
         unreal.SystemLibrary.execute_console_command(world, command)
     clock = world.get_world_settings()
-    clock.set_editor_property("min_undilated_frame_time", 1 / FPS)    # not less and not more: every frame is as long as the last
-    clock.set_editor_property("max_undilated_frame_time", 1 / FPS)
+    clock.set_editor_property("min_undilated_frame_time", 1 / FPS / STEPS)    # not less and not more: every frame is as long as the last
+    clock.set_editor_property("max_undilated_frame_time", 1 / FPS / STEPS)
     sun = spawn(unreal.DirectionalLight, turn=(0, -42, -65)).light_component
     sun.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
     sun.set_intensity(1.15)
@@ -146,7 +125,6 @@ def scene():
     if not blueprint:
         raise RuntimeError(f"{BLUEPRINT} is not in this project")
     person = spawn(blueprint, tag="person")
-    calm(person)
     # Now and not in play: every property set on a blueprint's part builds all its parts anew, and those in hand are rubbish from then on
     for kind, k, v in ((unreal.SkeletalMeshComponent, "visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES),    # a hidden body still has to lead the clothes
                        (unreal.LODSyncComponent, "forced_lod", 0)):
@@ -178,15 +156,14 @@ class Film:
 
     def roll(s):
         scene()    # in here, so that the editor closes if it fails
-        yield from s.play()
-        yield from s.ready()
-        if "stills" in ONLY:
-            yield from s.stills()
-        for name in CLIPS:
-            if name in ONLY:
-                yield from s.clip(name, *CLIPS[name])
-        while not all(os.path.exists(f) for f in s.files):    # they are written on the side
-            yield
+        for name, anim, act in [("stills", IDLE, s.stills), *((n, CLIPS[n][0], s.clip) for n in CLIPS)]:
+            if name in ONLY:    # a play of its own for each, with the person in its first pose from the start and every frame drawn: hair that is moved in a jump or unseen flies apart
+                s.spin = name == "turn"
+                s.animate(anim)
+                yield from s.play()
+                yield from s.ready(name)
+                yield from act(name)
+                yield from s.stop()
         with open(FROM + "/film.json", "w", encoding="utf-8") as f:
             json.dump(dict(who=WHO, fps=FPS, clips=s.clips), f, indent=1)
 
@@ -194,7 +171,7 @@ class Film:
         level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         for _ in range(5):
             yield
-        level.editor_play_simulate()
+        level.editor_play_simulate()    # its first frames nobody draws, but nobody moves in them either
         until = time.time() + 300
         while not level.is_in_play_in_editor():
             if time.time() > until:
@@ -206,7 +183,8 @@ class Film:
         s.eyes = []
         while unreal.GameplayStatics.get_all_actors_with_tag(s.world, f"eye{len(s.eyes)}"):
             s.eyes.append(s.one(f"eye{len(s.eyes)}"))
-        s.paving = s.floor.static_mesh_component.create_dynamic_material_instance(0)
+        far = s.way[-1] - s.way[0]    # how far one turn of the animation walks: the paving must come out even
+        s.floor.static_mesh_component.create_dynamic_material_instance(0).set_scalar_parameter_value("Every", far / max(round(far / 150), 1) if far > 1 else 150)
         s.parts()
 
     def parts(s):
@@ -239,27 +217,41 @@ class Film:
             s.files.append(to)
 
     def animate(s, anim):
+        """Before play: the first pose is there from the start."""
         a = unreal.load_asset(ANIMS + anim)
         if not a:
             raise RuntimeError(f"no {ANIMS + anim} in this project")
-        s.body.play_animation(a, True)    # override_animation_data would only take the first one it is given
-        s.body.set_play_rate(0)    # it stands still but for what pose() says
+        person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
+        body = next(c for c in person.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == "Body")
         s.length = a.get_play_length()
         s.count = max(round(s.length * FPS), 1)
+        body.override_animation_data(a, True, True, s.length * (-SETTLE % s.count) / s.count, 0)    # it stands still but for what pose() says
+        person.set_actor_rotation(unreal.Rotator(yaw=-360 * SETTLE / s.count if s.spin else 0), True)
         s.way = [unreal.AnimPoseExtensions.get_bone_pose(unreal.AnimPoseExtensions.get_anim_pose_at_time(a, s.length * k / s.count, unreal.AnimPoseEvaluationOptions()), "root", unreal.AnimPoseSpaces.WORLD).translation.y for k in range(s.count + 1)]
-        far = s.way[-1] - s.way[0]    # how far one turn of the animation walks: the paving must come out even
-        s.paving.set_scalar_parameter_value("Every", far / max(round(far / 150), 1) if far > 1 else 150)
 
     def pose(s, k):
-        """The k-th frame, below zero for those before the first: the person on the spot, the ground passing under them just as fast as the animation walks."""
-        turns, k = divmod(k, s.count)
-        s.body.set_position(s.length * k / s.count, False)
-        s.floor.set_actor_location(unreal.Vector(0, -(turns * (s.way[-1] - s.way[0]) + s.way[k] - s.way[0]), 0), False, True)
+        """The k-th frame, or between two, below zero for those before the first: the person on the spot, the ground passing under them just as fast as the animation walks."""
+        turns, at = divmod(k, s.count)
+        s.body.set_position(s.length * at / s.count, False)
+        n = min(int(at), s.count - 1)
+        s.floor.set_actor_location(unreal.Vector(0, -(turns * (s.way[-1] - s.way[0]) + s.way[n] + (at - n) * (s.way[n + 1] - s.way[n]) - s.way[0]), 0), False, True)
+        if s.spin:
+            for a in (s.person, s.floor):    # as on a turntable
+                a.set_actor_rotation(unreal.Rotator(yaw=360 * k / s.count), True)
 
-    def ready(s):
+    def frames(s, last):
+        """From standing still to the last frame, every step drawn. Yields the number of each whole frame from -LEAD on, and None between them."""
+        for n in range((SETTLE + START + last) * STEPS):
+            t = n / STEPS
+            s.pose(t * t / 4 / START - SETTLE if t < 2 * START else t - SETTLE - START)    # an even push up to full speed
+            yield None    # the engine takes up the pose
+            s.look()
+            if n % STEPS == 0 and t >= SETTLE + START - LEAD:
+                yield round(t) - SETTLE - START
+
+    def ready(s, name):
         """Until the engine has nothing left to compile or load. What a first look asks for only shows in the next."""
-        s.animate(IDLE)
-        s.aim(STILLS)
+        s.aim(CLIPS[name][1] if name in CLIPS else STILLS)
         quiet, until = 0, time.time() + 900
         while quiet < 5:
             began = time.time()
@@ -267,50 +259,53 @@ class Film:
             quiet = quiet + 1 if time.time() - began < .1 else 0
             if time.time() > until:
                 raise RuntimeError("the engine is still loading after 15 minutes")
-            s.pose(0)
+            s.pose(-SETTLE)
             s.look()
             yield
-        s.say("everything is loaded")
+        s.say(f"{name}: everything is loaded")
 
-    def stills(s):
-        s.animate(IDLE)
-        s.aim(STILLS)
-        for name, seen in [(None, LAYERS["all"]), *LAYERS.items()]:
-            if name == "body":
-                s.aim({"": STILLS["front"]})
+    def rest(s, frames):
+        for _ in range(frames * STEPS):
+            yield
+            s.look()
+
+    def stills(s, _):
+        yield from s.rest(SETTLE)
+        s.keep("unreal_{}")
+        s.aim({"": STILLS["front"]})
+        for name, seen in LAYERS.items():
             for layer, parts in s.layers.items():
                 for p in parts:
                     p.set_visibility(layer in seen.split(), False)
-            for k in range(-round(SETTLE * FPS) if name is None else -20, 1):
-                s.pose(15 + k)
-                yield
-                s.look()
-            s.keep("unreal_{}" if name is None else f"unreal_layer_{name}{{}}")
+            yield from s.rest(10)
+            s.keep(f"unreal_layer_{name}{{}}")
         s.say("stills taken")
 
-    def clip(s, name, anim, views):
+    def clip(s, name):
         for old in glob.glob(f"{glob.escape(FROM)}/frames/{name}_*.png"):
             os.remove(old)
-        s.animate(anim)
-        s.aim(views)
         feet = []
-        before = -(-round(SETTLE * FPS) // s.count) * s.count    # whole turns, so that nothing jumps: a jump tangles the hair, and reset_simulation() can blow it up
-        for k in range(-before, s.count):
-            s.pose(k)
-            if name == "turn":
-                for a in (s.person, s.floor):    # as on a turntable
-                    a.set_actor_rotation(unreal.Rotator(yaw=360 * k / s.count), True)
-            yield    # the engine takes up the pose
-            s.look()
-            feet.append(s.body.get_socket_location("foot_l").y)
-            if k >= 0:
+        for k in s.frames(s.count):
+            if k is None:
+                yield
+            elif k < 0:
+                s.keep(f"frames/{name}_{{}}_lead_{k + LEAD:04d}")
+            else:
                 s.keep(f"frames/{name}_{{}}_{k:04d}")
-        for a in (s.person, s.floor):
-            a.set_actor_rotation(unreal.Rotator(), True)
-        if name != "turn" and max(feet) - min(feet) < 20:
-            raise RuntimeError(f"{name}: the feet do not move")
-        s.clips[name] = dict(frames=s.count, views=[f"frames/{name}_{v}_%04d.png" for v in views])
+                feet.append(s.body.get_socket_location("foot_l").y)
+        if len(feet) != s.count or not s.spin and max(feet) - min(feet) < 20:
+            raise RuntimeError(f"{name}: {len(feet)} frames of {s.count}, or the feet do not move")
+        s.clips[name] = dict(frames=s.count, views=[f"frames/{name}_{v}_%04d.png" for v in s.now], leads=[f"frames/{name}_{v}_lead_%04d.png" for v in s.now])
         s.say(f"{name}: {s.count} frames, {s.way[-1] - s.way[0]:.0f} cm")
+
+    def stop(s):
+        level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+        while not all(os.path.exists(f) for f in s.files):    # they are written on the side
+            yield
+        s.world = s.person = s.floor = s.body = s.hair = s.layers = s.eyes = s.now = None    # what is still held of a play keeps it from closing
+        level.editor_request_end_play()
+        while level.is_in_play_in_editor():
+            yield
 
     def end(s):
         unreal.unregister_slate_post_tick_callback(s.hook)
