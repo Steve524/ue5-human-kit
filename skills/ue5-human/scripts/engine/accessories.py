@@ -1,0 +1,590 @@
+"""Glasses, hats and bags for a MetaHuman: each becomes a mesh of its own on the MetaHuman's bones, to be worn, left off or swapped alone.
+
+person.py imports WARDROBE from here to check names; that needs no Blender. The build does:
+blender -b -P accessories.py -- <assets folder> <out folder> <person file> <bare body of the MetaHuman, .fbx>
+Writes <who>_<accessory>.fbx and its maps for each one, and <who>_accessories.json, what the materials need to know.
+A bag is hung over the clothes if <who>_outfit.fbx is in the out folder already: run body.py first.
+"""
+import glob
+import json
+import math
+import os
+import re
+import sys
+
+# Hair that stays under a hat, by how far it stands off the skull. A hat's `hair` is one of these; every other style comes through it.
+FLAT = ("Hair_S_BuzzCut", "Hair_S_CoilBuzzCut", "Hair_S_BaldingStubble", "Hair_S_360Waves", "Hair_S_HairLoss")
+CLOSE = FLAT
+
+# where: how it is fitted. off: metres a hat stands off the skull, all round. sit: how a hat made to go over hair is brought down to a head: its width and depth times so much, metres up, degrees back, degrees to its left. tris: at most so many. kind and colour: of its main material, see scripts/unreal/meta_accessories.py.
+# grey: the picture is made colourless, so that `colour` alone dyes it. split: "clear" or "bright" parts of the picture are other materials, of the kind and colour in `other`.
+WARDROBE = dict(
+    glasses=dict(pack="glasses01", piece="spamrakuen_tbm_glasses_frames_01", where="nose", tris=3900, smooth=1, plain=True, lenses=True,
+                 kind="plastic", colour=(.012, .010, .009), other=("glass", (1., 1., 1., .06))),
+    wire_glasses=dict(pack="glasses01", piece="kwnet_at_optical_glasses", where="nose", tris=3900, plain=True, split="clear",
+                      kind="metal", colour=(.30, .29, .28), other=("glass", (1., 1., 1., .06))),
+    round_glasses=dict(pack="glasses02", piece="punkduck_glasses_modern_form", where="nose", tris=3900, plain=True, split="clear",
+                       kind="plastic", colour=(.050, .022, .010), other=("glass", (1., 1., 1., .06))),
+    sunglasses=dict(pack="glasses02", piece="elvs_ladies_sunglass1", where="nose", tris=3900, plain=True, split="clear",
+                    kind="metal", colour=(.62, .46, .24), other=("glass", (.035, .040, .035, .86))),
+    beanie=dict(pack="hats03", piece="mindfront_knitted_hat_01", where="skull", tris=3900, smooth=1, thick=.0035, off=.006, grey=True, kind="wool", colour=(.10, .12, .16), hair=CLOSE),
+    cap=dict(pack="hats01", piece="toigo_maga_hat", where="skull", tris=3900, off=.006, grey=True, clean=((.37, .035), (.64, .130), .12), kind="cloth", colour=(.030, .045, .085), hair=CLOSE),
+    flat_cap=dict(pack="hats03", piece="elvs_male_flat_cap1", where="skull", tris=3900, off=.006, sit=(.90, .90, -.004, 0, -13), kind="wool", colour=(.55, .50, .44), hair=CLOSE),
+    trilby=dict(pack="hats03", piece="elvs_male_trilby_hat", where="skull", tris=3900, off=.006, sit=(.84, .84, -.030, 0, 0), kind="felt", colour=(.36, .35, .36), hair=CLOSE),
+    shoulder_bag=dict(pack="equipment03", piece="punkduck_handbag01", where="hip", tris=7900, split="bright", kind="leather", colour=(1.9, 1.15, .70), other=("metal", (.62, .58, .50))),
+)
+
+
+def packs(names):
+    """(pack, piece) of each: what to download and whom to credit."""
+    return [(WARDROBE[n]["pack"], WARDROBE[n]["piece"]) for n in names]
+
+
+def chosen(path):
+    """The accessories a person file names. A person file is Python and runs as code."""
+    import numpy as np
+    said = {"np": np, "EYES": np.array((0, -.1100, 1.6655))}
+    with open(path, encoding="utf-8") as f:
+        exec(compile(f.read(), path, "exec"), said)
+    names = list(said.get("accessories") or ())
+    for n in names:
+        if n not in WARDROBE:
+            raise SystemExit(f"STOP: accessories: {n!r} is not in the wardrobe. Choose from: {', '.join(WARDROBE)}")
+    if len(set(names)) < len(names):
+        raise SystemExit("STOP: accessories names one thing twice")
+    for where, what in (("nose", "pair of glasses"), ("skull", "hat")):
+        if sum(WARDROBE[n]["where"] == where for n in names) > 1:
+            raise SystemExit(f"STOP: accessories: one {what} at a time")
+    return names
+
+
+if __name__ == "__main__":
+    import bmesh
+    import bpy
+    import numpy as np
+    from mathutils import Matrix, Vector
+    from mathutils.bvhtree import BVHTree
+
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import metahuman
+    from mesh import export, limit, pieces, places, put
+
+    FOLDER, OUT, FILE, BARE = sys.argv[sys.argv.index("--") + 1:]
+    SKIN = .0010    # metres that glasses stay off the skin
+    turned = lambda p: np.stack([p[:, 0], -p[:, 2], p[:, 1]], 1) / 10    # MakeHuman's decimetres, Y up, to metres, Z up, facing -Y
+
+
+def base_body():
+    """MakeHuman's own body, as every piece was made for: all its points, the points of its skin, and the middle between its eyes."""
+    path = os.path.join(FOLDER, "blender", "extensions", "*", "mpfb", "data", "3dobjs", "base.obj")
+    p, groups, now = [], {}, None
+    with open(sorted(glob.glob(path))[0]) as f:
+        for line in f:
+            if line.startswith("v "):
+                p.append([float(x) for x in line.split()[1:4]])
+            elif line.startswith("g "):
+                now = groups.setdefault(line[2:].strip(), set())
+            elif line.startswith("f "):
+                now.update(int(c.split("/")[0]) - 1 for c in line.split()[1:])
+    p = np.array(p)
+    at = lambda g: turned(p[sorted(groups[g])])
+    return p, at("body"), np.stack([at("joint-l-eye").mean(0), at("joint-r-eye").mean(0)])
+
+
+def piece(what, base):
+    """A piece of a pack where it sits on MakeHuman's body: an object in metres."""
+    folder = os.path.join(FOLDER, "packs", what["pack"], "clothes", what["piece"])
+    rows, scale, name = [], {}, None
+    with open(sorted(glob.glob(os.path.join(folder, "*.mhclo")))[0], encoding="utf-8", errors="ignore") as f:
+        inside = False
+        for line in f:
+            s = line.split()
+            if not s or s[0].startswith("#"):
+                continue
+            if s[0] == "obj_file":
+                name = line.split(None, 1)[1].strip()
+            elif s[0][1:] == "_scale":
+                axis = "xyz".index(s[0][0])
+                scale[axis] = abs(base[int(s[1]), axis] - base[int(s[2]), axis]) / float(s[3])
+            elif s[0] == "verts":
+                inside = True
+            elif inside and re.fullmatch(r"\d+", s[0]):
+                rows.append([float(x) for x in s] if len(s) > 1 else [float(s[0])] * 3 + [1, 0, 0, 0, 0, 0])
+            elif inside:
+                break
+    r = np.array(rows)
+    on = r[:, :3].astype(int)
+    p = (base[on] * r[:, 3:6, None]).sum(1) + r[:, 6:9] * [scale.get(k, 1) for k in range(3)]
+    was = set(bpy.data.objects)
+    file = next(f for f in glob.glob(os.path.join(folder, "*.obj")) if os.path.basename(f).lower() == name.lower())
+    bpy.ops.wm.obj_import(filepath=file, forward_axis="Y", up_axis="Z")    # as it lies in the file
+    o = (set(bpy.data.objects) - was).pop()
+    if len(o.data.vertices) != len(p):
+        raise SystemExit(f"STOP: {what['piece']} has {len(o.data.vertices)} points, but is fitted by {len(p)}")
+    put(o, turned(p))
+    o.matrix_world = Matrix()
+    maps = {}
+    with open(sorted(glob.glob(os.path.join(folder, "*.mhmat")))[0], encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            m = re.match(r"\s*(diffuse|normalmap)Texture\s+(.+?)\s*$", line)
+            if m and os.path.exists(os.path.join(folder, os.path.basename(m[2]))):
+                maps[m[1]] = os.path.join(folder, os.path.basename(m[2]))
+    return o, maps
+
+
+def edit(o, how):
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    how(bm)
+    bm.to_mesh(o.data)
+    bm.free()
+    o.data.update()
+
+
+def crease(bm):
+    layer = bm.edges.layers.float.get("crease_edge") or bm.edges.layers.float.new("crease_edge")
+    for f in bm.faces:
+        if abs(f.normal.y) > .8 and min(v.co.y for v in f.verts) > min(v.co.y for v in bm.verts) + .005:
+            for e in f.edges:
+                e[layer] = 1
+
+
+def modified(o, kind, **props):
+    m = o.modifiers.new("m", kind)
+    for k, v in props.items():
+        setattr(m, k, v)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.modifier_apply(modifier=m.name)
+
+
+def count(o):
+    return sum(len(f.vertices) - 2 for f in o.data.polygons)
+
+
+# --- pictures --------------------------------------------------------------------------------------------------------------------------
+
+def picture(path):
+    """(height, width, 4), from below up, as Blender holds it."""
+    i = bpy.data.images.load(path, check_existing=False)
+    i.colorspace_settings.name = "Non-Color"
+    w, h = i.size
+    if max(w, h) > 2048:
+        i.scale(w * 2048 // max(w, h), h * 2048 // max(w, h))
+        w, h = i.size
+    a = np.empty(w * h * 4, np.float32)
+    i.pixels.foreach_get(a)
+    bpy.data.images.remove(i)
+    return a.reshape(h, w, 4)
+
+
+def keep_picture(a, name):
+    i = bpy.data.images.new(name, a.shape[1], a.shape[0], alpha=False)
+    i.colorspace_settings.name = "Non-Color"
+    a = np.concatenate([a[..., :3], np.ones_like(a[..., :1])], 2)
+    i.pixels.foreach_set(a.astype(np.float32).ravel())
+    i.filepath_raw, i.file_format = os.path.join(OUT, name + ".png"), "PNG"
+    i.save()
+    bpy.data.images.remove(i)
+    return name
+
+
+def cleaned(a, box):
+    """Paints over what is written on a thing, with its own cloth from a little further up."""
+    (x0, y0), (x1, y1), up = box
+    h, w = a.shape[:2]
+    a[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = a[int((y0 + up) * h):int((y0 + up) * h) + int(y1 * h) - int(y0 * h), int(x0 * w):int(x1 * w)]
+    return a
+
+
+def greyed(a):
+    g = a[..., :3].max(2)
+    g = g / max(np.percentile(g, 60), .02) * .72
+    return np.concatenate([np.repeat(np.clip(g, 0, 1)[..., None], 3, 2), a[..., 3:]], 2)
+
+
+# --- the head ----------------------------------------------------------------------------------------------------------------------------
+
+def skull(p, eyes):
+    """What a hat has to go round: half its width, its forehead, its back and its crown, taken over the ears, from the skin of a head."""
+    mid = eyes.mean(0)
+    near = p[(np.abs(p[:, 0]) < .12) & (p[:, 2] > mid[2]) & (np.abs(p[:, 1] - mid[1]) < .26)]
+    top = near[:, 2].max()
+    band = near[np.abs(near[:, 2] - (mid[2] + .42 * (top - mid[2]))) < .006]
+    return dict(wide=np.abs(band[:, 0]).max(), front=band[:, 1].min(), back=band[:, 1].max(), eye=mid[2], top=top)
+
+
+def hat(o, what, here, there, skin):
+    """As it sits on MakeHuman's head, so it sits on this one, and off the skull all round by as much as is asked."""
+    p, off = places(o).astype(float), what["off"]
+    p[:, 0] *= (there["wide"] + off) / here["wide"]
+    a, b = there["front"] - off, there["back"] + off
+    p[:, 1] = a + (p[:, 1] - here["front"]) * (b - a) / (here["back"] - here["front"])
+    p[:, 2] = there["eye"] + (p[:, 2] - here["eye"]) * (there["top"] + off - there["eye"]) / (here["top"] - here["eye"])
+    mid = Vector((0, (a + b) / 2, there["eye"] + .4 * (there["top"] - there["eye"])))
+    wide, deep, up, tilt, turn = what.get("sit", (1, 1, 0, 0, 0))
+    p = (p - np.array(mid)) * (wide, deep, (wide + deep) / 2) @ np.array(Matrix.Rotation(math.radians(turn), 3, "Z") @ Matrix.Rotation(-math.radians(tilt), 3, "X")).T + np.array(mid) + (0, 0, up)
+
+    faces = [tuple(f.vertices) for f in o.data.polygons]
+
+    def lacking(p):
+        """How far the outside of the hat would have to go out, away from the middle of the head. A lining may lie in the head: nobody sees it."""
+        out, own = np.zeros(len(p)), BVHTree.FromPolygons(p.tolist(), faces)
+        for i, v in enumerate(p):
+            d = Vector(v) - mid
+            if d.z > -.01:
+                hit, shell = skin.ray_cast(mid, d.normalized())[0], own.ray_cast(mid + d.normalized() * .5, -d)[0]
+                out[i] = max(0, (hit - mid).length + off * .6 - max(d.length, (shell - mid).length if shell else 0)) if hit else 0
+        return out
+    for _ in range(12):    # a hat keeps its shape: it is moved up and widened as a whole, until the head fits in
+        need = lacking(p)
+        if need.max() < .0008:
+            break
+        i = int(need.argmax())
+        d = Vector(p[i]) - mid
+        if d.normalized().z > .6:
+            p[:, 2] += need[i]
+        else:
+            r = math.hypot(d.x, d.y)
+            p[:, :2] = np.array(mid)[:2] + (p[:, :2] - np.array(mid)[:2]) * (1 + need[i] / max(r, .06))
+    print("ACCESSORY the skull comes through it by at most", round(float(lacking(p).max() * 1000), 1), "mm of what was asked")
+    put(o, p)
+
+
+def glasses(o, what, here_eyes, eyes, body, skin):
+    """On the bridge of this nose and over these ears."""
+    p = places(o).astype(float)
+    mid = eyes.mean(0)
+    ray = lambda v, d: skin.ray_cast(Vector(v), Vector(d))[0]
+    temple = min(ray((0, mid[1] + .045, mid[2] + .005), (s, 0, 0)).x * s for s in (1, -1))
+    apart = np.linalg.norm(eyes[0] - eyes[1]) / np.linalg.norm(here_eyes[0] - here_eyes[1])
+    front = p[:, 1] < p[:, 1].min() + .018
+    k = np.clip((temple + .004) / np.abs(p[front, 0]).max(), apart * .94, apart * 1.10)
+    centre = (p[front].max(0) + p[front].min(0)) / 2
+    p = (p - (0, p[:, 1].min(), centre[2])) * k
+    p[:, 2] += mid[2] - .002    # one looks through a little above the middle
+    # Back until it rests on the nose, or stands before the lashes.
+    back = min(hit.y - v[1] for v in p[front] if (hit := ray((v[0], mid[1] - .3, v[2]), (0, 1, 0))))
+    p[:, 1] += back - SKIN
+    ends = p[:, 1].min() + .014
+    for s in (1, -1):
+        arm = (p[:, 0] * s > .8 * np.abs(p[front, 0]).max()) & (p[:, 1] > ends)
+        # Where the ear leaves the head: the arm lies in the fold there.
+        ear = body[(body[:, 0] * s > temple + .006) & (np.abs(body[:, 2] - mid[2]) < .05) & (body[:, 1] > mid[1] + .05)]
+        top = ear[ear[:, 2].argmax()]
+        rest_y = top[1] + .002
+        begins = ear[:, 1].min() - .003
+
+        def side(y, z):
+            """How wide the head is there. From outside, for the eyes lie within; but from within beside the ear, which is no part of it."""
+            h = ray((s * .2, y, z), (-s, 0, 0)) if y < begins else ray((0, y, z), (s, 0, 0))
+            return h.x * s if h else 0
+        fold = ray((s * (side(rest_y, top[2] + .004) + .002), rest_y, top[2] + .03), (0, 0, -1))
+        rest_z = min(fold.z if fold else top[2], top[2]) + .0005
+        q = p[arm]
+        slices = np.linspace(q[:, 1].min(), q[:, 1].max(), 40)
+        line = np.array([[q[near, 2].min(), (q[near, 0] * s).min()] if (near := np.abs(q[:, 1] - y) < .006).any() else [np.nan] * 2 for y in slices])
+        line = np.stack([np.interp(slices, slices[~np.isnan(c)], c[~np.isnan(c)]) for c in line.T], 1)    # its lower and its inner side
+        drop = np.nonzero(line[:, 0] < np.median(line[:20, 0]) - .004)[0]
+        bend = slices[drop[drop > 15][0]] if (drop > 15).any() else slices[-1] - .035
+        low = np.interp(bend, slices, line[:, 0])
+        t = np.clip((q[:, 1] - ends) / (bend - ends), 0, 1)
+        new = q.copy()
+        new[:, 1] = np.where(q[:, 1] < bend, ends + (q[:, 1] - ends) * (rest_y - ends) / (bend - ends), q[:, 1] + rest_y - bend)
+        new[:, 2] += t * (rest_z - low)
+        ys = np.interp(slices, [ends, bend, bend + 1], [ends, rest_y, rest_y + 1])
+        lows = line[:, 0] + np.clip((slices - ends) / (bend - ends), 0, 1) * (rest_z - low)
+        want = np.array([max(side(y, z + h) for h in (0, .003, .006)) for y, z in zip(ys, lows)]) + SKIN - line[:, 1]    # outward, to lie on the head
+        far = np.clip((slices - ends) / .03, 0, 1)
+        want = np.where(want > 0, want, want * far)    # near the hinge it may stand off, further back it lies on
+        want[slices > bend] = np.minimum(want[slices > bend], want[np.argmin(np.abs(slices - bend))] + .002)
+        for _ in range(4):
+            want[1:-1] = np.maximum(want[1:-1], (want[:-2] + want[2:]) / 2)
+        new[:, 0] += s * np.interp(q[:, 1], slices, want) * np.clip((q[:, 1] - ends) / .012, 0, 1)
+        p[arm] = new
+        print(f"ACCESSORY arm: ear at {rest_y:.3f}, {rest_z:.3f}, moved out by {want.max() * 1000:.1f} mm at most and in by {-want.min() * 1000:.1f}")
+    print(f"ACCESSORY glasses: {k:.3f} times as big, {2000 * np.abs(p[front, 0]).max():.0f} mm wide")
+    put(o, p)
+
+
+def lenses(o):
+    """Two panes for a frame that has none: from the middle of each opening out to the frame."""
+    p = places(o)
+    tree = BVHTree.FromPolygons(p.tolist(), [tuple(f.vertices) for f in o.data.polygons])
+    front = p[p[:, 1] < p[:, 1].min() + .012]
+    wide, y, z = np.abs(front[:, 0]).max(), None, (front[:, 2].max() + front[:, 2].min()) / 2
+    panes = []
+    for s in (1, -1):
+        middle = Vector((s * wide * .52, 0, z))
+        across = front[(front[:, 0] * s > wide * .3) & (front[:, 0] * s < wide * .75)]
+        y = float(np.median(across[:, 1]))
+        ring = []
+        for a in np.arange(0, math.tau, math.tau / 48):
+            d = Vector((math.cos(a), 0, math.sin(a)))
+            hits = [h for dy in (-.002, -.001, 0, .001, .002, .003) if (h := tree.ray_cast(Vector((middle.x, y + dy, z)), d, .05)[0])]
+            if hits:
+                h = min(hits, key=lambda h: (Vector((h.x, 0, h.z)) - Vector((middle.x, 0, z))).length)
+                ring.append(h + d * .0006)
+        panes.append((Vector((middle.x, y, z)), ring))
+
+    def add(bm):
+        layer = bm.faces.layers.int.get("other") or bm.faces.layers.int.new("other")
+        for c, ring in panes:
+            v = [bm.verts.new(x) for x in ring]
+            m = bm.verts.new((c.x, sum(x.y for x in ring) / len(ring) - .0008, c.z))    # they bulge a little
+            for a, b in zip(v, v[1:] + v[:1]):
+                f = bm.faces.new((m, a, b))
+                f[layer] = 1
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    edit(o, add)
+
+
+# --- a bag -----------------------------------------------------------------------------------------------------------------------------
+
+def hull(p):
+    """The convex outline of points in a plane, anticlockwise."""
+    p = sorted(set(map(tuple, p)))
+    cross = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def half(p):
+        out = []
+        for v in p:
+            while len(out) > 1 and cross(out[-2], out[-1], v) <= 0:
+                out.pop()
+            out.append(v)
+        return out[:-1]
+    return np.array(half(p) + half(p[::-1]))
+
+
+def bag(o, s, worn):
+    """At the right hip, its strap over the left shoulder. Returns the weights of its points: the bag goes with the pelvis, the strap with what it lies on."""
+    islands = []
+
+    def take_strap_off(bm):
+        ps = pieces(bm)
+        low = min(v.co.z for v in bm.verts)
+        for i in ps:
+            z = [v.co.z for v in i]
+            if max(z) - low > .27:    # the strap and what is on it
+                bmesh.ops.delete(bm, geom=list(i), context="VERTS")
+    edit(o, take_strap_off)
+    p = places(o).astype(float)
+    at = metahuman.joints(s.rig)
+    trunk = np.isin(np.array(s.names)[s.w.argmax(1)], [n for n in s.names if re.match(r"(pelvis|spine|clavicle|neck_01)", n)])
+    legs = np.isin(np.array(s.names)[s.w.argmax(1)], [n for n in s.names if re.match(r"(pelvis|spine|thigh)", n)])
+    size = at["head"].z / 1.54
+    centre = (p.max(0) + p.min(0)) / 2
+    p = (p - centre) * .84 * size    # as it comes it is made for a laptop
+    p[:, 2] += at["pelvis"].z - .02 - p[:, 2].max() * .35
+    p[:, 1] += at["pelvis"].y + .035
+    solid = np.concatenate([s.rest[legs], worn]) if len(worn) else s.rest[legs]
+    beside = solid[(solid[:, 0] < 0) & (np.abs(solid[:, 2] - p[:, 2].mean()) < .11 * size) & (np.abs(solid[:, 1] - p[:, 1].mean()) < .12) & (solid[:, 0] > -.30)]
+    p[:, 0] += beside[:, 0].min() - .004 - p[:, 0].max()
+    put(o, p)
+    top = p[p[:, 2] > p[:, 2].max() - .02]
+    ends = [top[top[:, 1].argmin()], top[top[:, 1].argmax()]]    # the rings, before and behind
+    ends = [np.array((np.mean(top[np.abs(top[:, 1] - e[1]) < .02, 0]), e[1], p[:, 2].max() - .016)) for e in ends]
+    # The strap lies as a string would that is pulled tight round the trunk, in the plane through both rings and the shoulder.
+    ring = (ends[0] + ends[1]) / 2
+    x = at["neck_01"].x + .58 * at["upperarm_l"].x
+    above = s.rest[trunk & (np.abs(s.rest[:, 0] - x) < .012)]
+    shoulder = above[above[:, 2].argmax()]
+    up = np.array((shoulder[0] - ring[0], 0, shoulder[2] - ring[2]))
+    up /= np.linalg.norm(up)
+    across = np.cross((0, 1, 0), up)    # out of that plane
+    solid = np.concatenate([s.rest[trunk], worn]) if len(worn) else s.rest[trunk]
+    arms = [at["upperarm" + t] for t in ("_l", "_r")]
+    solid = solid[(np.abs((solid - ring) @ across) < .016) & (solid[:, 0] < arms[0].x + .01) & ((solid - ring) @ up > .02)]
+    flat = np.stack([solid[:, 1], (solid - ring) @ up], 1)
+    middle = np.array((flat[:, 0].mean(), flat[:, 1].mean()))
+    out = flat - middle
+    flat = flat + out / np.linalg.norm(out, axis=1, keepdims=True) * .004
+    path = hull(np.concatenate([flat, [(e[1], (e - ring) @ up) for e in ends]]))
+    start = np.argmin(np.linalg.norm(path - (ends[0][1], (ends[0] - ring) @ up), axis=1))
+    path = np.roll(path, -start, 0)
+    stop = np.argmin(np.linalg.norm(path - (ends[1][1], (ends[1] - ring) @ up), axis=1))
+    path = path[:stop + 1] if path[1:stop, 1].max(initial=-1) > .2 else np.concatenate([path[:1], path[stop:][::-1]])
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+    n = 96
+    t = np.linspace(0, far[-1], n)
+    line = np.stack([np.interp(t, far, path[:, j]) for j in (0, 1)], 1)
+    for _ in range(3):
+        line[1:-1] = (line[:-2] + 2 * line[1:-1] + line[2:]) / 4
+    line3 = ring + line[:, 1:] * up + line[:, :1] * (0, 1, 0) - np.array((0, ring[1], 0))
+    ahead = np.gradient(line3, axis=0)
+    ahead /= np.linalg.norm(ahead, axis=1, keepdims=True)
+    outward = np.cross(ahead, across)
+    outward *= np.sign((outward * (line3 - line3.mean(0))).sum(1).mean())
+    skin = metahuman.tree_of_points(s.rest, s.body)
+    lean = np.array([np.array(skin.find_nearest(Vector(v))[1]) for v in line3])    # it lies flat on the shoulder, and hangs flat below it
+    lean -= (lean * ahead).sum(1)[:, None] * ahead
+    much = np.clip((line[:, 1] - .25) / .15, 0, 1)[:, None]
+    for _ in range(10):
+        lean[1:-1] = (lean[:-2] + 2 * lean[1:-1] + lean[2:]) / 4
+    outward = outward * (1 - much) + lean * much
+    outward /= np.linalg.norm(outward, axis=1, keepdims=True)
+    beside = np.cross(ahead, outward)
+    half, thick = .015, .0028
+    rows = np.stack([line3 + beside * a * half + outward * b * thick for a, b in ((-1, 0), (-1, 1), (1, 1), (1, 0))], 1)
+
+    def add(bm):
+        uv = bm.loops.layers.uv.verify()
+        v = [[bm.verts.new(x) for x in r] for r in rows]
+        for i in range(n - 1):
+            for j in range(4):
+                k = (j + 1) % 4
+                f = bm.faces.new((v[i][j], v[i + 1][j], v[i + 1][k], v[i][k]))
+                side = {0: (.876, .880), 1: (.880, .990), 2: (.990, .994), 3: (.880, .990)}[j]
+                for l, (a, b) in zip(f.loops, ((i, 0), (i + 1, 0), (i + 1, 1), (i, 1))):
+                    l[uv].uv = (side[b], .16 + .82 * a / (n - 1))
+        strap = [f for f in bm.faces if f.verts[0] in {x for r in v for x in r}]
+        bmesh.ops.recalc_face_normals(bm, faces=strap)
+    first = len(p)
+    edit(o, add)
+    w = np.zeros((first + n * 4, len(s.names)), np.float32)
+    pelvis = s.names.index("pelvis")
+    w[:first, pelvis] = 1
+    who = np.nonzero(trunk)[0]
+    near = metahuman.tree(s.rest[who])
+    lie = np.zeros((n, len(s.names)), np.float32)
+    for i, v in enumerate(line3):
+        found = near.find_n(v, 24)
+        a = 1 / (np.array([x[2] for x in found]) + .01)
+        lie[i] = (a[:, None] * s.w[who[[x[1] for x in found]]]).sum(0) / a.sum()
+    for _ in range(12):
+        lie[1:-1] = (lie[:-2] + 2 * lie[1:-1] + lie[2:]) / 4
+    loose = np.clip(np.minimum(t, far[-1] - t) / .22, 0, 1)[:, None]
+    lie *= loose
+    lie[:, pelvis] += 1 - loose[:, 0]
+    w[first:] = np.repeat(lie, 4, 0)
+    print(f"ACCESSORY bag: strap {far[-1]:.2f} m long, over the shoulder at {shoulder.round(3).tolist()}, bag from {p.min(0).round(3).tolist()} to {p.max(0).round(3).tolist()}")
+    return limit(w, 8)
+
+
+# --- one after the other ------------------------------------------------------------------------------------------------------------------
+
+def finish(o, what, maps, name):
+    """Its materials: slot main, and slot other for its glass or its metal. Returns what Unreal has to know about them."""
+    found = o.data.attributes.get("other")
+    other = np.array([x.value for x in found.data], bool) if found else np.zeros(len(o.data.polygons), bool)
+    a = picture(maps["diffuse"])
+    if "split" in what:
+        uv = np.empty(len(o.data.loops) * 2, np.float32)
+        o.data.uv_layers[0].data.foreach_get("uv", uv)
+        uv = uv.reshape(-1, 2)
+        h, w = a.shape[:2]
+        for f in o.data.polygons:
+            u, v = uv[list(f.loop_indices)].mean(0) % 1
+            c = a[min(int(v * h), h - 1), min(int(u * w), w - 1)]
+            other[f.index] = c[3] < .95 if what["split"] == "clear" else c[:3].min() > .55
+        if what["split"] == "clear":    # a pane is glass as a whole, and nothing smaller is
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            for i in pieces(bm):
+                fs = [f.index for f in {f for v in i for f in v.link_faces}]
+                other[fs] = other[fs].mean() > .5 and np.ptp([v.co.x for v in i]) > .025 and np.ptp([v.co.z for v in i]) > .015
+            bm.free()
+    if found:
+        o.data.attributes.remove(o.data.attributes["other"])
+    o.data.materials.clear()
+    for n in ("main", "other") if other.any() else ("main",):
+        o.data.materials.append(bpy.data.materials.get(n) or bpy.data.materials.new(n))
+    o.data.polygons.foreach_set("material_index", other.astype(np.int32))
+    out = dict(main=dict(kind=what["kind"], colour=what["colour"], maps={}))
+    if other.any():
+        out["other"] = dict(kind=what["other"][0], colour=what["other"][1], maps={})
+    if not what.get("plain"):
+        if "clean" in what:
+            a = cleaned(a, what["clean"])
+        if what.get("grey"):
+            a = greyed(a)
+        out["main"]["maps"]["colour"] = keep_picture(a, name + "_colour")
+        if "normalmap" in maps:
+            out["main"]["maps"]["normal"] = keep_picture(picture(maps["normalmap"]), name + "_normal")
+    return out
+
+
+def main():
+    who, names = os.path.splitext(os.path.basename(FILE))[0], chosen(FILE)
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    old = os.path.join(OUT, who + "_outfit.fbx")
+    worn = np.zeros((0, 3))
+    if os.path.exists(old):
+        cloth, rig = metahuman.bring(old)
+        worn = places(cloth).astype(float)
+        for x in (cloth, rig):
+            bpy.data.objects.remove(x)
+
+    class Bare:
+        body, rig = metahuman.bring(BARE)
+    s = Bare()
+    s.rest = places(s.body).astype(float)
+    s.w, s.names = metahuman.pulls(s.body)
+    head = s.w[:, s.names.index("head")] > .5
+    bm = bmesh.new()
+    bm.from_mesh(s.body.data)
+    balls = [np.array([v.co for v in i]) for i in pieces(bm) if len(i) > 200]
+    bm.free()
+    # An eye is a ball of its own, some 28 mm across, to one side of the middle.
+    balls = [b.mean(0) for b in balls if (.02 < np.ptp(b, 0)).all() and (np.ptp(b, 0) < .036).all() and abs(b[:, 0].mean()) > .02]
+    if len(balls) != 2:
+        raise SystemExit(f"STOP: found {len(balls)} eyes in {BARE}")
+    eyes = np.array(sorted(balls, key=lambda b: -b[0]))
+    base, flesh, here_eyes = base_body()
+    here, there = skull(flesh, here_eyes), skull(s.rest[head], eyes)
+    print("ACCESSORY MakeHuman's skull", {k: round(float(v), 3) for k, v in here.items()}, "this one", {k: round(float(v), 3) for k, v in there.items()})
+    skin = metahuman.tree_of_points(s.rest, s.body)
+    said, done = {}, []
+    for n in names:
+        what = WARDROBE[n]
+        print("ACCESSORY", n)
+        o, maps = piece(what, base)
+        name = f"{who}_{n}"
+        o.name = o.data.name = name
+        w = None
+        if what["where"] == "skull":
+            hat(o, what, here, there, skin)
+        elif what["where"] == "nose":
+            glasses(o, what, here_eyes, eyes, s.rest[head], skin)
+        else:
+            w = bag(o, s, worn)
+        if w is None:
+            if what.get("smooth"):
+                if what["where"] == "nose":    # or the arms shrink away from their hinges
+                    edit(o, lambda bm: crease(bm))
+                modified(o, "SUBSURF", levels=what["smooth"])
+            if what.get("lenses"):
+                lenses(o)
+            if what.get("thick"):
+                modified(o, "SOLIDIFY", thickness=what["thick"], offset=1)
+            for _ in range(4):
+                if count(o) > what["tris"]:
+                    modified(o, "DECIMATE", ratio=what["tris"] / count(o) * .985)
+            w = np.zeros((len(o.data.vertices), len(s.names)), np.float32)
+            w[:, s.names.index("head")] = 1    # the face hangs on bones under it, but a stiff thing goes with the head alone
+        said[n] = dict(slots=finish(o, what, maps, name), where=what["where"], hair=what.get("hair", ()))
+        o.data.shade_smooth()
+        o.data.set_sharp_from_angle(angle=math.radians(50))
+        for j in np.nonzero((w > .004).any(0))[0]:
+            g = o.vertex_groups.new(name=s.names[j])
+            for i in np.nonzero(w[:, j] > .004)[0]:
+                g.add([int(i)], float(w[i, j]), "REPLACE")
+        print("ACCESSORY", n, count(o), "triangles, from", places(o).min(0).round(3).tolist(), "to", places(o).max(0).round(3).tolist(), list(said[n]["slots"]))
+        if count(o) > (8000 if what["where"] == "hip" else 4000):
+            raise SystemExit(f"STOP: {n} has {count(o)} triangles")
+        done.append(o)
+    for o in (s.rig, s.body, *done):
+        o.data.transform(Matrix.Scale(100, 4))
+    s.rig.name = s.rig.data.name = "root"
+    for n, o in zip(names, done):
+        o.parent = s.rig
+        o.modifiers.new("Armature", "ARMATURE").object = s.rig
+        export(OUT, f"{who}_{n}", o, s.rig)
+        os.remove(os.path.join(OUT, f"{who}_{n}.blend"))
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, who + "_accessories.blend"), copy=True, compress=True)
+    with open(os.path.join(OUT, who + "_accessories.json"), "w", encoding="utf-8") as f:
+        json.dump(said, f, indent=1)
+
+
+if __name__ == "__main__":
+    main()
