@@ -12,6 +12,7 @@ from hypothesis.extra.numpy import arrays
 
 SKILL = os.path.join(os.path.dirname(__file__), "..", "skills", "ue5-human")
 sys.path[:0] = [os.path.join(SKILL, "scripts"), os.path.join(SKILL, "scripts", "engine")]
+import bake
 import human
 import person
 import raster
@@ -53,6 +54,50 @@ def test_noise_does_not_depend_on_the_company_a_place_keeps(seed, octaves):
     q = np.random.default_rng(seed).random((60001, 3), np.float32)[:: 1 if seed < 3 else 500]
     whole = raster.noise(q, .01, seed, octaves)
     assert np.array_equal(whole[5:12], raster.noise(q[5:12], .01, seed, octaves)) and whole.min() >= 0 and whole.max() <= 1
+
+
+# --- What Blood does ----------------------------------------------------------------------------------------------------------------------
+sums = pytest.mark.skipif(not bake.LIB, reason="bake.dll does not load here")
+
+
+def both(what):
+    """The same call with Blood and with numpy."""
+    lib, fast = bake.LIB, what()
+    try:
+        bake.LIB = None
+        return fast, what()
+    finally:
+        bake.LIB = lib
+
+
+@sums
+@settings(deadline=None)
+@given(st.integers(0, 10 ** 6), st.integers(3, 70), st.integers(3, 70), st.integers(1, 4))
+def test_blood_paints_what_numpy_does(seed, w, h, deep):
+    rng = np.random.default_rng(seed)
+    image, xy = rng.random((h, w, deep), np.float32), rng.uniform(-9, 80, (90, 2)).astype(np.float32)
+    corners, values, high = np.arange(90).reshape(-1, 3), rng.random((90, deep), np.float32), np.repeat(rng.random(30, np.float32), 3)
+    uv, q = rng.uniform(-.1, 1.1, (50, 2)), rng.normal(0, .3, (50, 3))
+    for what in (lambda: raster.draw(xy, corners, (w, h), values), lambda: raster.draw(xy, corners, (w, h), values, high), lambda: (raster.spread(image, image[..., 0] > .8, 5),), lambda: (raster.blur(image, 2.2),),
+                 lambda: (raster.sample(image, uv), raster.sample(image, uv.astype(np.float32))), lambda: (raster.noise(q, (.01, .02, .3), seed % 99, 3),)):
+        for a, b in zip(*both(what)):
+            assert np.array_equal(a, b)
+
+
+@sums
+def test_nearest_place():
+    rng = np.random.default_rng(1)
+    p, corners, spots = rng.random((60, 3), np.float32), rng.integers(0, 60, (200, 3)).astype(np.int32), rng.uniform(-.5, 1.5, (300, 3)).astype(np.float32)
+    out = np.empty((300, 4), np.float32)
+    bake.call("bake_nearest", p, corners, spots, out)
+    shares = rng.dirichlet((.4, .4, .4), 4000)    # no place on any triangle is nearer
+    on = (p[corners][:, None] * shares[None, :, :, None]).sum(2).reshape(-1, 3)
+    least = np.array([np.linalg.norm(on - s, axis=1).min() for s in spots])
+    assert (out[:, 3] <= least + 1e-5).all() and (least - out[:, 3]).max() < .02
+    at = (p[corners[out[:, 0].astype(int)]] * np.stack([1 - out[:, 1] - out[:, 2], out[:, 1], out[:, 2]], 1)[..., None]).sum(1)
+    assert np.allclose(np.linalg.norm(at - spots, axis=1), out[:, 3], atol=1e-5)
+    with pytest.raises(RuntimeError, match="bake_nearest"):    # a fault inside is an error here, not a crash or a wrong answer
+        bake.call("bake_nearest", p, corners + 60, spots, out)
 
 
 # --- Person files -------------------------------------------------------------------------------------------------------------------------

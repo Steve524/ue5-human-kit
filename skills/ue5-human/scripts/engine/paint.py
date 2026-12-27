@@ -4,6 +4,7 @@ import os
 import bpy
 import numpy as np
 
+import bake
 from raster import blur, draw, sample, spread
 
 SIZE = 2048
@@ -67,13 +68,16 @@ def noise(h, w, cell, seed=0, octaves=3):
     for o in range(octaves):
         c = max(1, cell / 2 ** o)
         g = rng.random((int(h / c) + 3, int(w / c) + 3), np.float32)
+        total += .5 ** o
+        if bake.LIB:
+            bake.call("bake_grain", g, g.shape[1], float(c), .5 ** o, w, out)
+            continue
         y, x = np.arange(h) / c, np.arange(w) / c
         i, j = y.astype(int), x.astype(int)
         fy, fx = (y - i)[:, None], (x - j)[None]
         fy, fx = fy * fy * (3 - 2 * fy), fx * fx * (3 - 2 * fx)
         a = (g[i][:, j] * (1 - fx) + g[i][:, j + 1] * fx) * (1 - fy) + (g[i + 1][:, j] * (1 - fx) + g[i + 1][:, j + 1] * fx) * fy
         out += a * .5 ** o
-        total += .5 ** o
     return out / total
 
 

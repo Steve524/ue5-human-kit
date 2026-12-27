@@ -367,7 +367,7 @@ def stamp(*parts):
 def stamps(have, who, spec):
     """What the body, the head and the last check depend on. The same stamp means nothing has changed since."""
     code = lambda *names: [os.path.join(ENGINE, n) for n in names]
-    body = stamp(json.dumps(spec["body_is"], sort_keys=True).encode(), *code("body.py", "paint.py", "mesh.py", "raster.py", "person.py"))
+    body = stamp(json.dumps(spec["body_is"], sort_keys=True).encode(), *code("body.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "person.py", "bake.py"), *(p for p in code("bake.dll") if os.path.exists(p)))
     head = stamp(body.encode(), person_file(who), *code("head.py", "sources.py"))
     return dict(body=body, head=head, checked=stamp(head.encode(), str(have["triangles"]).encode(), *code("measure.py", "poses.py")))
 
