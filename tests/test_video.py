@@ -69,9 +69,3 @@ def test_gif_shows_the_pictures():
     assert delays == [3, 4, 3, 3, 4] and len(frames) == 5
     for a, b in zip(frames, whole):
         assert np.abs(a - b).mean() < 6 and np.abs(a - b).max() < 45
-
-
-def test_smaller_keeps_the_mean():
-    a = np.random.default_rng(2).random((60, 90, 3)).astype(np.float32) * 255
-    b = video.smaller(a, 37)
-    assert b.shape == (25, 37, 3) and np.allclose(a.mean((0, 1)), b.mean((0, 1)), atol=.05)

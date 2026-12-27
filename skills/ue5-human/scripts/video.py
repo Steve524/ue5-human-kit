@@ -15,6 +15,7 @@ import math
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 FPS = 30
 WIDTH, LIMIT = 480, 5_000_000    # of a GIF: pixels across, bytes
@@ -40,11 +41,13 @@ def join(blender, patterns, mp4=None, gif=None, fps=FPS, width=WIDTH, limit=LIMI
 def film(blender, folder, to=None):
     with open(os.path.join(folder, "film.json"), encoding="utf-8") as f:
         shot = json.load(f)
-    said = []
-    for name, clip in shot["clips"].items():
-        out = os.path.join(to or folder, f"{shot['who']}_{name}")
-        said += join(blender, [os.path.join(folder, v) for v in clip["views"]], out + ".mp4", out + ".gif", shot["fps"])
-    return said
+    with ThreadPoolExecutor(4) as several:    # each in a Blender of its own
+        jobs = []
+        for name, clip in shot["clips"].items():
+            for kind in ("mp4", "gif"):
+                out = os.path.join(to or folder, f"{shot['who']}_{name}.{kind}")
+                jobs.append(several.submit(join, blender, [os.path.join(folder, v) for v in clip["views"]], fps=shot["fps"], **{kind: out}))
+        return [line for j in jobs for line in j.result()]
 
 
 # --- inside Blender --------------------------------------------------------------------------------------------------------------------
@@ -102,17 +105,9 @@ def write_mp4(clips, path, fps):
 
 def smaller(a, wide):
     """To `wide` pixels across, every new pixel the mean of those it covers."""
-    import numpy as np
+    import OpenImageIO as oiio
     high = round(a.shape[0] * wide / a.shape[1])
-    a = a.astype(np.float32)
-    for axis, n in ((0, high), (1, wide)):
-        edges = np.linspace(0, a.shape[axis], n + 1)
-        sums = np.concatenate([np.zeros_like(a.take([0], axis)), np.cumsum(a, axis, dtype=np.float64)], axis)
-        low = np.minimum(edges.astype(int), a.shape[axis] - 1)
-        part = (edges - low).reshape([-1 if d == axis else 1 for d in range(3)])
-        at = sums.take(low, axis) + part * a.take(low, axis)
-        a = np.diff(at, axis=axis) / (a.shape[axis] / n)
-    return a.astype(np.float32)
+    return oiio.ImageBufAlgo.resize(oiio.ImageBuf(a.copy()), "box", 0, oiio.ROI(0, wide, 0, high, 0, 1, 0, 3)).get_pixels(oiio.FLOAT) * 255
 
 
 def palette(pixels, count):
