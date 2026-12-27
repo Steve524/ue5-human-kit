@@ -61,6 +61,11 @@ def way(here, there):
         grow = Matrix((np.eye(3) * thick + np.outer(u, u) * (long - thick)).tolist())
         return Matrix.Translation(there[a]) @ (d.rotation_difference(g).to_matrix() @ grow).to_4x4() @ Matrix.Translation(-here[a])
     size = there["head"].z / here["head"].z
+    # The two divide the back differently (one joint lies 7 cm higher in the mannequin, which made a hump): only its ends go to the mannequin's, and the rest in between.
+    there, low, high = dict(there), "pelvis", "neck_01"
+    ends = [there[n] - here[n] * size for n in (low, high)]
+    for n in SPINE[1:SPINE.index(high)]:
+        there[n] = here[n] * size + ends[0].lerp(ends[1], (here[n].z - here[low].z) / (here[high].z - here[low].z))
     out = {a: along(a, b) for a, b in zip(SPINE, SPINE[1:])}
     out["head"] = Matrix.Translation(there["head"]) @ Matrix.Scale(size, 4) @ Matrix.Translation(-here["head"])
     for s in ("_l", "_r"):
@@ -186,33 +191,7 @@ class Meta:
             d = np.array([x[2] for x in n])
             a = np.exp(-(d / (d[0] + .02)) ** 2)
             out[i] += (a[:, None] * s.moves[[x[1] for x in n]]).sum(0) / a.sum()
-        return s.outside(s.ring(out))
-
-    def ring(s, p):
-        """A collar stands round the neck in several layers: whichever way its skin is further out than the collar, all of the collar there goes out together."""
-        at, out = joints(s.skeleton, .01), p.copy()
-        low, high = at["neck_01"], at["head"]
-        t = np.clip((p[:, 2] - low.z) / (high.z - low.z), 0, 1.5)[:, None]
-        off = (p - (np.array(low) + t * (np.array(high) - np.array(low))))[:, :2]
-        far = np.linalg.norm(off, axis=1)
-        mine = np.nonzero((p[:, 2] > low.z - .06) & (far < .13) & (far > .02))[0]
-        if not len(mine):
-            return out
-        way = off[mine] / far[mine, None]
-        turn = ((np.arctan2(way[:, 1], way[:, 0]) / math.tau + 1) * 36).astype(int) % 36
-        need = np.zeros(36)
-        for i, w, k in zip(mine, way, turn):
-            hit = s.clear[None].ray_cast(Vector((*(p[i, :2] - off[i]), p[i, 2])), Vector((*w, 0)), .10)[3]
-            if hit and p[i, 2] > low.z + .01:    # lower it would be the shoulders
-                need[k] = max(need[k], hit + .006 - far[i])
-        need = np.max([np.roll(need, k) for k in (-1, 0, 1)], 0).clip(0, .035)
-        for _ in range(4):
-            need = (np.roll(need, 1) + 2 * need + np.roll(need, -1)) / 4
-        print("META collar out by up to", round(float(need.max()), 3), "m, points", len(mine))
-        angle = (np.arctan2(way[:, 1], way[:, 0]) / math.tau % 1) * 36 - .5
-        much = np.interp(angle, np.arange(-1, 38), need[np.arange(-1, 38) % 36])
-        out[mine, :2] += way * (much * np.clip((p[mine, 2] - low.z + .06) / .07, 0, 1))[:, None]
-        return out
+        return s.outside(out)
 
     def outside(s, p):
         """Cloth put outside the skin before it is hung, or it stays inside: what lies too deep, and the cloth round it along with it."""
