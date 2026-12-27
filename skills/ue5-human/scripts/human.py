@@ -987,7 +987,7 @@ def bring_meta(o, have, out):
     if os.path.exists(os.path.join(UNREAL, "meta_picture.py")):
         mannequin(have, content)
         print("taking pictures in Unreal")
-        unreal(have, have["project"], "meta_picture.py", os.path.join(HUMANS, "logs", o.who + "_picture.log"), None, {**env, "HUMAN_BLUEPRINT": f"/Game/Humans/{o.who}/BP_{o.who}"}, draws=True, plugins=plugins)
+        unreal(have, have["project"], "meta_picture.py", os.path.join(HUMANS, "logs", o.who + "_picture.log"), f"HUMAN pictures of {o.who} done", {**env, "HUMAN_BLUEPRINT": f"/Game/Humans/{o.who}/BP_{o.who}"}, draws=True, plugins=plugins)
         if os.path.exists(os.path.join(HERE, "video.py")) and os.path.exists(os.path.join(out, "film.json")):
             print("joining the frames")
             run([sys.executable, "-X", "utf8", os.path.join(HERE, "video.py"), "--blender", have["blender"], "--film", out], os.path.join(HUMANS, "logs", o.who + "_film.log"))
