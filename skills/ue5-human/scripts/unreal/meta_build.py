@@ -27,7 +27,6 @@ SKELETON = EPIC + "/Female/Medium/NormalWeight/Body/metahuman_base_skel"    # th
 FOLDERS = dict(Hair="Hair", Beard="Beards", Mustache="Mustaches", Eyebrows="Eyebrows", Eyelashes="Eyelashes")
 # light has a quarter of the triangles and half the files' size. Epic's LOW is no use to us: no eyebrows, and 900 points for a face.
 QUALITY = dict(high="HIGH", light="MEDIUM")
-FIRST = dict(high=0, light=1)    # the finest level of the clothes that is ever drawn
 HARMLESS = "Face_ControlBoard_CtrlRig"    # assembly complains about this control rig after it has succeeded
 lib, registry = unreal.EditorAssetLibrary, unreal.AssetRegistryHelpers.get_asset_registry()
 
@@ -95,6 +94,10 @@ def body(said):
 
 
 # --- dress -----------------------------------------------------------------------------------------------------------------------------
+
+# What is left of the clothes' triangles at each level. More than of the body's: cloth too coarse cuts its corners through the skin.
+SHARES = dict(high=(1., .6, .4, .25), light=(.4, .25, .15, .1))
+
 
 def makers():
     """What import_person.py knows of textures and cloth, without its last lines, which bring in a person of the other kind."""
@@ -196,6 +199,30 @@ def choose(character, slot, chosen):
         collection.default_instance.set_single_slot_selection(slot, key)
 
 
+def along(layers):
+    """From afar the body gives up its small helper bones, and nothing moves them any more: cloth that still hangs on one stays behind and tears.
+    So each level of what is worn gives up the bones that the body's own level gives up, and no others, or it would not follow the body up close."""
+    edit, shares = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem), SHARES[os.environ["HUMAN_QUALITY"]]
+    light = shares[0] < 1
+    if not hasattr(edit, "set_lod_properties"):
+        say("this Unreal is older than 5.9, which cannot be told which bones to leave out: look at the clothes from afar")
+        for mesh in layers if light else ():
+            mesh.set_editor_property("min_lod", unreal.PerPlatformInt(1))
+        return
+    body, gone, names = parts()[0]["Body"], "BonesToRemove", lambda text: set(text.split('"')[1::2])
+    lists = [str(edit.get_lod_properties(body, i)[gone]) for i in range(edit.get_lod_count(body))]
+    for mesh in layers:
+        edit.remove_lods(mesh, list(range(1, edit.get_lod_count(mesh))))
+        need(edit.regenerate_lod(mesh, len(lists), True, False), f"Unreal made no lower levels of {mesh.get_name()}")
+        for level, bones in enumerate(lists):
+            share = shares[min(level, len(shares) - 1)] / (shares[0] if level else 1)    # Unreal counts the lower ones from what is left of the first
+            edit.set_lod_properties(mesh, level, {gone: bones, **({"ReductionSettings": f"(NumOfTrianglesPercentage={share})"} if level or light else {})})
+        need(edit.regenerate_lod(mesh, len(lists), True, light), f"Unreal made no lower levels of {mesh.get_name()}")
+        left = [level for level, bones in enumerate(lists) if names(bones) - names(str(edit.get_lod_properties(mesh, level)[gone]))]
+        need(not left, f"{mesh.get_name()} kept bones at the levels {left} that the body has given up")
+        say(mesh.get_name(), "points at each level", [edit.get_num_verts(mesh, i) for i in range(edit.get_lod_count(mesh))], "of the body", [edit.get_num_verts(body, i) for i in range(len(lists))])
+
+
 def dress(said):
     character = need(unreal.load_asset(SELF), f"there is no {SELF}: the stage before this one made none")
     for slot, style in said["grooms"].items():
@@ -205,21 +232,21 @@ def dress(said):
     if person["accessories"]:
         layers += need(optional("meta_accessories"), "this kit has no meta_accessories.py").bring(WHO, person, FROM).values()
     for mesh in layers:
-        mesh.set_editor_property("min_lod", unreal.PerPlatformInt(FIRST[os.environ["HUMAN_QUALITY"]]))
         choose(character, "SkeletalMesh", item(mesh))
     how = unreal.MetaHumanCharacterEditorBuildParameters()
     how.pipeline_type, how.pipeline_quality = unreal.MetaHumanDefaultPipelineType.OPTIMIZED, getattr(unreal.MetaHumanQualityLevel, QUALITY[os.environ["HUMAN_QUALITY"]])
     how.absolute_build_path, how.name_override, how.common_folder_path, how.enable_wardrobe_item_validation = HUMANS, WHO, SHARED, False
+    looks = optional("meta_looks")
     with Editing(character) as system:
+        if looks:
+            looks.dye(system, character, person)
         try:
             system.build_meta_human(character=character, params=how)
         except RuntimeError as e:
             if HARMLESS not in str(e):
                 raise
     need(lib.does_asset_exist(BLUEPRINT), "assembly made no " + BLUEPRINT)
-    looks = optional("meta_looks")
-    if looks:
-        looks.colour(WHO, person)
+    along(layers)
     for a in [*lib.list_assets(HOME), *lib.list_assets(SHARED)]:
         if a.split(".")[0] != SELF:    # it stays as the stage before left it: undressed
             need(lib.save_asset(a, False), "could not save " + a)
