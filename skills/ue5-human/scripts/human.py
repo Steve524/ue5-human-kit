@@ -760,8 +760,8 @@ def stamps_meta(have, who, spec):
     return dict(body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
 
 
-def judged(who, spec, quality, came, fit):
-    """PASS or FAIL for what can be told from the finished blueprint. came: <who>_unreal.json. fit: what engine/body.py measured of the clothes, if it did."""
+def judged(who, spec, quality, came, fit=None):
+    """PASS or FAIL for what can be told from the finished blueprint. came: <who>_unreal.json. fit: <who>_fit.json, points that come through the clothes in each pose, if body.py wrote it."""
     meshes = {m["asset"] for m in came["meshes"].values()}
     lacking = [n for n in ("Body", "Face") if n not in came["meshes"]] + [n for n in came["layers"] if n not in meshes]
     wanted = [n for slot, n in spec["grooms"].items() if n and not (slot == "Eyelashes" and quality == "light")]    # there Epic leaves the lashes to the face's own
@@ -771,7 +771,14 @@ def judged(who, spec, quality, came, fit):
     return [dict(what="assembly", ok=True, says=f"Epic's assembly succeeded, quality {quality}"),
             dict(what="layers", ok=not lacking, says="the blueprint has " + ", ".join(["body", "face", *came["layers"], *wanted]) if not lacking else "the blueprint lacks " + ", ".join(lacking)),
             dict(what="triangles", ok=0 < many <= MOST[quality], says=f"{many} at the finest level, without the hair; at most {MOST[quality]}"),
-            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *fit]
+            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *([fits(fit)] if fit else [])]
+
+
+def fits(fit):
+    through, most = {pose: x["skin"] + x["clothes"] for pose, x in fit["poses"].items()}, round(fit["covered"] * .0025)
+    worst = max(through, key=through.get)
+    where = ", ".join(fit["poses"][worst]["where"])
+    return dict(what="clothes cover the skin", ok=through[worst] <= most, says=f"points that come through, of {fit['covered']}: " + "; ".join(f"{p} {n}" for p, n in through.items()) + f" (at most {most})" + (f"; in {worst} at {where}" if through[worst] > most else ""))
 
 
 def check_meta(o, have, path):
@@ -840,7 +847,7 @@ def check_meta(o, have, path):
     lines, lacking = pieces(have, [p for p in spec["packs"] if p[0] != "system"])
     write_credits(out, o.who, [f"- Face, body and hair: a MetaHuman made with Epic Games' MetaHuman Creator from the preset {spec['preset']}, under the [Unreal Engine licence](https://www.unrealengine.com/eula)", *lines])
     fit = os.path.join(out, o.who + "_fit.json")
-    found = [*judged(o.who, spec, quality, load(os.path.join(out, o.who + "_unreal.json")), load(fit) if os.path.exists(fit) else []), credited(lacking)]
+    found = [*judged(o.who, spec, quality, load(os.path.join(out, o.who + "_unreal.json")), load(fit) if os.path.exists(fit) else None), credited(lacking)]
     save(os.path.join(out, "measured.json"), found)
     save(done, dict(was, checked=now["checked"]))
     verdict(found)

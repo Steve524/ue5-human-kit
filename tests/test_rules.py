@@ -323,9 +323,11 @@ def test_a_refused_import_changes_nothing_in_the_project(tmp_path, monkeypatch, 
 def test_a_missing_layer_fails():
     spec = dict(grooms=dict(Hair="Hair_S", Beard=None, Eyelashes="Lash_L"))
     came = dict(meshes={"Body": dict(asset="b", triangles=9000), "Face": dict(asset="f", triangles=9000), "x": dict(asset="ann_outfit", triangles=100)}, grooms=dict(Hair="Hair_S", Eyelashes="Lash_L"), layers=["ann_outfit"], files=["/Game/Humans/ann/BP_ann"])
-    ok = lambda quality="high", **c: [f["what"] for f in human.judged("ann", spec, quality, {**came, **c}, []) if not f["ok"]]
+    ok = lambda quality="high", **c: [f["what"] for f in human.judged("ann", spec, quality, {**came, **c}) if not f["ok"]]
     assert ok() == []
     assert ok(layers=["ann_outfit", "ann_cap"]) == ["layers"] == ok(grooms=dict(Hair="Hair_S")) and ok("light", grooms=dict(Hair="Hair_S")) == []
+    fit = lambda n: human.fits(dict(covered=16000, poses=dict(rest=dict(skin=1, clothes=0, where={}), run=dict(skin=n, clothes=2, where=dict(calf_l=n)))))
+    assert fit(38)["ok"] and not fit(39)["ok"] and "calf_l" in fit(39)["says"]
     assert ok(files=["/Game/Work/x"]) == ["files"] and ok(meshes=dict(came["meshes"], Body=dict(asset="b", triangles=10 ** 6))) == ["triangles"]
 
 
