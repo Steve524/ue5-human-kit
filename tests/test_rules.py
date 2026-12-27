@@ -265,14 +265,15 @@ def test_files_are_carried_all_or_none(broken, there):
         for i in there:
             with open(at("to", str(i)), "w") as f:
                 f.write(f"old {i}")
-        look = lambda: {n: open(at("to", n)).read() for n in os.listdir(at("to"))}
+        look = lambda: {os.path.relpath(os.path.join(d, n), at("to")): open(os.path.join(d, n)).read() if n in files else None for d, folders, files in os.walk(at("to")) for n in (*folders, *files)}
         before, moves = look(), [(at("from", str(i)), at("to", str(i))) for i in range(4)] + [(None, at("to", "4"))]
+        moves.insert(2, (at("from", str((broken + 1) % 5)), at("to", "new", "deep", "x")))
         if broken < 4:
             with pytest.raises(OSError):
                 human.carry(moves, at("spare"))
         else:
             undo = human.carry(moves, at("spare"))
-            assert look() == {str(i): f"new {i}" for i in range(4)}
+            assert {k: v for k, v in look().items() if not k.startswith("new")} == {str(i): f"new {i}" for i in range(4)} and os.path.exists(at("to", "new", "deep", "x"))
             undo()
         assert look() == before and not os.path.exists(at("spare"))
 

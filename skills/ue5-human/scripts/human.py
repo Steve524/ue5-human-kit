@@ -890,7 +890,7 @@ def digest(path):
 def carry(moves, spare):
     """Puts files in their places all together, or none. moves: (from, to); from None takes the old one away. Gives back what undoes it.
     They are copied beside the project first, so a full disk or a lost drive is met before anything has changed; the rest is only renaming."""
-    done = []
+    done, made = [], []
 
     def undo():
         for to, old in reversed(done):
@@ -898,6 +898,9 @@ def carry(moves, spare):
                 os.remove(to)
             if old:
                 os.replace(old, to)
+        for folder in sorted(made, key=len, reverse=True):
+            if os.path.isdir(folder) and not os.listdir(folder):
+                os.rmdir(folder)
         shutil.rmtree(spare, ignore_errors=True)
     shutil.rmtree(spare, ignore_errors=True)
     os.makedirs(spare)
@@ -906,6 +909,10 @@ def carry(moves, spare):
             if source:
                 shutil.copy2(source, os.path.join(spare, f"new{i}"))
         for i, (source, to) in enumerate(moves):
+            folder = os.path.dirname(to)
+            while not os.path.exists(folder):
+                made.append(folder)
+                folder = os.path.dirname(folder)
             os.makedirs(os.path.dirname(to), exist_ok=True)
             old = os.path.join(spare, f"old{i}") if os.path.exists(to) else None
             if old:
@@ -965,7 +972,7 @@ def bring_meta(o, have, out):
         except OSError as e:
             stop(f"nothing was changed: {e}. Is the project open in the editor? Close it")
     try:
-        unreal(have, have["project"], "meta_build.py", os.path.join(HUMANS, "logs", o.who + "_whole.log"), f"HUMAN {o.who} whole done", {**env, "HUMAN_STAGE": "whole"}, plugins=plugins)
+        unreal(have, have["project"], "meta_build.py", os.path.join(HUMANS, "logs", o.who + "_whole.log"), f"HUMAN {o.who} whole done", {**env, "HUMAN_STAGE": "whole"}, draws=True, plugins=plugins)    # a commandlet has no level to put anybody in
     except BaseException:
         undo()
         print("your project is as it was")
