@@ -357,7 +357,6 @@ def hull(p):
 
 def bag(o, s, worn):
     """At the right hip, its strap over the left shoulder. Returns the weights of its points: the bag goes with the pelvis, the strap with what it lies on."""
-    islands = []
 
     def take_strap_off(bm):
         ps = pieces(bm)
@@ -380,9 +379,15 @@ def bag(o, s, worn):
     beside = solid[(solid[:, 0] < 0) & (np.abs(solid[:, 2] - p[:, 2].mean()) < .11 * size) & (np.abs(solid[:, 1] - p[:, 1].mean()) < .12) & (solid[:, 0] > -.30)]
     p[:, 0] += beside[:, 0].min() - .004 - p[:, 0].max()
     put(o, p)
-    top = p[p[:, 2] > p[:, 2].max() - .02]
-    ends = [top[top[:, 1].argmin()], top[top[:, 1].argmax()]]    # the rings, before and behind
-    ends = [np.array((np.mean(top[np.abs(top[:, 1] - e[1]) < .02, 0]), e[1], p[:, 2].max() - .016)) for e in ends]
+    rings = []
+
+    def find(bm):
+        """The two rings: small loose parts, the furthest up before and behind."""
+        small = [np.array([v.co for v in i]) for i in pieces(bm) if 24 <= len(i) <= 40]
+        rings.extend((c.min(0) + c.max(0)) / 2 for c in small)
+    edit(o, find)
+    high = [r for r in rings if r[2] > p[:, 2].max() - .05 * size]
+    ends = [min(high, key=lambda r: r[1]), max(high, key=lambda r: r[1])]
     # The strap lies as a string would that is pulled tight round the trunk, in the plane through both rings and the shoulder.
     ring = (ends[0] + ends[1]) / 2
     x = at["neck_01"].x + .58 * at["upperarm_l"].x
