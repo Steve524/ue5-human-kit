@@ -20,7 +20,7 @@ DEEP = 4.    # and this far from there, if no look past the cloth reaches it, it
 UNDER = .1    # and one layer over another
 NEAR = 6.5    # and how far round a place that is let out the cloth goes along
 FOLD = 2.    # with other skin or cloth this near before it, skin is in a fold (an armpit, the back of a bent knee), where nobody sees it
-COLLAR = 1.5    # and as far as it may be let out at the shoulders of an open person
+COLLAR = 2.    # and as far as it may be let out beside the neck of an open person
 SOLE = .005    # metres from the foot down to the ground: a foot's own sole is on the floor, so a shoe's goes that much below
 FIT = ("rest", "idle", "stride", "stride_on", "run", "run_on", "sit", "reach")    # reach: arms up
 
@@ -611,7 +611,8 @@ class Dressed:
             if s.open:
                 hidden &= np.array([s.open.find(v)[2] > DEEP for v in s.p])
             edge = tree(s.q[s.rim(s.kind < 2)]) if (s.kind < 2).any() else None
-            inner = np.array([k < 2 and edge.find(v)[2] > DEEP for k, v in zip(s.kind, s.q[s.cloth].mean(1))], bool)
+            neck = s.at["neck_01"].z - 1    # a wide neckline shows the inside of its own back
+            inner = np.array([k < 2 and edge.find(v)[2] > DEEP and not (v[2] > neck and abs(v[0]) < 11) for k, v in zip(s.kind, s.q[s.cloth].mean(1))], bool)
             s.plain = np.concatenate([hidden[s.skin].all(1) * 1, inner * 2])
             s.lie = np.concatenate([s.p[s.skin].mean(1), s.q[s.cloth].mean(1)])
         all_ = BVHTree.FromPolygons(points.tolist(), faces.tolist())
@@ -776,7 +777,8 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
         off = d.q - rest
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         if "narrow" in rig:
-            far = np.where((d.part == 0) & (rest[:, 2] > 142), COLLAR, far)    # what bunches beside the neck when arms go straight up need not lift the collar of somebody who stands
+            beside = (d.part == 0) * np.clip((rest[:, 2] - 138) / 8, 0, 1) * np.clip((19 - abs(rest[:, 0])) / 5, 0, 1)    # the neck, and little by little less further out, or there is a step
+            far = far + beside * (COLLAR - far)    # what bunches beside the neck when arms go straight up need not lift the collar of somebody who stands
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
     close = "narrow" in rig and outer == 0 and (d.kind == 0).any() and (d.kind == 1).any()
