@@ -43,6 +43,7 @@ KINDS = {"makehuman_system_assets": "cc0", "shirts01": "cc0", "shirts02": "ccby"
          "glasses01": "cc0", "glasses02": "ccby", "hats01": "cc0", "hats03": "cc-by", "equipment03": "cc-by"}
 FREE = {"CC Attribution": "CC BY 4.0", "CC0 Public Domain": "CC0"}
 SKELETON = "Characters/Mannequins/Meshes/SK_Mannequin.uasset"
+WALK = "Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.uasset"    # older engines have none
 AGENT = {"User-Agent": "ue5-human-kit"}
 WORKSHOP = os.path.join(HUMANS, "workshop")
 CREATOR = "Engine/Plugins/MetaHuman/MetaHumanCharacter"
@@ -207,10 +208,12 @@ def editor(unreal):
 
 def mannequin(have, content):
     """Puts Unreal's own mannequin into a project that lacks it. Never over a file that is there."""
-    if os.path.exists(os.path.join(content, SKELETON)):
+    engines = os.path.join(have["unreal"], "Templates/TemplateResources/High/Characters/Content/Mannequins")
+    whole = lambda mannequins: all(os.path.exists(os.path.join(mannequins, os.path.relpath(f, "Characters/Mannequins"))) for f in (SKELETON, WALK))
+    if os.path.exists(os.path.join(content, SKELETON)) and (os.path.exists(os.path.join(content, WALK)) or not whole(engines)):
         return
-    places = [os.path.join(os.path.dirname(have.get("project", "")), "Content/Characters/Mannequins"), os.path.join(have["unreal"], "Templates/TemplateResources/High/Characters/Content/Mannequins")]
-    theirs = next((p for p in places if os.path.exists(os.path.join(p, "Meshes/SK_Mannequin.uasset"))), None)
+    places = [os.path.join(os.path.dirname(have.get("project", "")), "Content/Characters/Mannequins"), engines]
+    theirs = next((p for p in places if whole(p)), None) or next((p for p in places if os.path.exists(os.path.join(p, "Meshes/SK_Mannequin.uasset"))), None)
     if not theirs:
         stop("neither your project nor this Unreal has the mannequin. Open your project, choose Add > Add Feature or Content Pack > Third Person, and run this again")
     print("adding Unreal's mannequin to", content)
@@ -263,9 +266,12 @@ def init(o):
         have["project"] = slashes(project)
     have.update(route=o.route or route(had), quality=o.quality or had.get("quality", "high"))
     save(SETTINGS, have)    # so that a second try after a failure needs no arguments
-    if not os.path.exists(os.path.join(HUMANS, ".gitignore")):    # the person files are worth keeping, the rest is made from them
-        with open(os.path.join(HUMANS, ".gitignore"), "w", encoding="utf-8", newline="\n") as f:
-            f.write("settings.json\n*/\n")
+    ignored = os.path.join(HUMANS, ".gitignore")    # the person files are worth keeping, the rest is made from them or is about this computer
+    said = open(ignored, encoding="utf-8").read() if os.path.exists(ignored) else ""
+    lacking = [l for l in ("settings.json", "imported.json", "*/") if l not in said.splitlines()]
+    if lacking:
+        with open(ignored, "a", encoding="utf-8", newline="\n") as f:
+            f.write("\n" * (bool(said) and not said.endswith("\n")) + "\n".join(lacking) + "\n")
     if have["route"] == "metahuman":
         presets(have)
     resources = os.path.join(have["assets"], "blender")
@@ -315,8 +321,19 @@ def presets(have):
 
 def loose(path):
     """A file of Unreal's, which forgives a comma before a closing bracket."""
-    with open(path, encoding="utf-8-sig") as f:
-        return json.loads(re.sub(r",(\s*[}\]])", r"\1", f.read()))
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", written(path)[0].lstrip("\ufeff")))
+
+
+def written(path):
+    """A text file of Unreal's and its encoding: UTF-16 where it says so, UTF-8, or an old one of Windows', which latin-1 gives back byte for byte."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16"), "utf-16"
+    try:
+        return raw.decode("utf-8"), "utf-8"
+    except UnicodeDecodeError:
+        return raw.decode("latin-1"), "latin-1"
 
 
 def switched_on(have):
@@ -369,14 +386,7 @@ def with_lines(text, wanted, section=RENDERER):
 
 def ini(project):
     path = os.path.join(os.path.dirname(project), "Config/DefaultEngine.ini")
-    if not os.path.exists(path):
-        return path, ""
-    try:
-        with open(path, encoding="utf-8", newline="") as f:
-            return path, f.read()
-    except UnicodeDecodeError:
-        with open(path, encoding="utf-16", newline="") as f:
-            return path, f.read()
+    return (path, *(written(path) if os.path.exists(path) else ("", "utf-8")))
 
 
 def lacks(have):
@@ -404,12 +414,11 @@ def mend(project, plugins, lines):
         with open(project, "w", encoding="utf-8", newline="\n") as f:
             json.dump(what, f, indent="\t", ensure_ascii=False)
     if lines:
-        path, text = ini(project)
+        path, text, encoding = ini(project)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        wide = os.path.exists(path) and open(path, "rb").read(2) in (b"\xff\xfe", b"\xfe\xff")
         if os.path.exists(path):
             copy(path)
-        with open(path, "w", encoding="utf-16" if wide else "utf-8", newline="") as f:
+        with open(path, "w", encoding=encoding, newline="") as f:
             f.write(with_lines(text, RENDERING)[0])
 
 
@@ -499,26 +508,26 @@ shoes = "sneakers"
 
 META = '''"""{who}: say here who they are: age, build, clothes, and three things that set them apart from the people you have.
 
-A MetaHuman in this kit's clothes. Colours are linear light, 0 to 1. Leave out what the preset may decide.
+A MetaHuman in this kit's clothes. Colours are linear light, 0 to 1. Of face, skin and eyes, leave out what the preset may decide.
 """
 
 # One of Epic's presets, to start the face from. Reshape it below, or everybody who starts from it looks the same.
 preset = "{preset}"
 
-# What these may say is at the top of {looks}
+# What these may say is at the top of the skill's scripts/unreal/meta_looks.py
 face = dict()        # how the face is reshaped, in millimetres
 skin = dict()        # tone, wrinkles, freckles
 eyes = dict()        # their colour
 
-# Epic's grooms by name, without the WI_ of the file: {grooms}
+# Epic's grooms by name, without the WI_ of the file, from the Unreal folder: {grooms}
 # melanin 0 is white-blond, 1 black; redness 0 to 1. The same for beard=, moustache=, brows= and lashes=, each a name or a dict of its own.
-# hair = {{}} is a bald head.
+# hair = {{}}, or none, is a bald head. Brows and lashes that are left out stay the preset's.
 hair = dict(style="Hair_M_BobStraight", melanin=.5, redness=.3)
 
 # gender 0 woman, 1 man. age .5 is 25 years, .75 about 57. muscle and weight 0 to 1. height in centimetres.
 body = dict(gender=0, age=.5, muscle=.5, weight=.5, height=168)
 
-# None leaves a layer off, as in shoes = None. The names are at the top of {person}
+# None leaves a layer off, as in shoes = None. The names are at the top of the skill's scripts/engine/person.py
 shirt, shirt_colour = "tee", (.45, .45, .44)
 trousers, trousers_colour = "straight_jeans", (.05, .07, .12)
 shoes = "sneakers"
@@ -570,7 +579,7 @@ def new_meta(o, have, path):
     if not preset:
         stop(f"there is no preset {o.preset!r}. Choose from: {', '.join(names)}")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(META.format(who=o.who, preset=preset, grooms=slashes(os.path.join(have["unreal"], CREATOR, "Content/Optional/Grooms/Bindings")), person=slashes(os.path.join(ENGINE, "person.py")), looks=slashes(os.path.join(UNREAL, "meta_looks.py"))))
+        f.write(META.format(who=o.who, preset=preset, grooms=CREATOR + "/Content/Optional/Grooms/Bindings"))    # no path of this computer: the file may be shared
     print("wrote", path)
 
 
@@ -955,13 +964,13 @@ def plan(files, source, target, was, who):
     moves, kept, theirs = [], [], []
     for f in files:
         there = digest(os.path.join(target, f))
-        strange = there is not None and there != was.get(f)
+        strange = there not in (None, was.get(f))
         if strange and f.startswith("Humans/Shared/"):
             kept.append(f)
             continue
-        if strange:
-            theirs.append(f)
-        if there is None or there != digest(os.path.join(source, f)):
+        if there != digest(os.path.join(source, f)):
+            if strange:
+                theirs.append(f)
             moves.append((os.path.join(source, f), os.path.join(target, f)))
     for f in was:    # of an earlier outfit or haircut
         if f.startswith(f"Humans/{who}/") and f not in files and os.path.exists(os.path.join(target, f)):
@@ -987,8 +996,8 @@ def bring_meta(o, have, out):
     with workshop(have):
         source = os.path.join(WORKSHOP, "Content")
         moves, kept, changed = plan(files, source, content, was, o.who)
-        if changed and not o.anyway:
-            stop(f"{len(changed)} files in your project are not as import left them, such as Content/{changed[0]}: it would replace them. Save your changes under another name, then import with --anyway")
+        if changed and not o.replace:
+            stop(f"{len(changed)} files in your project are not as import left them, such as Content/{changed[0]}: it would replace them. Save your changes under another name, then import with --replace")
         print(f"copying {sum(1 for m in moves if m[0])} files into {have['project']}")
         try:
             undo = carry(moves, os.path.join(root, "Saved", f"HumanKit-{os.getpid()}"))
@@ -1039,7 +1048,8 @@ def main():
     a.set_defaults(go=check)
     a = sub.add_parser("import")
     a.add_argument("who")
-    a.add_argument("--anyway", action="store_true", help="although a check fails")
+    a.add_argument("--anyway", action="store_true", help="although a check fails or the project lacks settings")
+    a.add_argument("--replace", action="store_true", help="also files that were changed in the project since the last import: the changes are lost")
     a.set_defaults(go=bring)
     o = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True, encoding="utf-8")

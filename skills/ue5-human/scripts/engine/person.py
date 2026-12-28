@@ -33,7 +33,7 @@ TROUSERS = dict(
     worn_jeans=("pants02/clothes/mindfront_female_trousers_1", "twill", .03, .02),
 )
 SHOES = dict(
-    ankle_boots="shoes01/clothes/toigo_ankle_boots_male", ankle_boots_slim="shoes01/clothes/toigo_ankle_boots_female", flats="shoes01/clothes/toigo_flats",
+    ankle_boots="shoes01/clothes/toigo_ankle_boots_male", ankle_boots_slim="shoes01/clothes/toigo_ankle_boots_female", flats="shoes01/clothes/toigo_flats", ballet_flats="shoes01/clothes/toigo_ballet_flats",
     sneakers="shoes02/clothes/culturalibre_sneakers", running="shoes02/clothes/punkduck_running_shoes_01", tennis="shoes02/clothes/punkduck_tennis_shoes",
     oxford="shoes02/clothes/mindfront_shoes_oxford_male", biker_boots="shoes03/clothes/mindfront_shoes_biker_boots_male", winter_boots="shoes03/clothes/punkduck_winter_boots",
 )
@@ -197,6 +197,9 @@ def grooms(hair):
             if k != "style" and not 0 <= v <= 1:
                 raise Wrong(f"{where}: {k} = {v} has to lie between 0 and 1")
     out = dict(Hair=top.get("style"), Beard=None, Mustache=None)
+    for where, h in (("hair", top), *((f"hair: {k}", v) for k, v in own.items())):
+        if isinstance(h, dict) and h and not h.get("style"):    # or the preset's would be taken away and nothing put in its place
+            raise Wrong(f"{where} has a colour but no style: name one of Epic's grooms")
     for k, v in own.items():
         out[GROOMS[k][0]] = v if v is None or isinstance(v, str) else v.get("style")
     return out

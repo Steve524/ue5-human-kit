@@ -24,7 +24,8 @@ STEPS = 4    # the engine goes on by this many for every picture: at 30 a second
 LEAD = 8    # pictures from before the first one: hair never swings twice the same, so video.py fades the end of a clip into these, and they run on into its beginning
 SETTLE, START = 60, 30    # frames before the first picture, for hair to come to rest and light to gather; over how many of them they come up to speed
 # view: (camera from, camera to, field of view), in centimetres; the person faces +Y
-STILLS = {"face": ((18, 95, 160), (0, 5, 153), 28), "near": ((60, 150, 165), (0, 0, 138), 34), "front": ((50, 520, 115), (0, 0, 85), 20), "back": ((-70, -520, 125), (0, 0, 85), 20)}
+BY_HEAD = ("face", "near")    # their heights count from the head bone, or the tall lose their hair and the short are seen from above
+STILLS = {"face": ((18, 95, 7), (0, 5, 4), 28), "near": ((60, 150, 10), (0, 0, -15), 34), "front": ((50, 520, 115), (0, 0, 85), 20), "back": ((-70, -520, 125), (0, 0, 85), 20)}
 LAYERS = {"all": "body hair clothes", "hair": "body hair", "body": "body", "clothes": "clothes"}    # picture: what is seen in it. Hair once hidden stays hidden: it comes back tangled
 CLIPS = {"walk": ("Walk/MF_Unarmed_Walk_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 85), 20), "side": ((-520, 0, 105), (0, 0, 85), 20)}),
          "run": ("Jog/MF_Unarmed_Jog_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 84), 23), "side": ((-520, 0, 105), (0, 0, 84), 23)}),
@@ -199,6 +200,9 @@ class Film:
         for view, eye in s.now.items():
             at, to, wide = views[view]
             at, to = unreal.Vector(*at), unreal.Vector(*to)
+            if view in BY_HEAD:
+                head = s.body.get_socket_location("head").z
+                at.z, to.z = at.z + head, to.z + head
             eye.set_actor_location_and_rotation(at, unreal.MathLibrary.find_look_at_rotation(at, to), False, True)
             eye.capture_component2d.set_editor_property("fov_angle", wide)
 

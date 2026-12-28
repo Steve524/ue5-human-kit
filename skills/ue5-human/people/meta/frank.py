@@ -1,4 +1,4 @@
-"""Frank, 66, keeps the harbour: grey hair combed to one side, heavy face, grey-blue plaid shirt, brown trousers, oxfords. Broad and heavy."""
+"""Frank, 66, keeps the harbour: grey hair combed to one side, heavy face, grey-blue plaid shirt, brown trousers, black boots. Broad and heavy."""
 
 preset = "Bruce"
 face = dict(mix=dict(Walter=.5, Jorge=.2), jowls=2.5, double_chin=5, cheeks=1, jaw_width=0, neck_width=6, nose_width=2, nose_length=1.5, lids=2, uneven=.8)
@@ -10,4 +10,4 @@ body = dict(gender=1, age=.74, muscle=.55, weight=.78, height=177)
 
 shirt, shirt_colour = "flannel", (.10, .14, .20)
 trousers, trousers_colour = "cargo", (.075, .055, .035)
-shoes = "oxford"
+shoes = "biker_boots"

@@ -5,6 +5,7 @@ import io
 import itertools
 import json
 import os
+import re
 import sys
 import tempfile
 import zipfile
@@ -175,7 +176,7 @@ def test_a_wrong_metahuman_is_refused_in_one_sentence(tmp_path, monkeypatch, cha
 
 def test_what_looks_knows_is_what_a_file_may_say(tmp_path, monkeypatch):
     monkeypatch.setattr(person, "looks", lambda: dict(face=dict(nose=2.), skin=dict(tone=.3), eyes=dict(iris=3), hair=dict(style="H", melanin=.5, white=.2)))
-    person.load(meta(tmp_path, face="dict(nose=-1)", hair="dict(style='H', white=.3, brows=dict(white=0))"))
+    person.load(meta(tmp_path, face="dict(nose=-1)", hair="dict(style='H', white=.3, brows=dict(style='B', white=0))"))
     for change in (dict(face="dict(nase=1)"), dict(skin="dict(tone='pale')"), dict(eyes="dict(iris=.5)"), dict(hair="dict(white=2)"), dict(hair="dict(redness=.5)")):
         with pytest.raises(person.Wrong):
             person.load(meta(tmp_path, **{**dict(hair="dict()"), **change}))
@@ -405,3 +406,42 @@ def test_credits_pass_only_free_pieces_with_a_maker(tmp_path, licence, author, f
     (tmp_path / "packs" / "p" / "packs" / "p.json").write_text(json.dumps(dict(x_shirt=dict(author=author, license=licence, source="http://s"))))
     lines, lacking = human.credits(dict(assets=str(tmp_path)), "s", [("p", "x_shirt"), ("p", "y_shoes")])
     assert "Head Maker" in "".join(lines) and "p/y_shoes" in lacking and ("p/x_shirt" not in lacking) == fine and (author in "".join(lines) or not fine)
+
+
+def test_what_is_the_same_already_is_not_taken_for_a_change(tmp_path):
+    for where in ("from", "to"):
+        os.makedirs(tmp_path / where / "Humans" / "ann"), (tmp_path / where / "Humans" / "ann" / "a").write_text("1")
+    assert human.plan(["Humans/ann/a"], str(tmp_path / "from"), str(tmp_path / "to"), {}, "ann") == ([], [], [])
+
+
+@pytest.mark.parametrize("encoding", ("utf-8", "utf-8-sig", "utf-16", "cp1252"))
+def test_a_project_is_read_and_mended_in_its_own_encoding(tmp_path, encoding):
+    project, settings = tmp_path / "Café.uproject", tmp_path / "Config" / "DefaultEngine.ini"
+    os.makedirs(settings.parent)
+    project.write_bytes('{"Description": "Café", "Plugins": [],}'.encode(encoding)), settings.write_bytes("[X]\r\nName=Café\r\n".encode(encoding))
+    assert human.loose(str(project))["Plugins"] == []
+    human.mend(str(project), ["Any"], human.RENDERING)
+    assert human.loose(str(project))["Plugins"] == [dict(Name="Any", Enabled=True)]
+    new = settings.read_bytes()
+    assert new.decode(encoding).startswith("[X]\r\nName=Café\r\n") and not human.with_lines(human.ini(str(project))[1], human.RENDERING)[1]
+    assert (tmp_path / "Config" / "DefaultEngine.ini.before-human-1").read_bytes() == "[X]\r\nName=Café\r\n".encode(encoding)
+
+
+def test_a_new_person_file_names_nothing_of_this_computer():
+    text = human.META.format(who="ann", preset="Ada", grooms=human.CREATOR + "/Content/Optional/Grooms/Bindings")
+    assert not re.search(r"[A-Za-z]:[\\/]|/home/|/Users/", text) and "{" not in text.replace("hair = {}", "")
+
+
+def test_a_mannequin_without_the_walk_gets_it(tmp_path):
+    engine, content = tmp_path / "UE", tmp_path / "Game" / "Content"
+    for root, files in ((engine / "Templates/TemplateResources/High/Characters/Content", (human.SKELETON[11:], human.WALK[11:])), (content / "Characters", (human.SKELETON[11:],))):
+        for f in files:
+            os.makedirs((root / f).parent, exist_ok=True), (root / f).write_text(root.parts[-1])
+    human.mannequin(dict(unreal=str(engine), project=str(tmp_path / "Game" / "Game.uproject")), str(content))
+    assert (content / human.WALK).exists() and (content / human.SKELETON).read_text() == "Characters"    # theirs stays
+
+
+@pytest.mark.parametrize("hair", (dict(melanin=.2), dict(style="Hair_S_Casual", brows=dict(melanin=.2)), dict(beard=dict(white=.2))))
+def test_a_colour_needs_a_style(hair):
+    with pytest.raises(person.Wrong, match="no style"):
+        person.grooms(hair)

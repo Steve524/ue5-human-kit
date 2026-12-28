@@ -1,4 +1,4 @@
-"""What a MetaHuman looks like, from a few plain values in the person file. Everything may be left out; what is left out stays the preset's.
+"""What a MetaHuman looks like, from a few plain values in the person file. Everything may be left out; what is left out stays the preset's, but for hair, beard and moustache: without them the person has none.
 
 face = dict(mix=dict(Vivian=.4), nose_width=2, chin_length=-3, uneven=.5)
     mix     other presets of Epic's, and how much of each one's face to take: 0 none, 1 all. This changes a face most

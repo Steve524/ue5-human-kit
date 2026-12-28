@@ -1,4 +1,4 @@
-"""Vera, 38, runs the front desk: dark hair to the shoulders, a warm smile, wine-red knit, grey jeans, flats. Heavier and older than Irma and Nora."""
+"""Vera, 38, runs the front desk: dark hair to the shoulders, a warm smile, wine-red knit, grey jeans, black flats. Heavier and older than Irma and Nora."""
 
 preset = "Sunita"
 face = dict(mix=dict(Celeste=.2, Jorge=.25, Lani=.2), nose_width=1.5, nose_length=-1, cheeks=3, jowls=1.5, double_chin=2, smile=4, mouth_width=2, uneven=.5)
@@ -10,4 +10,4 @@ body = dict(gender=0, age=.62, muscle=.42, weight=.68, height=164)
 
 shirt, shirt_colour = "knit", (.20, .035, .05)
 trousers, trousers_colour = "straight_jeans", (.07, .07, .08)
-shoes = "flats"
+shoes = "ballet_flats"
