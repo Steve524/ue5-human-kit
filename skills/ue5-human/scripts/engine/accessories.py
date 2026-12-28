@@ -69,6 +69,7 @@ if __name__ == "__main__":
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import metahuman
+    import wear
     from mesh import alone, export, limit, part, pieces, places, put
 
     FOLDER, OUT, FILE, BARE = sys.argv[sys.argv.index("--") + 1:]
@@ -403,7 +404,7 @@ def bag(o, s, worn):
                 bmesh.ops.delete(bm, geom=list(i), context="VERTS")
     edit(o, take_strap_off)
     p = places(o).astype(float)
-    at = metahuman.joints(s.rig)
+    at = wear.joints(s.rig)
     trunk = np.isin(np.array(s.names)[s.w.argmax(1)], [n for n in s.names if re.match(r"(pelvis|spine|clavicle|neck_01)", n)])
     legs = np.isin(np.array(s.names)[s.w.argmax(1)], [n for n in s.names if re.match(r"(pelvis|spine|thigh)", n)])
     size = at["head"].z / 1.54
@@ -485,7 +486,7 @@ def bag(o, s, worn):
     pelvis = s.names.index("pelvis")
     w[:first, pelvis] = 1
     who = np.nonzero(trunk)[0]
-    near = metahuman.tree(s.rest[who])
+    near = wear.tree(s.rest[who])
     lie = np.zeros((n, len(s.names)), np.float32)
     for i, v in enumerate(line3):
         found = near.find_n(v, 24)
@@ -560,7 +561,7 @@ def main():
         body, rig = metahuman.bring(BARE)
     s = Bare()
     s.rest = places(s.body).astype(float)
-    s.w, s.names = metahuman.pulls(s.body)
+    s.w, s.names = wear.pulls(s.body)
     head = s.w[:, s.names.index("head")] > .5
     bm = bmesh.new()
     bm.from_mesh(s.body.data)

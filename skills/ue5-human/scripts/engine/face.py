@@ -922,17 +922,20 @@ def as_body_left_it(path):
     return plain, done
 
 
-def toned(skin, tone, P, skins, uv, joints, lacks):
-    """The body's picture brought to the face's tone, its own spots and veins kept, with blood in knuckles and elbows. joints: (where, how wide, how much)."""
+def toned(skin, tone, P, skins, uv, bare, joints, lacks):
+    """The body's picture brought to the face's tone, its own spots and veins kept, with blood in knuckles and elbows. What is painted on it that is no skin
+    stays as it is. bare: 1 skin, 0 not. joints: (where, how wide, how much)."""
     size = len(skin)
     at, seen = draw((uv.reshape(-1, 2) * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), P[skins].reshape(-1, 3).astype(np.float32))
-    slow = blur(np.concatenate([skin * seen[..., None], seen[..., None]], 2).astype(np.float32), size / 2048 * 40)
+    bare = (bare * seen)[..., None]
+    slow = blur(np.concatenate([skin * bare, bare], 2).astype(np.float32), size / 2048 * 40)
     slow = slow[..., :3] / np.maximum(slow[..., 3:], 1e-3)
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
-    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen], 0)) ** .15, skin).astype(np.float32)
+    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** (.15 * ease(.08, .25, at[..., 2])[..., None]), skin).astype(np.float32)
     for where, wide, much in joints:
         d = ((at - where.astype(np.float32)) ** 2).sum(2)
         done *= np.exp(np.exp(-d / wide ** 2)[..., None] * BLOOD * much * lacks)
+    done = done * bare + skin * (1 - bare)
     return spread(done, seen, 16)    # or its old colour shines through at every seam
 
 
@@ -1190,7 +1193,8 @@ def main():
     was, finished = as_body_left_it(path)
     joints = [(np.array(b.head_local) / 100, *((.0095, .30) if "_01_" in b.name else (.0085, .34) if "_02_" in b.name else (.0110, .24))) for b in skeleton.data.bones if re.fullmatch(r"(index|middle|ring|pinky|thumb)_0[123]_[lr]", b.name)]
     joints += [(np.array(b.head_local) / 100 + (0, .02, 0), .030, .16) for b in skeleton.data.bones if b.name in ("lowerarm_l", "lowerarm_r")]
-    skin = toned(paint.to_light(pixels(was)), jaw * src.gain * TONE["light"], P, skins, skin_uv, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)))
+    bare = ease(.05, .6, pixels(os.path.join(OUT, WHO + "_skin_masks.png"))[..., 1])    # no light goes into cloth
+    skin = toned(paint.to_light(pixels(was)), jaw * src.gain * TONE["light"], P, skins, skin_uv, bare, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)))
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
     finished()
     tri, b, _ = nearest(P.astype(np.float32), skins.astype(np.int32), p[:SKIN].astype(np.float32))

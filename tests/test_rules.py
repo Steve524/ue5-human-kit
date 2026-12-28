@@ -428,6 +428,21 @@ def test_a_hole_in_the_clothes_fails():
         assert not found["ok"] and "[21, -8, 127]" in found["says"]
 
 
+def test_an_open_persons_clothes_are_whole_in_a_step_too():
+    seen = lambda **much: {k: dict(cm2=much.get(k, 0), at=[0, -5, 82]) for k in ("skin", "inside", "folded")}
+    fit = lambda **much: dict(covered=4600, eye=dict(rest=seen(skin=50), idle=seen(), stride=seen(**much)), poses=dict(idle=dict(skin=0, seen=0, clothes=1, where={})))
+    assert all(f["ok"] for f in human.well_worn(fit()))
+    assert all(f["ok"] for f in human.well_worn(fit(inside=9)))    # one looks in at the hem when a leg goes up
+    assert [f["what"] for f in human.well_worn(fit(skin=12)) if not f["ok"]] == ["the clothes are whole"]    # Kofi between the legs, as he was
+
+
+def test_a_garment_may_be_cut_for_both_and_keep_little_of_its_picture():
+    look = lambda gender, **worn: person.dressed(dict(dict.fromkeys(("shirt", "trousers", "shoes")), **worn), dict(gender=gender, age=.5, race=(0, 0, 1)))
+    assert look(0, shirt="tee")["shirt"].endswith("_female") and look(1, shirt="tee")["shirt"].endswith("_male")
+    both = look(1, shirt="sweater", trousers="twill")
+    assert both["picture"] == dict(shirt=0, trousers=.25) and both["bumps"] == dict(shirt=0, trousers=.35)
+
+
 def test_what_new_writes_is_understood(tmp_path):
     for n, skin in enumerate(('skin = "old_asian_male"', 'source = "' + "a1" * 16 + '"')):
         path = tmp_path / f"ann{n}.py"
