@@ -303,7 +303,7 @@ def led(head, room, st, p, nr, L, side, g):
     own = head.own(p)
     flow = Flow(st, own, side)
     flow.collar = room.collar
-    room.map = room.all if st["way"] == "fall" else room.skin
+    room.map = room.all if st.get("cut", 0) > 8 else room.skin    # long hair lies on the shoulders; a bob hangs free and is cut where it would touch them, or its ends slide outward
     way = getattr(flow, st["way"])
     flow.keen = g.normal(0, .9, n)
     top = ramp(own[:, 2], 5, 10.5)
@@ -560,11 +560,12 @@ def hair(head, room, st, opt, g):
         return X, dict(tri=tri[pick], w=w[pick], thin=thin[pick], lead=np.arange(len(X)), area=area, joint=(len(long), 17))
     X, lead, deep = led(head, room, st, p, nr, L, side, g)
     X = finish(head, room, st, X, p, lead, side, thin, g)
-    if st.get("ears") == "free":    # and what still came down on them is cut off there, above and behind
+    if st.get("ears") == "free":    # and what still came down on them is cut off there. It may reach the top of the ear, or light shows between
         v = head.own(X)
-        on = (np.abs(v[..., 0]) > 7.2) & (np.abs(v[..., 1] - .4) < 2.6) & (v[..., 2] < 4.9) & (u[:, 2] > 5.1)[:, None]
+        x = np.abs(v[..., 0])
+        on = (x > 7.2) & (np.abs(v[..., 1] - .4) < 2.6) & (v[..., 2] < np.where(x < 8.4, 3.5, 4.9)) & (u[:, 2] > 5.1)[:, None]
         X = even(X, first=np.where(on.any(1), np.maximum(np.argmax(on, 1) - 1, 1), X.shape[1] - 1) / (X.shape[1] - 1))
-    return X if st["way"] == "fall" else room.trimmed(X), dict(tri=tri, w=w, thin=thin, lead=lead, area=area)
+    return X if st.get("cut", 0) > 8 else room.trimmed(X), dict(tri=tri, w=w, thin=thin, lead=lead, area=area)
 
 
 def beard(head, room, st, opt, g):
