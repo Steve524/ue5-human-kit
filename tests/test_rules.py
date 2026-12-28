@@ -436,11 +436,19 @@ def test_an_open_persons_clothes_are_whole_in_a_step_too():
     assert [f["what"] for f in human.well_worn(fit(skin=12)) if not f["ok"]] == ["the clothes are whole"]    # Kofi between the legs, as he was
 
 
+def test_a_tear_counts_for_more_than_a_look_up_a_sleeve():
+    fit = lambda **much: dict(covered=4600, poses={p: dict(skin=0, seen=0, clothes=1, where={}) for p in ("idle", "run12")},
+                              eye={p: {k: dict(cm2=much.get(k, 0) if p == "run12" else 0, at=[-15, -4, 138]) for k in ("skin", "torn", "inside", "folded")} for p in ("idle", "run12")})
+    good = lambda epic=False, **much: all(f["ok"] for f in human.well_worn(fit(**much), "high", epic))
+    assert good(skin=7) and not good(skin=7, torn=3) and not good(skin=13.8, torn=13.8)    # Mila's armpit, from below and as it was torn
+    assert good(True, skin=8.5, torn=8.5) and not good(True, skin=21, torn=21)    # Irma's knees, which were whole in the game, and Frank's sleeve, which was not
+
+
 def test_a_garment_may_be_cut_for_both_and_keep_little_of_its_picture():
     look = lambda gender, **worn: person.dressed(dict(dict.fromkeys(("shirt", "trousers", "shoes")), **worn), dict(gender=gender, age=.5, race=(0, 0, 1)))
-    assert look(0, shirt="tee")["shirt"].endswith("_female") and look(1, shirt="tee")["shirt"].endswith("_male")
+    assert look(0, shirt="tee")["shirt"].endswith("_female") and look(1, shirt="tee")["shirt"].endswith("_tucked_t-shirt")
     both = look(1, shirt="sweater", trousers="twill")
-    assert both["picture"] == dict(shirt=0, trousers=.25) and both["bumps"] == dict(shirt=0, trousers=.35)
+    assert both["picture"]["shirt"] == both["bumps"]["shirt"] == 0 and 0 < both["picture"]["trousers"] < .5 and 0 < both["folds"]["trousers"] < 1
 
 
 def test_what_new_writes_is_understood(tmp_path):

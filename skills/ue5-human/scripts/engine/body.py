@@ -1497,8 +1497,7 @@ def put_on(name, meta, worn):
         bpy.data.objects.remove(meta.skeleton)
         meta.rig.name = meta.rig.data.name = "root"
     body.hide_set(False)
-    tri, seen = triangles(body)[0], np.zeros(len(body.data.vertices), bool)
-    seen[tri[~meta.unseen] if worn else tri] = True
+    tri, seen = triangles(body)[0], ~meta.marked if worn else np.ones(len(body.data.vertices), bool)
     flags = np.zeros((len(seen), 4), np.float32)
     flags[:, 0], flags[:, 3] = ~seen, 1
     body.data.color_attributes["Parts"].data.foreach_set("color", flags.ravel())

@@ -416,6 +416,10 @@ class Wearer:
         cut_shafts(whole)
         own = "narrow" in s.rig    # what is left out of an open person is settled before cloth is let out: only what stays has to be cleared, and just that
         s.unseen = hidden_skin(s.rig, s.body, whole) if own else None
+        if own:    # marked by points: a triangle goes only if all three of its are, so a rim round what nobody sees is drawn, and has to be cleared too
+            tri, s.marked = triangles(s.body)[0], np.ones(len(s.body.data.vertices), bool)
+            s.marked[tri[~s.unseen]] = False
+            s.unseen = s.marked[tri].all(1)
         let_out(s.rig, s.body, whole, s.unseen)
         keep_knees(s.rig, whole)
         if not own:
