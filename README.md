@@ -6,7 +6,8 @@
 
 They are Epic's MetaHumans with faces of their own, in this kit's clothes. The mannequin animations you already have just work:
 
-![The same six inside Unreal: up close, standing, walking, running](docs/unreal.jpg)
+![The same six walking, filmed inside Unreal](docs/walk.gif)
+![And running](docs/run.gif)
 
 This is a skill for coding agents such as Claude Code, Codex, Antigravity, OpenCode or Muse Code. You say who you want; the agent gives a MetaHuman a new face, skin and hair, dresses it, checks its own work and imports it, without opening the editor.
 
@@ -48,6 +49,8 @@ Your agent runs these. You can too.
 Everything about a person is in one short file, `humans/<name>.py`; the rest of that folder is made from it and stays out of git. Change a line and run `check` again: only what changed is made anew.
 
 ## Layers
+
+![Body, body with hair, clothes alone, and all together](docs/layers.jpg)
 
 Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can each be left out, so you can have a bare body, a body with hair, or the whole person. `init --quality light` makes lighter people for crowds.
 
