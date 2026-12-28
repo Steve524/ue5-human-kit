@@ -282,7 +282,7 @@ def wear(said, hair):
     def for_slot(slot):
         maps = pictures(slot)
         if slot in ("skin", "face", "back", "head"):
-            colours, numbers = dict(Tint=(1, 1, 1, 1)), dict(PoresAcross=24. if slot != "skin" else 60., Shine=.5, Rough=.9)
+            colours, numbers = dict(Tint=(1, 1, 1, 1)), dict(PoresAcross=24. if slot != "skin" else 60., PoresDeep=.85, Shine=.5, Rough=.9)
             if slot != "skin" and there(f"{WHO}_scalp.png"):
                 a = K["brought"](f"{FROM}/{WHO}_scalp.png", HOME)
                 a.set_editor_property("srgb", False)
@@ -378,7 +378,7 @@ def tones(said):
 
 
 def strand_material(part, said):
-    return worn(part, parent("M_OpenHair"), {}, {}, tones(said))
+    return worn(part, parent("M_OpenHair"), {}, {}, dict(tones(said), **(dict(Shine=.12, Rough=.55, Scatter=.2) if part == "brows" else {})))    # no other hair shades a brow, and it shone grey
 
 
 def grown(part, said):
