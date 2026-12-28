@@ -174,12 +174,13 @@ def skin(g):
 
 
 def flesh(g):
-    """Gums, tongue, teeth, and the eye behind its cornea. Dark: light hardly gets into a mouth."""
-    c, tint = g.picture("Colour", plain("colour"), "colour"), g.colour("Tint", (1, 1, 1, 1))
-    g.out(g.code("return C*T;", 3, C=(c, "RGB"), T=(tint, "")), "BASE_COLOR")
+    """Gums, tongue, teeth, and the eye behind its cornea."""
+    c, k, tint = g.picture("Colour", plain("colour"), "colour"), g.picture("Masks", plain("masks"), "masks"), g.colour("Tint", (1, 1, 1, 1))
+    g.out(g.code("return C*T*K.b;", 3, C=(c, "RGB"), T=(tint, ""), K=(k, "RGB")), "BASE_COLOR")    # shade in the colour itself: light hardly gets into a mouth, and Unreal's own misses that
     g.out(g.picture("Normal", plain("normal"), "normal"), "NORMAL")
-    for n, v, to in (("Rough", .3, "ROUGHNESS"), ("Shine", .4, "SPECULAR"), ("Deep", .5, "OPACITY")):
-        g.out(number(g, n, v), to)
+    g.out(g.code("return saturate(K.r*R);", 1, K=(k, "RGB"), R=(number(g, "Rough", 1.), "")), "ROUGHNESS")
+    g.out(g.code("return K.b*S;", 1, K=(k, "RGB"), S=(number(g, "Shine", .4), "")), "SPECULAR")
+    g.out(g.code("return K.g*D;", 1, K=(k, "RGB"), D=(number(g, "Deep", .5), "")), "OPACITY")
 
 
 def clear(g):
@@ -192,10 +193,10 @@ def clear(g):
 
 
 def shade(g):
-    """The lids' soft shadow on the eye: darkest under the upper lid, which is where the strip's picture begins."""
-    uv = g.node("TextureCoordinate")
+    """The lids' soft shadow on the eye."""
+    c = g.picture("Colour", plain("colour"), "colour")
     g.out(g.colour("Tint", (.045, .014, .010, 1)), "EMISSIVE_COLOR")
-    g.out(g.code("float up=1-smoothstep(.05,.60,UV.y), low=1-smoothstep(0,.18,1-UV.y), side=1-smoothstep(0,.14,min(UV.x,1-UV.x)); return saturate(max(up,max(low*.6,side*.7)))*A;", 1, UV=(uv, ""), A=(number(g, "Dark", .97), "")), "OPACITY")
+    g.out(g.code("return saturate(A*D);", 1, A=(c, "A"), D=(number(g, "Dark", 1.35), "")), "OPACITY")
 
 
 def lash(g):
@@ -229,7 +230,7 @@ def tresses(g, cards=False):
 BLEND, SHADING = unreal.BlendMode, unreal.MaterialShadingModel
 PARENTS = dict(
     M_OpenSkin=(skin, dict(K["SKIN"])),
-    M_OpenFlesh=(flesh, dict(shading_model=SHADING.MSM_SUBSURFACE_PROFILE)),
+    M_OpenFlesh=(flesh, dict(shading_model=SHADING.MSM_SUBSURFACE_PROFILE, two_sided=True)),    # the pupil of ICT's eye has faces that look inward
     M_OpenClear=(clear, dict(blend_mode=BLEND.BLEND_ALPHA_COMPOSITE, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)),
     M_OpenShade=(shade, dict(two_sided=True, blend_mode=BLEND.BLEND_TRANSLUCENT, shading_model=SHADING.MSM_UNLIT)),
     M_OpenLash=(lash, dict(blend_mode=BLEND.BLEND_TRANSLUCENT, two_sided=True, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)),
@@ -284,14 +285,12 @@ def wear(said, hair):
                 colours["ScalpWhich"] = (0, 1, 0, 0) if slot == "back" else (1, 0, 0, 0)
             return worn(slot, parent("M_OpenSkin"), maps, colours, numbers)
         if slot in ("mouth", "teeth", "eye"):
-            tint, rough, shine, deep = dict(mouth=((.42, .13, .11), .28, .5, .8), teeth=((.80, .74, .64), .22, .5, .5), eye=((.68, .66, .65), .5, .15, .35))[slot]
-            if "Colour" in maps and slot != "eye":
-                tint = (.85,) * 3
+            tint, rough, shine, deep = dict(mouth=((1, 1, 1), 1., .5, .8), teeth=((1, 1, 1), 1., .5, .5), eye=((.68, .66, .65), 1.1, .15, .35))[slot]
             return worn(slot, parent("M_OpenFlesh"), maps, dict(Tint=(*tint, 1)), dict(Rough=rough, Shine=shine, Deep=deep))
         if slot in ("cornea", "wet"):
             return worn(slot, parent("M_OpenClear"), {}, {}, dict(Rough=.04 if slot == "cornea" else .15, Shine=.35 if slot == "cornea" else .06))
         if slot == "shade":
-            return worn(slot, parent("M_OpenShade"), {})
+            return worn(slot, parent("M_OpenShade"), maps, {}, {} if maps else dict(Dark=0.))    # without its picture it would be a black patch
         if slot == "lash":
             return worn(slot, parent("M_OpenLash"), maps)
         if slot == "clothes":
@@ -475,6 +474,7 @@ def assembled(layers):
     bp = need(tools.create_asset(f"BP_{WHO}", HOME, unreal.Blueprint, how), "Unreal made no blueprint")
     system, tell = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem), unreal.SubobjectDataBlueprintFunctionLibrary
     root = system.k2_gather_subobject_data_for_blueprint(bp)[0]
+    layers = dict(layers, Levels=(unreal.LODSyncComponent, together(layers)))
     under, first = root, None
     for name, (kind, props) in layers.items():
         handle, why = system.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=under, new_class=kind, blueprint_context=bp))
@@ -488,6 +488,17 @@ def assembled(layers):
     follow(bp, first, [n for n, (kind, _) in layers.items() if kind is unreal.SkeletalMeshComponent and n != first])
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)
     return keep(bp)
+
+
+def together(layers):
+    """Every layer is drawn at the body's level, or cloth cut for one body lies on another."""
+    out = []
+    for n in layers:
+        c = unreal.ComponentSync()
+        c.set_editor_property("name", n)
+        c.set_editor_property("sync_option", unreal.SyncOption.DRIVE if not out else unreal.SyncOption.PASSIVE)
+        out.append(c)
+    return dict(components_to_sync=out, num_lo_ds=LEVELS, min_lod=0 if QUALITY == "high" else 1)
 
 
 def follow(bp, leader, others):
