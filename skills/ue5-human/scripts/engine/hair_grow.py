@@ -82,7 +82,7 @@ class Head:
         shared = [np.allclose(lines[0][i], lines[1][i]) for i in (0, -1)]
         for side, line in enumerate(lines):
             me = (q[:, 0] >= s.mid) == (side == 0)
-            line = smooth(np.asarray(line))
+            line = smooth(np.asarray(line), 3)
             out[me] = np.where(inside(s.round(q[me]), np.concatenate([s.edge(line, shared), close])), 1, -1) * along(q[me], line)
         return out
 
@@ -118,11 +118,14 @@ def inside(q, poly):
 
 def along(q, line):
     """How far every place is from a line."""
-    out = np.full(len(q), 9.)
-    for a, b in zip(line[:-1], line[1:]):
-        t = np.clip((q - a) @ (b - a) / max((b - a) @ (b - a), 1e-12), 0, 1)[:, None]
-        out = np.minimum(out, np.linalg.norm(q - a - t * (b - a), axis=1))
-    return out
+    q, line = (q - line[0]).astype(np.float32), (line - line[0]).astype(np.float32)
+    own, out = np.einsum("ij,ij->i", q, q), np.full(len(q), 81., np.float32)
+    for a, way in zip(line[:-1], np.diff(line, axis=0)):    # squares, multiplied out: no lists of differences
+        far = max(float(way @ way), 1e-12)
+        on = q @ way - a @ way
+        t = np.clip(on / far, 0, 1)
+        out = np.minimum(out, own - 2 * (q @ a) + a @ a - 2 * t * on + t * t * far)
+    return np.sqrt(np.maximum(out, 0)).astype(float)
 
 
 class Room:
@@ -230,11 +233,11 @@ def even(X, L=None, first=None):
 def locks(p, many, side, g):
     """Which strand leads each: `many` leaders spread by chance, and the nearest one on the same side of the parting."""
     lead = g.choice(len(p), min(many, len(p)), replace=False)
-    out = np.empty(len(p), int)
+    q = np.concatenate([p - p.mean(0), side[:, None]], 1).astype(np.float32)    # the side counts as a place a metre off
+    c, out = q[lead], np.empty(len(p), int)
+    cc = (c * c).sum(1)
     for i in range(0, len(p), 4000):
-        q = p[i:i + 4000]
-        d = ((q[:, None] - p[lead][None]) ** 2).sum(2) + (side[i:i + 4000, None] != side[lead][None]) * 1.
-        out[i:i + 4000] = lead[np.argmin(d, 1)]
+        out[i:i + 4000] = lead[np.argmin(cc - 2 * (q[i:i + 4000] @ c.T), 1)]
     return out
 
 
@@ -597,16 +600,16 @@ def painted(head, line, picture):
     t = np.linspace(0, 1, 60)
     if picture is None:
         return t * 0
-    line, v = even(line[None], 60)[0], np.arange(-.011, .0085, .0005)
+    line, v = even(line[None], 60)[0], np.arange(-.011, .0145, .0005)
     q = (line[:, None] + np.array((0, 0, 1)) * v[None, :, None]).reshape(-1, 3).astype(np.float32)
     tri, w, _ = nearest(head.P.astype(np.float32), head.T, q)
     dark = 1 - sample(picture, (head.uv[tri] * w[..., None]).sum(1)).mean(1).reshape(60, -1)
-    dark = np.clip(dark - np.median(dark) - .25 * (dark.max() - np.median(dark)), 0, None) * ramp(np.abs(v), .0115, .008)    # what is clearly darker than the skin round it
+    dark = np.clip(dark - np.median(dark) - .25 * (dark.max() - np.median(dark)), 0, None) * ramp(v, -.0115, -.008) * ramp(v, .0145, .0115)    # what is clearly darker than the skin round it
     much = dark.sum(1)
     if (much > .3 * much.max()).mean() < .5 or dark.max() < .12:
         return t * 0
     fit = np.polynomial.Polynomial.fit(t, (dark * v).sum(1) / np.maximum(much, 1e-6), 2, w=np.sqrt(much))
-    return np.clip(fit(t), -.007, .005)
+    return np.clip(fit(t), -.007, .010)
 
 
 def brows(head, room, st, opt, g, picture=None):
