@@ -132,7 +132,9 @@ def scene():
         eye = spawn(unreal.SceneCapture2D, tag=f"eye{n}").capture_component2d
         film = unreal.RenderingLibrary.create_render_target2d(world, WIDE, HIGH, unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
         for k, v in dict(texture_target=film, capture_source=unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR, post_process_settings=fixed, capture_every_frame=False, capture_on_movement=False,
-                         always_persist_rendering_state=True).items():    # light and edges settle over frames
+                         always_persist_rendering_state=True,    # light and edges settle over frames
+                         # as in a game, but off in a capture unless one asks: without it the shadow hair throws is grain, one stray ray for every pixel, new in each frame
+                         show_flag_settings=[unreal.EngineShowFlagsSetting(show_flag_name="TemporalAA", enabled=True)]).items():
             eye.set_editor_property(k, v)
     blueprint = unreal.load_asset(BLUEPRINT)
     if not blueprint:
