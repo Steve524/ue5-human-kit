@@ -224,7 +224,7 @@ def tresses(g, cards=False):
         s, l, depth = (a, "Seed"), (a, "U"), g.node("Constant", r=1.)
     g.link(g.code("return saturate(M+(S-.5)*V);", 1, M=(melanin, ""), S=s, V=(number(g, "Uneven", .22), "")), "", own, "Melanin")
     g.link(g.code("return saturate(R*(.8+.4*frac(S*7.3)));", 1, R=(redness, ""), S=s), "", own, "Redness")
-    g.out(g.code("float w=step(frac(S*13.7+.31),W); return lerp(C*lerp(.72,1,smoothstep(0,.25,L)),float3(.62,.60,.57),w)*P;", 3, C=(own, ""), S=s, W=(white, ""), L=l, P=(depth, "")), "BASE_COLOR")
+    g.out(g.code("float w=step(frac(S*13.7+.31),W); return lerp(C*lerp(.72,1,smoothstep(0,.25,L)),float3(.30,.28,.26),w)*P;", 3, C=(own, ""), S=s, W=(white, ""), L=l, P=(depth, "")), "BASE_COLOR")
     g.out(g.code("return R+(S-.5)*.08;", 1, R=(number(g, "Rough", .38), ""), S=s), "ROUGHNESS")
     g.out(number(g, "Shine", .5), "SPECULAR")
     g.out(number(g, "Scatter", .6), "METALLIC")    # in hair this pin is how much light goes from strand to strand
@@ -266,7 +266,9 @@ def worn(slot, material, maps, colours=(), numbers=()):
 
 
 def dye(said):
-    """The hair's colour for the skin between it, by Unreal's own rule (GetHairColorFromMelanin)."""
+    """The hair's colour for the skin between it, by Unreal's own rule (GetHairColorFromMelanin), if hair.py has not said it."""
+    if "scalp_colour" in said:
+        return tuple(said["scalp_colour"])
     t = tones(said)
     m, r = -math.log(max(1 - t["Melanin"], .0001)), t["Redness"]
     own = [math.exp(-6.1 * math.sqrt(m * (e * (1 - r) + p * r))) for e, p in ((.506, .343), (.841, .733), (1.653, 1.924))]
