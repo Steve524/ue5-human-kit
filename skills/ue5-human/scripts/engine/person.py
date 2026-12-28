@@ -13,14 +13,15 @@ import numpy as np
 
 EYES = np.array((0, -.1100, 1.6655))    # between the fronts of the eyes, on everybody, in metres
 
-# name: (where it lies in packs/, its weave, how much too big it is cut, how deep its hem is, whatever else it needs)
+# name: (where it lies in packs/, or where a woman's and where a man's does, its weave, how much too big it is cut, how deep its hem is, whatever else it needs)
+# picture and bumps: how much of the garment's own photograph and of its relief is kept, 0 to 1. longer: metres added to its length.
 SHIRTS = dict(
-    tee=("shirts01/clothes/joepal_crude_t-shirt_female", "pique", .03, .012, dict(seams=dict(shirt=0))),
+    tee=(("shirts01/clothes/joepal_crude_t-shirt_female", "shirts01/clothes/elvs_crude_t-shirt_male"), "pique", .03, .012, dict(seams=dict(shirt=0), longer=.05)),
     polo=("shirts01/clothes/namuhekam_male_polo_shirt", "pique", .035, .015, dict(seams=dict(shirt=.45), bumps=dict(shirt=0))),
     flannel=("shirts02/clothes/elvs_male_shirt_untucked_bd1", "flannel", .075, .010, dict(buttons=True, plaid=.080, plaid_line=True, button=(.30, .26, .20))),
     button_up=("shirts02/clothes/elvs_male_shirt_untucked_bd1", "twill", .075, .010, dict(buttons=True, button=(.30, .28, .24))),
     knit=("shirts02/clothes/mindfront_knitted_sweater_01", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0))),
-    sweater=("shirts02/clothes/janexx_old_female_sweater", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0))),
+    sweater=("shirts02/clothes/janexx_old_female_sweater", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0), picture=dict(shirt=0), bumps=dict(shirt=0))),    # its own picture has patches and a fox
     fisherman=("shirts01/clothes/toigo_fisherman_sweater", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0))),
     blouse=("shirts03/clothes/elvs_ruffle_sleeve_peasant_blouse_1", "pique", .05, .012, dict(seams=dict(shirt=0))),
 )
@@ -29,7 +30,7 @@ TROUSERS = dict(
     bootcut_jeans=("pants02/clothes/elvs_jeans_bootcut", "denim", .05, .016),
     slim_jeans=("pants02/clothes/punkduck_female_tight_jeans", "denim", .02, .014),
     cargo=("pants01/clothes/cortu_cargo_pants", "twill", .04, .02),
-    twill=("pants02/clothes/mindfront_male_trousers_1", "twill", .03, .02),
+    twill=("pants02/clothes/mindfront_male_trousers_1", "twill", .03, .02, dict(picture=dict(trousers=.25), bumps=dict(trousers=.35))),    # it shows old jeans, creased dark at the shins
     worn_jeans=("pants02/clothes/mindfront_female_trousers_1", "twill", .03, .02),
 )
 SHOES = dict(
@@ -299,14 +300,22 @@ def worn_too(names, hair):
     return list(names)
 
 
+def cut_for(path, body):
+    """Some garments are cut for women and for men."""
+    return path if isinstance(path, str) else path[body["gender"] >= .5]
+
+
 def dressed(out, body):
     """The names of the clothes looked up in the wardrobe. A garment that is None is left off, here and in cloth, slack and hem."""
     out = dict(out, skin=skin_of(body), body=body)
     cloth, slack, hem, more = {}, {}, {}, {}
     if out["shirt"] is not None:
         out["shirt"], cloth["shirt"], slack["shirt"], hem["shirt"], more = pick(SHIRTS, out["shirt"], "shirt")
+        out["shirt"] = cut_for(out["shirt"], body)
     if out["trousers"] is not None:
-        out["trousers"], cloth["trousers"], slack["trousers"], hem["trousers"] = pick(TROUSERS, out["trousers"], "trousers")
+        out["trousers"], cloth["trousers"], slack["trousers"], hem["trousers"], *too = pick(TROUSERS, out["trousers"], "trousers")
+        for k, v in (too[0] if too else {}).items():
+            more = {**more, k: {**more.get(k, {}), **v}}
     if out["shoes"] is not None:
         out["shoes"] = pick(SHOES, out["shoes"], "shoes")
     return {**more, **out, "cloth": cloth, "slack": {**slack, **out.get("slack", {})}, "hem": hem}

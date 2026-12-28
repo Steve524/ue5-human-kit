@@ -759,14 +759,16 @@ def save_tile(name, sheet, colour, slope, masks):
     paint.save(OUT, f"{WHO}_{name}_masks", m if len(m) <= 2048 else (m[::2, ::2] + m[1::2, ::2] + m[::2, 1::2] + m[1::2, 1::2]) / 4)
 
 
-def toned(skin, tone, P, skins, uv):
-    """The body's picture brought to the face's tone, its own spots and veins kept. Done twice it changes nothing more."""
+def toned(skin, tone, P, skins, uv, bare):
+    """The body's picture brought to the face's tone, its own spots and veins kept, and what is painted on it that is no skin (bare: 1 skin, 0 not). Done twice it changes nothing more."""
     size = len(skin)
     at, seen = draw((uv.reshape(-1, 2) * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), P[skins].reshape(-1, 3).astype(np.float32))
-    slow = blur(np.concatenate([skin * seen[..., None], seen[..., None]], 2).astype(np.float32), size / 2048 * 40)
+    bare = (bare * seen)[..., None]
+    slow = blur(np.concatenate([skin * bare, bare], 2).astype(np.float32), size / 2048 * 40)
     slow = slow[..., :3] / np.maximum(slow[..., 3:], 1e-3)
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
-    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen], 0)) ** .15, skin).astype(np.float32)
+    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** .15, skin).astype(np.float32)
+    done = done * bare + skin * (1 - bare)
     return spread(done, seen, 16)    # or its old colour shines through at every seam
 
 
@@ -944,7 +946,7 @@ def main():
     src.corners = corners_of(src.o, "src")
     surveyed(plain, src)
     path = os.path.join(OUT, WHO + "_skin_colour.png")
-    skin = toned(paint.to_light(pixels(path)), src.jaw * src.gain * TONE["light"], P, skins, skin_uv)
+    skin = toned(paint.to_light(pixels(path)), src.jaw * src.gain * TONE["light"], P, skins, skin_uv, ease(.05, .6, pixels(os.path.join(OUT, WHO + "_skin_masks.png"))[..., 1]))    # no light goes into cloth
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
     tri, b, _ = nearest(P.astype(np.float32), skins.astype(np.int32), p[:SKIN].astype(np.float32))
     beside = sample(blur(skin, 8), (skin_uv[tri] * b[..., None]).sum(1))

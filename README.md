@@ -71,7 +71,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can ea
 ```sh
 pip install numpy hypothesis pytest
 python -m pytest tests                                            # rules, in seconds
-python tests/faults.py <blender> humans/irma humans/irma.py       # puts faults into a finished person: are they found?
+python tests/faults.py <blender> humans/kofi humans/kofi.py       # puts faults into a finished person: are they found?
 sh native/build.sh                                                # after a change to native/
 ```
 

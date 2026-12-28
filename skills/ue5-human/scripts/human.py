@@ -781,8 +781,8 @@ def stamps_meta(have, who, spec):
         first = f.read().split(b"# --- dress ---")[0]    # its part for this stage
     person, looks = spec["person"], there(UNREAL, "meta_looks.py")
     body = stamp(said([version(have), *(person[k] for k in ("preset", "face", "skin", "eyes", "body"))]), first, *looks)
-    outfit = stamp(body.encode(), said(spec["body_is"]), *there(ENGINE, "body.py", "metahuman.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
-    accessories = stamp(outfit.encode(), said(person["accessories"]), *there(ENGINE, "accessories.py", "metahuman.py", "mesh.py"))
+    outfit = stamp(body.encode(), said(spec["body_is"]), *there(ENGINE, "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    accessories = stamp(outfit.encode(), said(person["accessories"]), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
     dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py"), *looks)
     return dict(body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
 
@@ -813,11 +813,18 @@ def fits(fit, quality):
 HOLE = dict(skin=3, inside=3, folded=6)    # square centimetres in one place, from the side where most of it is seen
 
 
-def whole(fit):
-    """Whether the clothes look whole on somebody who stands: points of skin alone do not tell a hole, nor a flap that is folded over itself."""
-    names, seen = dict(skin="bare skin", inside="the inside of the cloth", folded="a fold over itself in the trousers"), fit["eye"]["idle"]
-    bad = [f"{names[k]}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in HOLE if seen[k]["cm2"] > HOLE[k]]
-    return dict(what="the clothes are whole", ok=not bad, says="standing, seen from all round: " + ("; ".join(bad) + " (cm from between the feet: to their left, back, up)" if bad else "no hole and no flap"))
+def whole(fit, moving=()):
+    """Whether the clothes look whole on somebody who stands: points of skin alone do not tell a hole, nor a flap that is folded over itself. moving: more poses, in which bare skin counts."""
+    names, bad = dict(skin="bare skin", inside="the inside of the cloth", folded="a fold over itself in the trousers"), []
+    for pose, kinds in {**{p: ["skin"] for p in moving}, "idle": HOLE}.items():
+        seen = fit["eye"][pose]
+        bad += [f"{names[k]} in {pose}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in kinds if seen[k]["cm2"] > HOLE[k]]
+    return dict(what="the clothes are whole", ok=not bad, says=("standing and moving" if moving else "standing") + ", seen from all round: " + ("; ".join(bad) + " (cm from between the feet: to their left, back, up)" if bad else "no hole and no flap"))
+
+
+def well_worn(fit):
+    """Both, for an open person, whose clothes have to be whole in every step as well."""
+    return [fits(fit, "high"), whole(fit, [p for p in fit["eye"] if p != "rest"])]
 
 
 def staged(stages, was, now, done, log):
@@ -905,17 +912,17 @@ def stamps_open(have, who, spec):
     """What each stage depends on."""
     code = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
     said = lambda *what: json.dumps(what, sort_keys=True).encode()
-    body = stamp(said(spec["body_is"]), *code(ENGINE, "body.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    body = stamp(said(spec["body_is"]), *code(ENGINE, "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
     with open(person_file(who), "rb") as f:
         marks = re.search(rb"^marks\s*=.*?(?=^\S*\s*=|\Z)", f.read(), re.M | re.S)    # they hold rules, which said.py cannot write down
     head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion"))), marks[0] if marks else b"", *code(ENGINE, "face.py", "ict.py", "sources.py"))
     hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py"))
     dress = stamp(hair.encode(), said(version(have), have.get("quality", "high")), *code(UNREAL, "open_build.py", "import_person.py"))
-    return dict(body=body, head=head, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py", "poses.py")))
+    return dict(body=body, head=head, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
 
 
-def judged_open(who, spec, quality, came):
-    """PASS or FAIL for what came out in Unreal. came: <who>_unreal.json."""
+def judged_open(who, spec, quality, came, fit=None):
+    """PASS or FAIL for what came out in Unreal. came: <who>_unreal.json. fit: <who>_fit.json, if they wear anything."""
     worn = any(spec["body_is"][k] for k in ("shirt", "trousers", "shoes"))
     wanted = ["Body", *["Outfit"] * worn, *(k.capitalize() for k, v in spec["open"]["hair"].items() if v and (quality == "high" or k == "hair" and v["style"] != "buzz"))]
     lacking = [n for n in wanted if n not in came["layers"]]
@@ -924,7 +931,7 @@ def judged_open(who, spec, quality, came):
     return [dict(what="layers", ok=not lacking, says="the blueprint has " + ", ".join(came["layers"]) if not lacking else "the blueprint lacks " + ", ".join(lacking)),
             dict(what="expressions", ok=came["morphs"] is None or came["morphs"] >= 53, says=f"{came['morphs']} morph targets, at least 53 wanted" if came["morphs"] is not None else "this Unreal cannot count them"),
             dict(what="triangles", ok=0 < many <= MOST[quality], says=f"{many} at the finest level, without the hair; at most {MOST[quality]}"),
-            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5]))]
+            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *(well_worn(fit) if fit else [])]
 
 
 def check_open(o, have, path, spec):
@@ -957,7 +964,7 @@ def check_open(o, have, path, spec):
     write_credits(out, o.who, lines)
     print("measuring")
     blender(have, "measure.py", log("measure"), out, path, str(MOST["high"]))
-    found = [*(f for f in load(os.path.join(out, "measured.json")) if f["what"] != "triangles"), *judged_open(o.who, spec, quality, load(name("_unreal.json"))), credited(lacking)]
+    found = [*(f for f in load(os.path.join(out, "measured.json")) if f["what"] != "triangles"), *judged_open(o.who, spec, quality, load(name("_unreal.json")), load(name("_fit.json")) if os.path.exists(name("_fit.json")) else None), credited(lacking)]
     save(os.path.join(out, "measured.json"), found)
     save(done, dict(was, checked=now["checked"]))
     verdict(found)

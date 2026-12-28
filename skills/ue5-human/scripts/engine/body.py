@@ -1,7 +1,8 @@
 """Makes a person's body: a MakeHuman body in MakeHuman community clothes, standing exactly as Unreal's mannequin does so its animations fit.
-The clothes are hung on it by a cloth simulation. It has no head worth keeping: head.py gives it one.
+The clothes are hung on it by a cloth simulation. It has no head worth keeping: face.py gives it one.
 
 Run by human.py: blender -b -P body.py -- <assets folder> <out folder> <person file> [<bare body of a MetaHuman, .fbx>]
+An open person's body is whole, feet and all, in painted underwear, for everything they wear can be taken off.
 Writes <who>_body.blend, the maps of skin, clothes and shoes, and <who>_body.json, what the materials need to know.
 
 Slot 0 is skin and slot 1 is shirt and trousers, with textures of the person's own: a sheet of skin and one of clothes, the shirt on the top three fifths and the
@@ -20,7 +21,6 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
-from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -219,9 +219,8 @@ def subdivide(o, levels):
     bpy.ops.object.modifier_apply(modifier="Smooth")
 
 
-def spread_skin(uv, faces, loops_of, whole):
-    """MakeHuman's skin layout with the face made bigger, so it gets half of the sheet. uv per corner; loops_of: corners of each face. whole: the body has its feet, and the
-    head is not to be seen: there the feet get the room."""
+def spread_skin(uv, faces, loops_of):
+    """MakeHuman's skin layout, with more room for the feet and less for the head, which is not to be seen. uv per corner; loops_of: corners of each face."""
     root = {}
 
     def find_(k):
@@ -245,13 +244,11 @@ def spread_skin(uv, faces, loops_of, whole):
         u, v = uv[ls, 0], uv[ls, 1]
         if u.max() > .93 and v.max() - v.min() > .4:  # the head
             out[ls, 0] = np.interp(u, [.635, .79, 1.0], [.505, .64, .998])
-            out[ls, 1] = np.interp(v, [.145, .365, .605, .825], [.30, .50, .82, .996] if whole else [.004, .25, .75, .996])
+            out[ls, 1] = np.interp(v, [.145, .365, .605, .825], [.30, .50, .82, .996])
         elif v.max() < .22 and u.min() > .36 and u.max() < .80:  # hands
             out[ls, 0], out[ls, 1] = u - .37, v
-        elif v.max() < .22 and u.max() < .40 and whole:
+        elif v.max() < .22 and u.max() < .40:  # feet
             out[ls, 0], out[ls, 1] = .51 + u * 1.25, .01 + v * 1.25
-        elif v.max() < .22 and u.max() < .40:  # what is left of the feet
-            out[ls, 0], out[ls, 1] = .45 + u * .08, .02 + v * .2
         elif u.min() > .70 and v.max() < .2:  # the tongue
             out[ls, 0], out[ls, 1] = .44 + (u - .74) * .3, .10 + v * .3
         else:
@@ -396,31 +393,6 @@ def thin(o, weight, target):
     o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
     o.data.update()
     print("THIN", o.name, total, "->", sum(len(f.vertices) - 2 for f in o.data.polygons), "put back", far)
-
-
-def slim(skin):
-    """Fewer triangles in the skin: most of what clothes cover, half of the rest, none of the hands."""
-    whole = sum(f.area for f in skin.data.polygons)
-
-    def look():
-        hidden = np.array([c.color[0] for c in skin.data.color_attributes["Parts"].data]) > .97
-        ring = np.array([e.vertices for e in skin.data.edges])
-        inside = hidden.copy()  # not where it meets skin that shows
-        for i, k in ((0, 1), (1, 0)):
-            inside[ring[~hidden[ring[:, k]], i]] = False
-        return hidden, inside
-
-    def cut(which, keep):
-        count = sum(len(f.vertices) - 2 for f in skin.data.polygons)
-        mine = sum((len(f.vertices) - 2) * bool(which[list(f.vertices)].all()) for f in skin.data.polygons)
-        thin(skin, which.astype(float), int(count - mine * (1 - keep)))
-    cut(look()[1], .12)
-    p = places(skin)
-    cut(~(look()[0] | ((abs(p[:, 0]) > .44) & (p[:, 2] < 1.09))), .5)
-    left = sum(f.area for f in skin.data.polygons) / whole  # and it has to be nearly all there
-    print("SLIM", skin.name, "keeps", round(left, 3), "of its surface")
-    if not .96 < left < 1.04:
-        raise SystemExit("slim() has eaten part of the body: not publishing this one")
 
 
 def tuck(shirt, deep=.035):
@@ -701,8 +673,8 @@ def flats(o):
     return out
 
 
-def paint_clothes(name, spec, made, meta=None):
-    """made: {part: (what is worn, its fine folded twin, the folder it came from)}. On a MetaHuman no fold is painted into an armpit or between the legs."""
+def paint_clothes(name, spec, made, meta):
+    """made: {part: (what is worn, its fine folded twin, the folder it came from)}. No fold is painted into an armpit or between the legs."""
     size = paint.SIZE
     colour = np.full((size, size, 4), (.16, .16, .16, 1), np.float32)
     normal = np.full((size, size, 3), (.5, .5, 1), np.float32)
@@ -755,11 +727,10 @@ def paint_clothes(name, spec, made, meta=None):
         folds = np.stack([(f * T).sum(2) / z, (f * B).sum(2) / z], 2) * (seen * np.clip(1 - 1.5 * shared, 0, 1))[..., None]
         metres = np.stack([fine[..., 0] * mu, fine[..., 1] * mv], 2)
         fine[..., 8] *= np.clip(1 - 1.5 * shared, 0, 1)
-        if meta:    # crumpled while the arm hung there: let out and drawn open by a run it looks torn, however smooth the cloth itself is
-            calm = np.zeros(seen.shape, np.float32)
-            calm[seen] = meta.calm(fine[..., 2:5][seen])
-            folds *= calm[..., None]
-            fine[..., 8] *= calm
+        calm = np.zeros(seen.shape, np.float32)    # crumpled while the arm hung there: let out and drawn open by a run it looks torn, however smooth the cloth itself is
+        calm[seen] = meta.calm(fine[..., 2:5][seen])
+        folds *= calm[..., None]
+        fine[..., 8] *= calm
         at = np.concatenate([fine[..., :5], folds, fine[..., 8:12], metres], 2)
         files = maps(folder) if folder else {}
         rgb, slope, mask = paint.cloth(at, seen, files.get("diffuse"), files.get("normalmap"), spec, part)
@@ -807,14 +778,21 @@ def padded(flesh, trousers, shirt):
     return o
 
 
-def tidy(done, kinds, tucked, whole):
-    """Fixes what shows through what, once everything has its final shape. whole: leave the skin alone, all of it is to stay."""
+def over_the_waist(shirt, trousers):
+    p = places(shirt)
+    hem, turn = hemline(p)
+    shirt.data.vertices.foreach_set("co", wear.over_it(p, (p[:, 2] < hem[turn(p)] + .06) & (abs(p[:, 0]) < .24), tree_of(trousers), 1.).astype(np.float32).ravel())
+    shirt.data.update()
+
+
+def tidy(done, kinds, tucked):
+    """Takes away what trousers have too much under a shirt, once everything has its final shape."""
     part = dict(zip(kinds, done))
-    body, shirt, trousers = part["skin"], part.get("shirt"), part.get("trousers")
+    shirt, trousers = part.get("shirt"), part.get("trousers")
     if shirt and trousers and not tucked:  # nothing of the trousers is left a hand's width above the shirt's hem
         p, s = places(trousers), places(shirt)
         hem, turn = hemline(s)
-        left = .09 if whole else .045    # a raised thigh lifts the shirt of a heavy man, and one looks in past the waistband
+        left = .09    # a raised thigh lifts the shirt of a heavy man, and one looks in past the waistband
         gone = p[:, 2] > hem[turn(p)] + left
         bm = bmesh.new()
         bm.from_mesh(trousers.data)
@@ -831,40 +809,6 @@ def tidy(done, kinds, tucked, whole):
                 p[i] -= np.array(n) * (out + deep)
         trousers.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         trousers.data.update()
-    cloths = [o for o in (shirt, trousers) if o]
-    if whole or not cloths:
-        return
-    trees = [tree_of(o) for o in cloths]
-    b = body.data
-    parts = b.color_attributes["Parts"].data
-    told = np.array([c.color[0] for c in parts]) > .5
-    under = np.zeros(len(b.vertices), bool)
-    for v in b.vertices:
-        under[v.index] = any(t.ray_cast(v.co, v.normal, .06)[0] or t.ray_cast(v.co, -v.normal, .014)[0] for t in trees)
-    edges = np.array([e.vertices for e in b.edges])
-    for o, t in zip(cloths, trees):  # well away from any opening nothing may show, however an arm is lifted
-        ends = rims(o, 9)
-        near = KDTree(max(1, len(ends)))
-        for i in ends:
-            near.insert(o.data.vertices[i].co, i)
-        near.balance()
-        for v in b.vertices:
-            if not under[v.index] and v.co.z < 1.42 and near.find(v.co)[2] > .05 and (t.find_nearest(v.co, .035)[0] is not None):
-                under[v.index] = True
-    safe = under.copy()  # not the last row of skin before an opening, or a gap shows at the collar
-    for i, k in ((0, 1), (1, 0)):
-        safe[edges[~under[edges[:, k]], i]] = False
-    seen = np.nonzero(~under & ~told)[0]
-    tree = KDTree(len(seen))
-    for i, k in enumerate(seen):
-        tree.insert(b.vertices[k].co, i)
-    tree.balance()
-    for v, c in zip(b.vertices, parts):
-        hide = safe[v.index] or (told[v.index] and tree.find(v.co)[2] > (.07 if 1.36 < v.co.z and abs(v.co.x) < .15 else .025))
-        if hide and .80 < v.co.z < 1.25:  # a hem above a low waistband: skin there, or one looks through the person
-            hide = any(t.ray_cast(v.co, v.normal, .12)[0] or t.ray_cast(v.co, -v.normal, .02)[0] for t in trees)
-        c.color = (float(hide), *c.color[1:])
-    print("TIDY hidden", int(told.sum()), "->", int(sum(c.color[0] > .5 for c in parts)))
 
 
 def hems(o, deep=.012, thick=.0022):
@@ -1035,12 +979,44 @@ def smooth_part(shirt, which, turns, lift=0.):
     shirt.data.update()
 
 
-def plain_chest(o):
-    """An open person's skin can be seen with nothing on: the chest is smooth."""
+def hold(o, w, only=""):
+    """Gives the points of a mesh their weights, w, one row a point: of all its bones, or of those whose name begins so."""
+    for i, g in enumerate(o.vertex_groups):
+        if g.name.startswith(only):
+            g.remove([int(v) for v in np.nonzero(w[:, i] <= .004)[0]])
+            for v in np.nonzero(w[:, i] > .004)[0]:
+                g.add([int(v)], float(w[v, i]), "REPLACE")
+
+
+def even_pulls(o, turns=10):
+    """MakeHuman lets one point go with one leg and the next with the other: in a run the skin stood between the thighs like a web, outside the trousers, and cloth lost
+    hold of the shoulders. Here one limb goes over into the next little by little. The hands keep theirs."""
+    w, names = wear.pulls(o)
+    hand = w[:, [i for i, n in enumerate(names) if n.startswith(("hand", "thumb", "index", "middle", "ring", "pinky"))]].sum(1) > .02
+    e, p = np.array([e.vertices for e in o.data.edges]), places(o)
+    fork = (abs(p[:, 0]) < .10) & (abs(p[:, 2] - .85) < .10)
+    w = soft(soft(w, e, turns, still=hand), e, 3 * turns, still=~fork)
+    w = limit(w.astype(np.float32), 8)
+    hold(o, w)
+
+
+def plain_chest(o, man):
+    """No nipples, on the skin or through a shirt: a woman's chest as a plain top holds it, and a man's flat, for MakeHuman's comes to a point."""
     uv, v = np.zeros((len(o.data.vertices), 2)), np.empty(len(o.data.loops), np.int32)
     o.data.loops.foreach_get("vertex_index", v)
     uv[v] = corners(o, "Old")
-    smooth_part(o, paint.step(1, .5, np.min([np.hypot(*(uv - at).T) for at in paint.NIPPLES], 0) / .045), 30)
+    far, p, wide = np.min([np.hypot(*(uv - at).T) for at in paint.NIPPLES], 0), places(o), .050 if man else .024
+    tri, area = triangles(o)[0], np.zeros(len(p))
+    np.add.at(area, tri, np.linalg.norm(np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]]), axis=1)[:, None])
+    front, out = np.nonzero(far < .20)[0], p.copy()
+    for i in np.nonzero(far < .115)[0]:    # laid on the plane that fits what is round it, not on the mean of its neighbours: the mesh is so fine at the tip that that stays
+        d = p[front] - p[i]
+        k = area[front] * np.exp(-(d ** 2).sum(1) / wide ** 2) * (d[:, 0] * p[i, 0] > -p[i, 0] ** 2)
+        a = np.stack([np.ones(len(d)), d[:, 0], d[:, 2]], 1)
+        out[i, 1] += np.linalg.solve((a * k[:, None]).T @ a, (a * k[:, None]).T @ d[:, 1])[0]
+    k = paint.step(.110, .050, far) if man else paint.step(.080, .030, far)
+    o.data.vertices.foreach_set("co", (p + (out - p) * k[:, None]).astype(np.float32).ravel())
+    o.data.update()
 
 
 def finish_shirt(name, spec, shirt, wide):
@@ -1057,7 +1033,7 @@ def finish_shirt(name, spec, shirt, wide):
 def paint_skin(name, spec, body):
     v, l = triangles(body)
     f, i = v.ravel(), l.ravel()
-    values = np.concatenate([corners(body, "Old")[i], read(body, "Mean")[f], places(body)[f]], 1).astype(np.float32)
+    values = np.concatenate([corners(body, "Old")[i], read(body, "Mean")[f], places(body)[f], wear.in_arm(*wear.pulls(body))[f, None]], 1).astype(np.float32)
     at = draw(corners(body, "UVMap")[i] * paint.SIZE, np.arange(len(f)).reshape(-1, 3), (paint.SIZE, paint.SIZE), values)
     paint.skin(OUT, name, at, spec, maps(find(spec["skin"]))["diffuse"])
 
@@ -1098,26 +1074,15 @@ def make(name, spec, humans, targets):
         folder = find(path)
         o = humans.add_mhclo_asset(sorted(glob.glob(os.path.join(folder, "*.mhclo")))[0], body, asset_type="Clothes", subdiv_levels=0)
         parts.append((o, slot, folder))
-    # Which skin do the clothes cover? The clothes say so by adding masks.
-    covered = np.zeros(len(body.data.vertices), bool)
-    shod = np.zeros(len(body.data.vertices), bool)  # inside the shoes, which never come off
-    shoes = spec["shoes"] and os.path.basename(spec["shoes"]).split("_", 1)[1]
-    for m in list(body.modifiers):
+    for m in list(body.modifiers):    # with which the clothes would take away the skin under them
         if m.type == "MASK" and m.name != "Hide helpers":
-            g = body.vertex_groups.get(m.vertex_group)
-            if g:
-                for v in body.data.vertices:
-                    if any(x.group == g.index and x.weight > .5 for x in v.groups):
-                        covered[v.index] = True
-                        shod[v.index] |= bool(shoes) and shoes in g.name
             body.modifiers.remove(m)
     # Freeze the shape keys and drop the helper geometry.
     flesh = np.zeros(len(body.data.vertices), bool)
     g = body.vertex_groups["body"].index
     for v in body.data.vertices:
         flesh[v.index] = any(x.group == g for x in v.groups)
-    opened = "face" in spec
-    keep = flesh if opened else flesh & ~shod    # there everything can be taken off
+    opened = not BARE
     if body.data.shape_keys:
         bpy.context.view_layer.objects.active = body
         body.shape_key_add(name="all", from_mix=True)
@@ -1148,7 +1113,7 @@ def make(name, spec, humans, targets):
                     e.tail.x -= sign * narrow * 100
         bpy.ops.object.mode_set(mode="OBJECT")
 
-    meta = metahuman.Meta(BARE[0], skeleton) if BARE else None
+    meta = metahuman.Meta(BARE[0], skeleton) if BARE else None    # or the open person's own, as soon as their body is finished
     done, kinds, worn = [], [], {}
     tucked = bool(spec["shirt"]) and "tucked" in spec["shirt"] and "untucked" not in spec["shirt"]
     for o, slot, folder in [(body, "skin", None), *parts]:
@@ -1167,7 +1132,6 @@ def make(name, spec, humans, targets):
                 closer = np.clip((q[:, 2] - .085) / .03, 0, 1) * .30
                 q[mine, :2] += (middle - q[mine, :2]) * closer[mine, None]
         if o is body:
-            flags[:, 0] = covered
             e = np.array([x.vertices for x in o.data.edges])
             e = e[flesh[e].all(1)]
             feet = np.concatenate([q[e[:, 0]] * (1 - t) + q[e[:, 1]] * t for t in np.linspace(0, 1, 6)])    # its points alone are too few to measure
@@ -1187,6 +1151,8 @@ def make(name, spec, humans, targets):
             pulls *= (1 - stiff)[:, None]
             for s, sign in (("_l", 1), ("_r", -1)):
                 pulls[:, names.index("calf_twist_01" + s)] += stiff * (q[:, 0] * sign > 0)
+        if opened and o is not body:
+            by_collarbone(pulls, names, q, skeleton)
         pulls = limit(pulls)
         for i in range(len(names)):
             for v in np.nonzero(pulls[:, i] > .004)[0]:
@@ -1199,23 +1165,24 @@ def make(name, spec, humans, targets):
             bm = bmesh.new()
             bm.from_mesh(o.data)
             bm.verts.ensure_lookup_table()
-            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(~keep)[0]], context="VERTS")
+            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(~flesh)[0]], context="VERTS")
             bm.to_mesh(o.data)
             bm.free()
             old = corners(o, "UVMap")
             o.data.uv_layers.new(name="Old")
             o.data.uv_layers["Old"].data.foreach_set("uv", old.ravel())
-            new = spread_skin(old, [tuple(f.vertices) for f in o.data.polygons], [tuple(f.loop_indices) for f in o.data.polygons], opened)
+            new = spread_skin(old, [tuple(f.vertices) for f in o.data.polygons], [tuple(f.loop_indices) for f in o.data.polygons])
             o.data.uv_layers["UVMap"].data.foreach_set("uv", new.astype(np.float32).ravel())
             o.data.uv_layers.active = o.data.uv_layers["UVMap"]
             first = len(o.data.vertices)
             subdivide(o, 1)
             if meta:
                 meta.shift(o)
-            elif opened:    # its shape is finished before anything is hung on it
-                plain_chest(o)
+            else:    # its shape is finished before anything is hung on it
+                even_pulls(o)
+                plain_chest(o, b["gender"] >= .5)
                 was, (edge, half) = places(o), spec["shoulders"]
-                settle_shoulders(name, dict(spec, shoulders=(edge, half - .010)), [o], ["skin"], skeleton)    # that is measured over a shirt
+                settle_shoulders(name, o, (edge, half - .010), skeleton, narrow)    # that is measured over a shirt
                 bare = o.copy()
                 bare.data = o.data.copy()
                 bpy.context.scene.collection.objects.link(bare)
@@ -1232,40 +1199,43 @@ def make(name, spec, humans, targets):
             if slot == "trousers":
                 drop_buttons(o)  # under a shirt that hangs over them they only came through it
             park_buttons(o)
-            if meta:    # only now: its open seams were sewn where they lay side by side
-                if slot == "trousers":
-                    wear.zip_up(o)
-                meta.follow(o)
-                if slot == "shirt" and not tucked:
-                    meta.fall(o, spec["slack"]["shirt"])
+            if slot == "shirt" and spec.get("longer") and not tucked:
+                p = places(o)
+                body_ = abs(p[:, 0]) < .24
+                low = p[body_, 2].min()
+                p[:, 2] -= body_ * spec["longer"] * paint.step(1.20, low, p[:, 2])
+                o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+                o.data.update()
+            if slot == "trousers":
+                wear.zip_up(o)
+            meta.follow(o)    # only now: its open seams were sewn where they lay side by side
+            if slot == "shirt" and not tucked:
+                meta.fall(o, spec["slack"]["shirt"])
             count = sum(len(f.vertices) - 2 for f in o.data.polygons)
             if count < (4700 if slot == "trousers" else 5600):
                 subdivide(o, 1)
                 count *= 4
-            while meta and count < 5000:    # some garments are so coarse that one face spans a thigh
+            while count < 5000:    # some garments are so coarse that one face spans a thigh
                 subdivide(o, 1)
                 count *= 4
-            if meta:
-                meta.finer(o)
+            meta.finer(o)
             hi = o.copy()
             hi.data = o.data.copy()
             bpy.context.scene.collection.objects.link(hi)
             while sum(len(f.vertices) - 2 for f in hi.data.polygons) < 24000:
                 subdivide(hi, 1)
-            if meta:    # rounding it off took it in again
-                meta.outside(hi)
+            meta.outside(hi)    # rounding it off took it in again
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
-            under = [meta.flesh if meta else done[0], *(x for x, k in zip(done, kinds) if k == "trousers")]
-            pad = padded(*under, hi) if meta and len(under) > 1 and not tucked else None
+            under = [meta.flesh, *(x for x, k in zip(done, kinds) if k == "trousers")]
+            pad = padded(*under, hi) if len(under) > 1 and not tucked else None
             hang(hi, [pad] if pad else under, slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
-            if meta:
-                meta.outside(hi)
+            meta.outside(hi)
             if pad:
                 bpy.data.objects.remove(pad)
-            if meta and slot == "shirt" and not tucked:    # it has sagged into the small of the back
+            if slot == "shirt" and not tucked:    # it has sagged into the small of the back
                 meta.fall(hi, spec["slack"]["shirt"])
-            if slot == "shirt" and (meta or spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
+            if slot == "shirt":  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > (.012 if spec.get("buttons") else 0)), 40)
             hi.data.shade_smooth()
@@ -1273,23 +1243,21 @@ def make(name, spec, humans, targets):
             o.data.update()
             edge = rims(o, 9)
             free = np.array([float(i not in edge) for i in range(len(o.data.vertices))])
-            most = (10000 if meta else 5200) if slot == "trousers" else 9200
-            if meta:
-                fine = meta.pits(places(o))
-                free[fine] = 0
-                most += int(sum(len(f.vertices) - 2 for f in o.data.polygons if fine[list(f.vertices)].all()) * .5)
+            most = 10000 if slot == "trousers" else 9200
+            fine = meta.pits(places(o))
+            free[fine] = 0
+            most += int(sum(len(f.vertices) - 2 for f in o.data.polygons if fine[list(f.vertices)].all()) * .5)
             thin(o, free, most)
             worn[slot] = (o, hi, folder)
         elif slot == "shoes":
-            weld(o, .0002 if meta else .0012)
+            weld(o, .0002)
             sew(o, .004)
             p = places(o)
             low = p[:, 2].min()
             p[:, 2] = np.where(p[:, 2] < .045, (p[:, 2] - low) * .045 / (.045 - low), p[:, 2])  # its sole on the floor: the ankle's height is the mannequin's, a thick sole went through
             o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
-            if meta:
-                p = meta.shoe(p, feet)
-                o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+            p = meta.shoe(p, feet)
+            o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
             low = 0.
             if "boots_male" in folder or "boots_female" in folder:  # a sole that sticks out, with a line above it
                 n = np.empty(len(p) * 3, np.float32)
@@ -1303,7 +1271,7 @@ def make(name, spec, humans, targets):
             o.data.color_attributes["Parts"].data.foreach_set("color", flags.ravel())
             keep = .35 + .65 * paint.step(.02, .05, p[:, 2] - low)
             keep[[i for i in rims(o, 9) if p[i, 2] > .30]] = 0  # the top edge stays as it is
-            thin(o, keep, 9000 if meta else 4200)
+            thin(o, keep, 9000)
         kinds.append(slot)
         o.data.shade_smooth()
         done.append(o)
@@ -1335,27 +1303,15 @@ def make(name, spec, humans, targets):
         p = straighten(p, rims(o, .3), .03)
         o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         o.data.update()
-    if booted and not meta:    # its feet are larger: there the cuffs give way, in let_out
-        cuffs, shoe = tree_of(worn["trousers"][0]), by["shoes"]  # and tongues and shafts stay under them
-        p, under = places(shoe), 0
-        for i, v in enumerate(p):
-            q, n, _, d = cuffs.find_nearest(Vector(v))
-            flat = Vector((n.x, n.y, 0))
-            if d < .06 and abs(q.z - v[2]) < .5 * d + .003 and flat.length > .4 and (Vector(v) - q).dot(n) > -.004:
-                p[i, :2] = np.array(q - flat.normalized() * .006)[:2]
-                under += 1
-        shoe.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
-        shoe.data.update()
-        print("CUFFS", name, under, "points of the shoes put under them")
-    if meta:    # fine creases are drawn along the level lines of a noise, and close by they look like worms
-        spec["creases"] = 0
     if worn:
         paint_clothes(name, spec, worn, meta)
     for part, (low, hi, _) in worn.items():
         bpy.data.objects.remove(hi)
         low.data.uv_layers[0].data.foreach_set("uv", sheet_uv(corners(low, 0), part).astype(np.float32).ravel())
     # Skin.
-    tidy(done, kinds, tucked, bool(meta))
+    if opened and "shirt" in worn and "trousers" in worn and not tucked:
+        over_the_waist(by["shirt"], by["trousers"])
+    tidy(done, kinds, tucked)
     if not BARE:    # a MetaHuman has its own
         paint_skin(name, spec, body)
     body.data.uv_layers.remove(body.data.uv_layers["Old"])
@@ -1367,12 +1323,9 @@ def make(name, spec, humans, targets):
         hems(by[part])
     if tucked:
         tuck(by["shirt"])
-    for o in finish_shirt(name, spec, by["shirt"], .035 if meta else .022) if "shirt" in by else ():
+    for o in finish_shirt(name, spec, by["shirt"], .035) if "shirt" in by else ():
         done.append(o)
         kinds.append("shirt")
-    if not meta:
-        coarsen(body, first)
-        slim(body)
     bpy.data.objects.remove(rig)
     return done, kinds, skeleton, meta
 
@@ -1399,47 +1352,36 @@ def arms_down(names, skeleton, narrow):
     return np.array([np.array(out.get(n, Matrix())) for n in names])
 
 
-def settle_shoulders(name, spec, done, kinds, skeleton):
-    """People stand with their arms down, but are modelled with them out. Lowered, the arm took flesh and cloth beside the neck up with it,
+def by_collarbone(w, names, p, skeleton):
+    """What lies between neck and shoulder joint goes with the collarbone, not with the arm: skin, and the cloth on it, which looks for its skin by what it goes with."""
+    for s in ("_l", "_r"):
+        a, b = (np.array(skeleton.data.bones[n + s].head_local) / 100 for n in ("upperarm", "lowerarm"))
+        along = (p - a) @ ((b - a) / np.linalg.norm(b - a))
+        less = 1 - (1 - paint.step(-.075, .015, along)) * paint.step(1.39, 1.44, p[:, 2])
+        for n in ("upperarm", "upperarm_twist_01", "upperarm_twist_02"):
+            if n + s in names:
+                i, c = names.index(n + s), names.index("clavicle" + s)
+                w[:, c] += w[:, i] * (1 - less)
+                w[:, i] *= less
+
+
+def settle_shoulders(name, o, shoulders, skeleton, narrow):
+    """People stand with their arms down, but are modelled with them out. Lowered, the arm took the flesh beside the neck up with it,
     and the shoulders stood out like pads. So the shape is set with the arms down, where the line falls from the neck to the shoulder and
     the arm hangs straight below that, and carried back from there to how the mesh rests."""
-    step = paint.step
-    edge, half = spec["shoulders"]
-    narrow = .020 if spec["body"]["gender"] < .5 else .012
-    worn = []
-    for o, kind in zip(done, kinds):
-        names = [g.name for g in o.vertex_groups]
-        p = places(o)
-        w = np.zeros((len(p), len(names)))
-        for v in o.data.vertices:
-            for g in v.groups:
-                w[v.index, g.group] = g.weight
-        for s, sign in (("_l", 1), ("_r", -1)):  # what lies between neck and shoulder joint goes with the collarbone, not with the arm
-            a, b = (np.array(skeleton.data.bones[n + s].head_local) / 100 for n in ("upperarm", "lowerarm"))
-            along = (p - a) @ ((b - a) / np.linalg.norm(b - a))
-            less = 1 - (1 - step(-.075, .015, along)) * step(1.39, 1.44, p[:, 2])
-            for n in ("upperarm", "upperarm_twist_01", "upperarm_twist_02"):
-                if n + s in names:
-                    i, c = names.index(n + s), names.index("clavicle" + s)
-                    w[:, c] += w[:, i] * (1 - less)
-                    w[:, i] *= less
-        w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
-        m = np.einsum("vb,bij->vij", w, arms_down(names, skeleton, narrow))
-        q = np.einsum("vij,vj->vi", m, np.c_[p, np.ones(len(p))])[:, :3]
-        arm = w[:, [i for i, n in enumerate(names) if n.startswith(("upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"))]].sum(1)
-        worn.append((o, names, w, m, p, q, arm))
-    q, arm = worn[kinds.index("shirt") if "shirt" in kinds else 0][5:]
-    if "shirt" not in kinds or ((arm > .5) & (abs(q[:, 2] - 1.36) < .03)).sum() < 40:  # no sleeves: the bare arms are measured with it
-        q, arm = np.concatenate([x[5] for x in worn]), np.concatenate([x[6] for x in worn])
+    step, (edge, half) = paint.step, shoulders
+    names, p = [g.name for g in o.vertex_groups], places(o)
+    w = wear.pulls(o)[0].astype(float)
+    by_collarbone(w, names, p, skeleton)
+    w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
+    m = np.einsum("vb,bij->vij", w, arms_down(names, skeleton, narrow))
+    q = np.einsum("vij,vj->vi", m, np.c_[p, np.ones(len(p))])[:, :3]
+    arm = w[:, [i for i, n in enumerate(names) if n.startswith(("upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"))]].sum(1)
     wide = np.mean([np.percentile((sign * q[:, 0])[(arm > .5) & (abs(q[:, 2] - 1.36) < .03) & (sign * q[:, 0] > 0)], 98) for sign in (1, -1)])
     inward = float(np.clip(wide - half, 0, .045))
 
-    def slide(q, arm):
-        q = q.copy()
-        k = np.clip(arm * 1.1, 0, 1) * step(.95, 1.25, q[:, 2]) + (1 - np.clip(arm * 1.1, 0, 1)) * step(.10, .19, abs(q[:, 0])) * step(1.30, 1.40, q[:, 2])
-        q[:, 0] -= np.sign(q[:, 0]) * inward * k
-        return q
-    q = slide(q, arm)
+    k = np.clip(arm * 1.1, 0, 1) * step(.95, 1.25, q[:, 2]) + (1 - np.clip(arm * 1.1, 0, 1)) * step(.10, .19, abs(q[:, 0])) * step(1.30, 1.40, q[:, 2])
+    q[:, 0] -= np.sign(q[:, 0]) * inward * k
     xs = np.arange(.10, .30, .01)
     top = np.array([q[(abs(abs(q[:, 0]) - x) < .008) & (q[:, 2] > 1.2), 2].max(initial=1.2) for x in xs])
     top = np.convolve(np.pad(top, 1, mode="edge"), (.25, .5, .25), "valid")
@@ -1449,31 +1391,18 @@ def settle_shoulders(name, spec, done, kinds, skeleton):
     squash = np.clip((line - low) / np.maximum(top - low, .01), .35, 1)
     squash[top < low + .02] = squash[top >= low + .02][-1]
     print("SHOULDERS", name, "in by", round(inward, 3), "top was", (top[::2] * 100).round(1).tolist(), "is", (np.minimum(line, top)[::2] * 100).round(1).tolist())
-    def lower(q):
-        k = np.interp(abs(q[:, 0]), xs, squash) * step(.095, .125, abs(q[:, 0])) + 1 - step(.095, .125, abs(q[:, 0]))
-        high = q[:, 2] > low
-        q[high, 2] = low + (q[high, 2] - low) * k[high]
-        return q
-    for o, names, w, m, p, q, arm in worn:
-        goal = lower(slide(q, arm))
-        back = np.linalg.solve(m, np.c_[goal, np.ones(len(goal))][..., None])[:, :3, 0]
-        moved = abs(back - p).max(1) > 1e-5
-        p = np.where(moved[:, None], back, p)
-        o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
-        o.data.update()
-        for i, n in enumerate(names):
-            if n.startswith(("clavicle", "upperarm")):
-                g = o.vertex_groups[n]
-                on = [int(j) for j in np.nonzero(w[:, i] <= .004)[0]]
-                g.remove(on)
-                for j in np.nonzero(w[:, i] > .004)[0]:
-                    g.add([int(j)], float(w[j, i]), "REPLACE")
+    k = np.interp(abs(q[:, 0]), xs, squash) * step(.095, .125, abs(q[:, 0])) + 1 - step(.095, .125, abs(q[:, 0]))
+    high = q[:, 2] > low
+    q[high, 2] = low + (q[high, 2] - low) * k[high]
+    back = np.linalg.solve(m, np.c_[q, np.ones(len(q))][..., None])[:, :3, 0]
+    p = np.where((abs(back - p).max(1) > 1e-5)[:, None], back, p)
+    o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+    o.data.update()
+    hold(o, w, ("clavicle", "upperarm"))
 
 
-def join(name, spec, done, kinds, skeleton, meta):
+def join(name, done, kinds, skeleton):
     """Everything into one mesh in centimetres on the mannequin's skeleton."""
-    if not meta:    # a MetaHuman's shoulders are its own
-        settle_shoulders(name, spec, done, kinds, skeleton)
     for o, slot in zip(done, kinds):
         o.data.materials.clear()
         for n in SLOTS:
@@ -1561,16 +1490,16 @@ def main():
         bpy.data.objects.remove(o)
     paint.weaves(OUT, sorted({v for v in spec["cloth"].values() if v}))
     done, kinds, skeleton, meta = make(name, spec, humans, targets)
-    whole = join(name, spec, done, kinds, skeleton, meta)
+    whole = join(name, done, kinds, skeleton)
     dressed = len(done) > 1
-    if meta and (dressed or not BARE):
+    if dressed or not BARE:
         worn = meta.back(whole) if dressed else None
         if BARE:
             export(OUT, name + "_outfit", worn, meta.rig)
             paint.save(OUT, name + "_hidden", meta.hide)
         else:
             put_on(name, meta, worn)
-    if meta and dressed:
+    if BARE and dressed:    # an open person is measured with their head on: measure.py
         with open(os.path.join(OUT, name + "_fit.json"), "w") as f:
             json.dump(meta.fit, f, indent=1)
         print("META eye, standing:", {k: v["cm2"] for k, v in meta.fit["eye"]["idle"].items()})

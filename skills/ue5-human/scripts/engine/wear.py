@@ -413,11 +413,7 @@ class Wearer:
         cut_shafts(whole)
         let_out(s.rig, s.body, whole)
         keep_knees(s.rig, whole)
-        unseen = hidden(s.rig, s.body, whole)
-        s.unseen = unseen
-        s.fit = fit(s.rig, s.body, whole, unseen=unseen)
-        for pose, x in s.fit["poses"].items():
-            print("WEAR fit", pose, {k: v for k, v in x.items() if v}, "of", s.fit["covered"])
+        s.unseen = hidden(s.rig, s.body, whole)
         s.body.hide_set(False)
         return whole
 
@@ -523,9 +519,21 @@ class Dressed:
         ends = s.open = s.openings()
         shown = lambda v: ends and ends.find(v)[2] < edge
         s.under = {"skin": np.array([i for i, (v, w) in enumerate(zip(s.p, n)) if (hit(every, v, w, 6.) or back(every, v, w, reach)) and not shown(v)], int)}
+        if "narrow" in rig:    # MakeHuman's thighs touch, and no look from there meets the cloth: what is not under it, but is only a patch far from any opening, is under it too
+            s.under["skin"] = np.nonzero(s.closed(np.isin(np.arange(len(s.p)), s.under["skin"]), edge))[0]
         for a, b in ((2, 1), (1, 0), (0, 1)):    # shoes under trousers, trousers under a shirt, or the shirt tucked into them
             t, hem = s.tree(s.q, s.kind == b), s.ends(s.kind == b) if a == 2 else None
             s.under[a, b] = np.array([i for i in np.nonzero(part == a)[0] if t and (hit(t, s.q[i], m[i], 6.) or hem and hem.find(s.q[i])[2] > reach and back(t, s.q[i], m[i], reach))], int)    # a boot may be out already; right at the hem it is to be seen
+
+    def closed(s, out, edge):
+        """Which points of the skin are under cloth, out being those that were found so: bare skin borders on an opening."""
+        near = np.array([s.open.find(v)[2] < edge for v in s.p]) if s.open else np.zeros(len(s.p), bool)
+        e = np.sort(np.concatenate([s.skin[:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1)
+        e = np.unique(e[~out[e].any(1)], axis=0)
+        label = islands(len(s.p), e)
+        bare = np.zeros(len(s.p), bool)
+        np.logical_or.at(bare, label, near | (s.p[:, 2] > s.p[:, 2].max() * .87))    # nor the head
+        return out | ~bare[label] & (np.bincount(label, minlength=len(label))[label] < .05 * len(s.p))    # a large one is a limb with nothing on
 
     def pulls(s, o):
         w, groups = pulls(o)
@@ -617,7 +625,7 @@ class Dressed:
                 start = middle + ahead * 200 + across * x
                 for z in np.arange(low[2] + 10, high[2], grid):
                     at, m, f, _ = all_.ray_cast(Vector((start[0], start[1], z)), down)
-                    if f is None or not s.plain[f]:
+                    if f is None or not s.plain[f] or pose not in ("rest", "idle") and s.lie[f][2] < 40:    # a cuff rides up the shin when a knee bends
                         continue
                     if s.plain[f] == 1:
                         seen["skin"].append(f)
@@ -691,6 +699,18 @@ def around(a, e):
     return np.stack([np.bincount(e.ravel(), a[e[:, ::-1].ravel(), j], len(a)) for j in range(3)], 1) / count[:, None]
 
 
+def over_it(p, hem, cloth, unit):
+    """Points of a shirt, those about its hem put outside the trousers and the shirt above along with them: a close one drew in its hem behind the waistband, which came out over it in jags."""
+    push, middle = {}, Vector((0, p[hem, 1].mean() if hem.any() else 0, 0))
+    for i in np.nonzero(hem)[0]:
+        q, n, _, d = cloth.find_nearest(Vector(p[i]))
+        flat = Vector((n.x, n.y, 0))
+        out = (Vector(p[i]) - q).dot(n)
+        if d < .05 * unit and out < .006 * unit and flat.length > .5 and flat.dot(q - middle) > 0:    # not off the inner side of a waistband that is turned in
+            push[i] = np.array(flat.normalized()) * (.006 * unit - out)
+    return p + drawn(p, np.array(list(push)), np.array(list(push.values())), .05 * unit) if push else p
+
+
 def let_out(rig, body, worn, turns=18, step=.5, most=4.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
@@ -752,7 +772,12 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
-    hidden = set(hidden.tolist())
+    if "narrow" in rig and outer == 0 and (d.kind == 0).any() and (d.kind == 1).any():
+        low = (d.part == 0) & (rest[:, 2] < 115) & (abs(rest[:, 0]) < 24) & np.array([brim.find(v)[2] < 6 for v in rest])
+        at = d.q.copy()
+        at[d.part != 0] += 1e4    # only the shirt goes along
+        d.q[d.part == 0] = over_it(at, low, d.tree(d.q, d.kind == 1), 100.)[d.part == 0]
+    hidden, deep = set(hidden.tolist()), .6 if "narrow" in rig else 2 * UNDER    # there faces are larger, and stick out between points that are under
     for pose in ("rest", "idle") if (d.kind == outer).any() else ():    # last of all what is under stays under, lying and standing
         q_, turned = d.bend(d.q, d.wq, d.moves[pose]), np.tensordot(d.wq, d.moves[pose], 1)[:, :3, :3]
         over, beside = d.tree(q_, d.kind == outer), tree(q_[d.part == outer])
@@ -763,8 +788,8 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
                 continue
             if i not in hidden and q_[i, 2] < min(x[0].z for x in beside.find_n(q, 30)) + .2:    # past the hem: it is seen, and stays
                 continue
-            if abs(out) > .8 * far and out > -2 * UNDER:
-                d.q[i] -= np.linalg.solve(turned[i], np.array(n)) * (out + 2 * UNDER)
+            if abs(out) > .8 * far and out > -deep:
+                d.q[i] -= np.linalg.solve(turned[i], np.array(n)) * (out + deep)
     for _ in range(20):    # no face is left turned over against the cloth round it: the smallest spoils the light on all its neighbours
         n = np.cross(d.q[d.cloth[:, 1]] - d.q[d.cloth[:, 0]], d.q[d.cloth[:, 2]] - d.q[d.cloth[:, 0]])
         at = np.stack([np.bincount(d.cloth.ravel(), np.repeat(n[:, j], 3), len(d.q)) for j in range(3)], 1)
@@ -797,15 +822,7 @@ def hidden(rig, body, worn):
     ids, out = d.under["skin"], np.zeros(len(d.p), bool)
     ways = d.ways["rest"]
     out[ids] = covered(d.p[ids] - ways[ids] * .3, ways[ids], d.tree(d.q), 15.)
-    # Bare skin borders on an opening. What is left as an island far from any is under cloth too, though it may have come through: an armpit.
-    near = np.array([d.open.find(v)[2] < DEEP for v in d.p]) if d.open else np.zeros(len(d.p), bool)
-    e = np.sort(np.concatenate([d.skin[:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1)
-    e = np.unique(e[~out[e].any(1)], axis=0)
-    label = islands(len(d.p), e)
-    bare = np.zeros(len(d.p), bool)
-    np.logical_or.at(bare, label, near | (d.p[:, 2] > d.p[:, 2].max() * .87))    # nor the head
-    out |= ~bare[label] & (np.bincount(label, minlength=len(label))[label] < .05 * len(d.p))    # a large one is a limb with nothing on
-    return out[d.skin].all(1)
+    return d.closed(out, DEEP)[d.skin].all(1)    # what is left as an island far from any opening is under cloth too, though it may have come through: an armpit
 
 
 def fit(rig, body, worn, moves=None, unseen=None):

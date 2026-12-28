@@ -1,4 +1,4 @@
-"""Poses a finished person, for the measurements and the pictures. Turns are in degrees about the world's axes: x to her left, y back, z up."""
+"""Poses a person, to fit their clothes and to measure them. Turns are in degrees about the world's axes: x to her left, y back, z up."""
 import math
 
 import bpy
@@ -8,15 +8,10 @@ from mathutils import Matrix, Quaternion
 ARMS_DOWN = dict(clavicle=(.9985, -.0381, -.0349, -.0151), upperarm=(.9687, .0735, .1354, -.1947), lowerarm=(.9684, .1577, .1220, -.1504), hand=(.9524, .1568, .2512, .0723))
 POSES = {
     "rest": {},
-    "stand": {},
-    "walk": {"thigh_l": (-28, 0, 0), "calf_l": (12, 0, 0), "foot_l": (5, 0, 0), "thigh_r": (18, 0, 0), "calf_r": (32, 0, 0), "foot_r": (25, 0, 0),
-             "upperarm_l": (22, 0, 0), "upperarm_r": (-22, 0, 0), "lowerarm_r": (-12, 0, 0)},
     "sit": {"thigh_l": (-82, 0, 0), "thigh_r": (-82, 0, 0), "calf_l": (84, 0, 0), "calf_r": (84, 0, 0), "upperarm_l": (-22, 0, 0), "upperarm_r": (-22, 0, 0), "lowerarm_l": (-32, 0, 0), "lowerarm_r": (-32, 0, 0)},
     "reach": {"clavicle_l": (0, -18, 0), "clavicle_r": (0, 18, 0), "upperarm_l": (0, -95, 0), "upperarm_r": (0, 95, 0), "lowerarm_l": (0, -10, 0), "lowerarm_r": (0, 10, 0)},
-    "look": {"neck_01": (0, 0, 18), "neck_02": (0, 0, 14), "head": (-8, 0, 22)},
 }
 # Unreal's own way to stand (MM_Idle), and both ends of the longest step in its walk and run (MF_Unarmed_Walk_Fwd, MF_Unarmed_Jog_Fwd): how far each bone is turned from its rest, seen from the world.
-# For wear.py, which fits clothes; measure.py goes through all of POSES.
 GAME = {
     "idle": {"pelvis": (.981, .009, -.011, -.191), "spine_01": (.980, .064, .011, -.189), "spine_02": (.980, .074, .002, -.188), "spine_03": (.979, .088, -.006, -.186),
              "spine_04": (.978, .094, -.011, -.184), "spine_05": (.978, .094, -.013, -.185), "clavicle_l": (.980, .074, -.006, -.186), "clavicle_r": (.985, .081, .011, -.154),
@@ -44,7 +39,7 @@ GAME = {
                "hand_l": (.957, -.064, .281, .017), "hand_r": (.465, -.661, -.413, .418), "thigh_l": (.893, -.450, .009, .006), "thigh_r": (.942, .307, -.117, .064),
                "calf_l": (.994, .017, .070, -.082), "calf_r": (.768, .622, -.123, .093), "foot_l": (.982, -.049, .154, -.096), "foot_r": (.605, .785, -.124, -.046)},
 }
-HANGING = ("stand", "walk", "sit", "look")    # those with the arms at the sides
+HANGING = ("sit",)    # those with the arms at the sides
 
 
 def turned(way):
@@ -53,7 +48,7 @@ def turned(way):
 
 
 def bend(rig, pose):
-    """Puts the skeleton into a pose. Returns what that does to the head, in centimetres.
+    """Puts the skeleton into a pose.
     rig["narrow"]: how far its arms were set in from the mannequin's, in centimetres. When it moves, the game puts them back out."""
     narrow = rig.get("narrow", 0) if pose != "rest" else 0
     turns, whole = POSES.get(pose, {}), GAME.get(pose, {})
@@ -82,14 +77,3 @@ def bend(rig, pose):
         b.rotation_mode = "QUATERNION"
         b.location, b.rotation_quaternion, b.scale = local.to_translation(), local.to_quaternion(), (1, 1, 1)
     bpy.context.view_layer.update()
-    return at["head"] @ rig.data.bones["head"].matrix_local.inverted()
-
-
-def posed(o, rig, pose):
-    """The mesh in that pose, as a mesh of its own, in metres. And what the pose does to the head."""
-    head = bend(rig, pose)
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
-    me.transform(Matrix.Scale(.01, 4))
-    head.translation /= 100
-    return me, head
