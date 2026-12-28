@@ -21,7 +21,7 @@ EDGE = 1.5    # skin this near to where a garment ends may show
 LOOSE = 7.    # a hem this near to the trousers hangs over them, however loose
 DEEP = 4.    # and this far from there, if no look past the cloth reaches it, it may be left out while the clothes are worn
 UNDER = .1    # and one layer over another
-NEAR = 5.    # and how far round a place that is let out the cloth goes along
+NEAR = 6.5    # and how far round a place that is let out the cloth goes along
 FOLD = 2.    # with other skin or cloth this near before it, skin is in a fold (an armpit, the back of a bent knee), where nobody sees it
 SOLE = .005    # metres from the foot down to the ground: a foot's own sole is on the floor, so a shoe's goes that much below
 FIT = ("rest", "walk", "run", "sit", "reach")    # reach: arms up
@@ -488,7 +488,7 @@ def through(p, ways, tree, reach, fold):
         _, n, f, behind = tree.ray_cast(v, -w, reach)
         if n and n.dot(w) > .2:
             _, n, _, far = tree.ray_cast(v, w, reach * 2)
-            if not (n and (n.dot(w) > 0 or far < fold)):
+            if not (n and (n.dot(w) > 0 or far < fold[i])):
                 out.append((i, f, behind))
     return out
 
@@ -511,7 +511,7 @@ class Dressed:
     """A MetaHuman and what it wears, in centimetres, to be looked at in any pose: what lies under what, and what comes out through it."""
 
     def __init__(s, rig, body, worn, moves=None, reach=3., edge=EDGE):
-        s.names, s.reach = [b.name for b in rig.data.bones], reach
+        s.names, s.reach, s.at = [b.name for b in rig.data.bones], reach, joints(rig)
         s.moves = {p: bent(rig, s.names, p) for p in (FIT if moves is None else ("rest",))}
         s.moves.update({k: np.stack([m.get(n, np.eye(4)) for n in s.names]) for k, m in (moves or {}).items()})
         s.skin, s.cloth = triangles(body)[0], triangles(worn)[0]
@@ -590,12 +590,15 @@ class Dressed:
             p, n = (s.stood[pose][ids], s.ways[pose][ids]) if who == "skin" else (q[ids], m[ids])
             faces = np.arange(len(s.cloth)) if who == "skin" else np.nonzero(s.kind == who[1])[0]
             if len(ids) and len(faces):
-                out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, s.tree(q, faces), s.reach, 0 if over else FOLD)]    # when it is let out a fold counts too: it opens in some other pose
+                here = s.p[ids] if who == "skin" else s.q[ids]
+                fold = np.where(between(here, s.at), 0, FOLD) if over else np.full(len(ids), FOLD)    # when it is let out, a fold between two limbs counts too: it opens in another pose
+                out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, s.tree(q, faces), s.reach, fold)]
         if "skin" in out:    # deeper, it is not the shoe that skin came through, but the sole under what a low shoe leaves bare
             out["skin"] = [h for h in out["skin"] if s.kind[h[1]] != 2 or h[2] < 1.5]
-        if out.get("skin") and not over:
+        if out.get("skin"):
             flesh = BVHTree.FromPolygons(s.stood[pose].tolist(), s.skin.tolist())
-            out["skin"] = [h for h in out["skin"] if flesh.ray_cast(Vector(s.stood[pose][h[0]] + s.ways[pose][h[0]] * .05), Vector(s.ways[pose][h[0]]), FOLD)[1] is None]
+            open_ = between(s.p, s.at) if over else np.zeros(len(s.p), bool)
+            out["skin"] = [h for h in out["skin"] if open_[h[0]] or flesh.ray_cast(Vector(s.stood[pose][h[0]] + s.ways[pose][h[0]] * .05), Vector(s.ways[pose][h[0]]), FOLD)[1] is None]
         return out
 
 

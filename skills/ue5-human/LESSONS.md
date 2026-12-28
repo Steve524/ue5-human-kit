@@ -52,6 +52,8 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 **Clothes on a MetaHuman**
 - Its skin hangs on twist and corrective bones that the game moves, hardly on the limbs' own. Cloth right on the skin needs exactly the weights of the triangle under it, or knees come through.
 - Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
+- Torn open at the armpit or between the legs: one point of the cloth went with a limb and the next with another, 3 cm became 34 in a run. There the weights pass over along 12 cm of the cloth. Where a heavy person's limbs touch, cloth keeps clear of its own limb only, from the first step on, and its faces there have to be narrower than the fold.
+- Cloth that is let out for skin nobody sees, inside a bent knee, shows as a lump once the leg is straight.
 - Collars in strips and a shirt back under the skin: not the shirt's fault. Stood as the mannequin, the body had a hump, because `spine_05` lies 7 cm higher in the mannequin. The back goes there by its two ends, not joint by joint. Draw the body itself after every step before you mend the clothes.
 - Cloth that is outside the skin is inside again once it has been subdivided. Lift the fine mesh too: cloth that starts inside stays inside.
 - A shirt that puffs out round the hips as if over a cushion hung over a waistband that is cut away later. It hangs over the body padded with what stays, in one closed surface: a hem catches on any loose edge there.
