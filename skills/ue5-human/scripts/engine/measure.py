@@ -109,10 +109,45 @@ def see_through(p, n, v, s, hidden):
     return float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum() / 2 * 1e4)
 
 
+OPEN_MAPS = {"skin": "colour normal masks", "face": "colour normal masks", "back": "colour normal masks", "mouth": "colour", "teeth": "colour", "eye": "colour", "lash": "colour"}
+
+
+def as_one(who):
+    """An open person's body, head and clothes in one mesh, with everything of the head as one part: what the checks below read.
+    Gives how many edges of the skin lie open between collar and chin: head and body are sewn together there."""
+    her, outfit = bpy.data.objects[who], bpy.data.objects.get(who + "_outfit")
+    her.shape_key_clear()
+    if outfit:
+        bpy.ops.object.select_all(action="DESELECT")
+        for x in (outfit, her):
+            x.hide_set(False)
+            x.select_set(True)
+        bpy.context.view_layer.objects.active = her
+        bpy.ops.object.join()
+    was = [m.name.split(".")[0] for m in her.data.materials]
+    v, s, _ = corners(her.data)
+    p = points(her.data)[0] / 100
+    edge = open_edges(v[np.isin(s, [was.index(n) for n in ("skin", "face", "back")])])
+    z = p[edge].mean(1)[:, 2]
+    gaps = int(((z > person.EYES[2] - .26) & (z < person.EYES[2] - .12)).sum())
+    now = np.array([SLOTS.index(n) if n in SLOTS else 3 for n in was])
+    at = np.empty(len(her.data.polygons), np.int32)
+    her.data.polygons.foreach_get("material_index", at)
+    her.data.materials.clear()
+    for n in SLOTS:
+        her.data.materials.append(bpy.data.materials.new(n + ".one"))
+    her.data.polygons.foreach_set("material_index", now[at].astype(np.int32))
+    her.data.update()
+    return gaps
+
+
 def main():
     out, path, most = sys.argv[sys.argv.index("--") + 1:]
     who, spec = person.load(path)
     bpy.ops.wm.open_mainfile(filepath=os.path.join(out, who + ".blend"))
+    opened = "face" in spec
+    if opened:
+        gaps = as_one(who)
     o, rig, found = bpy.data.objects[who], bpy.data.objects["root"], []
 
     def tell(what, ok, says):
@@ -138,15 +173,19 @@ def main():
     tell("stands on the floor", abs(low) < .012 and 1.55 < high < 2.05, f"{high:.2f} m tall, soles {low * 100:+.1f} cm from the floor")
 
     # The head is one closed skin down to its neck: no hole above it.
-    edge = open_edges(v[s == 3])
-    gap = p[edge].mean(1)[:, 2] > person.EYES[2] - .10 if len(edge) else np.zeros(0, bool)
-    tell("no holes in the head", gap.sum() <= 12, f"{int(gap.sum())} open edges above the chin")
+    if opened:
+        tell("sewn to the body", not gaps, f"{gaps} open edges between collar and chin")
+    else:
+        edge = open_edges(v[s == 3])
+        gap = p[edge].mean(1)[:, 2] > person.EYES[2] - .10 if len(edge) else np.zeros(0, bool)
+        tell("no holes in the head", gap.sum() <= 12, f"{int(gap.sum())} open edges above the chin")
     thin = float(area[s == 3].min())
     tell("no broken triangles", np.isfinite(p).all() and np.isfinite(area).all(), f"smallest on the head {thin * 1e2:.4f} mm2")    # areas are in square centimetres
 
     # Maps: there, square, and not one flat colour.
     lacking, flat = [], []
-    for slot, kinds in MAPS.items():
+    worn = [k for k, on in (("clothes", spec["shirt"] or spec["trousers"]), ("shoes", spec["shoes"])) if on]
+    for slot, kinds in ({**OPEN_MAPS, **{k: MAPS[k] for k in worn}} if opened else MAPS).items():
         for kind in kinds.split():
             f = os.path.join(out, f"{who}_{slot}_{kind}.png")
             if not os.path.exists(f):
@@ -156,14 +195,20 @@ def main():
     tell("maps", not lacking and not flat, "all there" if not lacking and not flat else " ".join(["missing:"] * bool(lacking) + lacking + ["one flat colour:"] * bool(flat) + flat))
 
     # How far the face is from its source is for eyes to judge; that nothing was done to it is not.
-    tell("face reshaped", len(spec["head"]["moves"]) >= 2, f"{len(spec['head']['moves'])} moves; with fewer than 2 it is still the source's face")
+    if opened:
+        own = spec["face"]["own"]
+        tell("a face of their own", own <= .7, f"{own:.0%} of the source's shape is left (at most 70%)")
+    else:
+        tell("face reshaped", len(spec["head"]["moves"]) >= 2, f"{len(spec['head']['moves'])} moves; with fewer than 2 it is still the source's face")
+    if opened and not worn:
+        return found
 
     c = np.empty(len(o.data.vertices) * 4, np.float32)
     o.data.color_attributes["Parts"].data.foreach_get("color", c)
     covered = c.reshape(-1, 4)[:, 0] > .97
     gap = see_through(p, points(o.data)[1], v, s, covered)
     tell("no holes in the clothes", gap <= 2, f"{gap:.1f} cm2 where one looks through the person (at most 2)")
-    got = through(o, rig, covered | hair(o, v[s == 3], os.path.join(out, f"{who}_head_masks.png")))
+    got = through(o, rig, covered if opened else covered | hair(o, v[s == 3], os.path.join(out, f"{who}_head_masks.png")))
     worst = max(got, key=lambda k: got[k][0])
     tell("skin under the clothes", got[worst][0] <= MOST_THROUGH, "; ".join(f"{k} {a} cm2" + (f" at {b}" if b else "") for k, (a, b) in got.items()) + f" (at most {MOST_THROUGH:g})")
     return found
