@@ -255,6 +255,10 @@ class Meta:
     def pits(s, p):
         return between(p, joints(s.skeleton, .01), .01)
 
+    def calm(s, p):
+        """0 in an armpit and between the legs, 1 well away from them."""
+        return np.clip((off_fold(p, joints(s.skeleton, .01), .01) - 1) / .6, 0, 1)
+
     def finer(s, o, long=.018):
         """Splits what is wide there, before it is hung."""
         for _ in range(3):

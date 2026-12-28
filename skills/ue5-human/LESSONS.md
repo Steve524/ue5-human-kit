@@ -58,6 +58,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Trousers are two legs only where they go in between them. Pushed apart in front they fold over themselves: a dark pocket at the fly.
 - A pale diamond on a shirt was one face of 0.06 cm2, turned over: it spoils the light on every face it touches. Cloth that was pushed is spread along itself, but only in folds, or the pattern runs in waves.
 - Lines like worms on the cloth were drawn: a crease along the level lines of a noise. A ridge under the chest is cloth that clings to the ribs; real cloth spans them, so it is ironed.
+- A swirl behind the armpit of somebody who runs, like torn cloth, was in the normal map and not in the mesh: the fine cloth had crumpled where the arm hung, and the swing drew that picture open. Folds are not painted into an armpit or between the legs (`calm`). Look at shape and picture apart before you move a point.
 - Where the legs part is where the skin runs across the middle, not the lowest skin at the middle: on people whose thighs touch that lies 5 cm lower, and cloth pushed off both thighs at once stays where it is.
 - Cloth that is let out for skin nobody sees, inside a bent knee, shows as a lump once the leg is straight.
 - Collars in strips and a shirt back under the skin: not the shirt's fault. Stood as the mannequin, the body had a hump, because `spine_05` lies 7 cm higher in the mannequin. The back goes there by its two ends, not joint by joint. Draw the body itself after every step before you mend the clothes.

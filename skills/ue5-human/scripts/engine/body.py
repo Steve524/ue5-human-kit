@@ -697,8 +697,8 @@ def flats(o):
     return out
 
 
-def paint_clothes(name, spec, made):
-    """made: {part: (what is worn, its fine folded twin, the folder it came from)}"""
+def paint_clothes(name, spec, made, meta=None):
+    """made: {part: (what is worn, its fine folded twin, the folder it came from)}. On a MetaHuman no fold is painted into an armpit or between the legs."""
     size = paint.SIZE
     colour = np.full((size, size, 4), (.16, .16, .16, 1), np.float32)
     normal = np.full((size, size, 3), (.5, .5, 1), np.float32)
@@ -751,6 +751,11 @@ def paint_clothes(name, spec, made):
         folds = np.stack([(f * T).sum(2) / z, (f * B).sum(2) / z], 2) * (seen * np.clip(1 - 1.5 * shared, 0, 1))[..., None]
         metres = np.stack([fine[..., 0] * mu, fine[..., 1] * mv], 2)
         fine[..., 8] *= np.clip(1 - 1.5 * shared, 0, 1)
+        if meta:    # crumpled while the arm hung there: let out and drawn open by a run it looks torn, however smooth the cloth itself is
+            calm = np.zeros(seen.shape, np.float32)
+            calm[seen] = meta.calm(fine[..., 2:5][seen])
+            folds *= calm[..., None]
+            fine[..., 8] *= calm
         at = np.concatenate([fine[..., :5], folds, fine[..., 8:12], metres], 2)
         files = maps(folder) if folder else {}
         rgb, slope, mask = paint.cloth(at, seen, files.get("diffuse"), files.get("normalmap"), spec, part)
@@ -1322,7 +1327,7 @@ def make(name, spec, humans, targets):
     if meta:    # fine creases are drawn along the level lines of a noise, and close by they look like worms
         spec["creases"] = 0
     if worn:
-        paint_clothes(name, spec, worn)
+        paint_clothes(name, spec, worn, meta)
     for part, (low, hi, _) in worn.items():
         bpy.data.objects.remove(hi)
         low.data.uv_layers[0].data.foreach_set("uv", sheet_uv(corners(low, 0), part).astype(np.float32).ravel())
