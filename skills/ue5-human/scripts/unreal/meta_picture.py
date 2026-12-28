@@ -319,11 +319,21 @@ class Film:
             for layer, parts in s.layers.items():
                 for p in parts:
                     p.set_visibility(layer in seen.split(), False)
-            for i in range(0 if s.epics else s.body.get_num_materials()):    # the open route's skin leaves out what clothes cover, for as long as they are on
-                s.body.create_dynamic_material_instance(i).set_scalar_parameter_value("Dressed", float("clothes" in seen))
+            if not s.epics:
+                s.undress(seen.split())
             yield from s.rest(10)
             s.keep(f"unreal_layer_{name}{{}}")
         s.say("stills taken")
+
+    def undress(s, seen):
+        """The open route: its skin leaves out what clothes cover, for as long as they are on. Before Unreal 5.9 the clothes are slots of the body itself."""
+        slots = [str(x.material_slot_name).split(".")[0].split("_0")[0] for x in s.body.get_skeletal_mesh_asset().materials]
+        for i, slot in enumerate(slots):
+            s.body.create_dynamic_material_instance(i).set_scalar_parameter_value("Dressed", float("clothes" in seen))
+            if "clothes" in slots:
+                s.body.show_material_section(i, i, ("clothes" if slot in ("clothes", "shoes") else "body") in seen, 0)
+        if "clothes" in slots:
+            s.body.set_visibility("body" in seen or "clothes" in seen, False)
 
     def clip(s, name):
         for old in glob.glob(f"{glob.escape(FROM)}/frames/{name}_*.png"):

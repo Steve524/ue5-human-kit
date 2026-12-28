@@ -53,6 +53,9 @@ MOST = dict(high=150000, light=40000)    # triangles of a dressed MetaHuman at i
 PLUGINS = ("HairStrands", "RigLogic", "MetaHumanSDK", "LiveLink", "ControlRig", "Niagara")
 RENDERER = "/Script/Engine.RendererSettings"
 RENDERING = {"r.GPUSkin.Support16BitBoneIndex": "True", "r.GPUSkin.UnlimitedBoneInfluences": "True", "r.SkinCache.BlendUsingVertexColorForRecomputeTangents": "2", "r.SkinCache.CompileShaders": "True", "SkeletalMesh.UseExperimentalChunking": "1"}
+# The same for a person of the open route: their hair is a groom, which follows the skin only where Unreal keeps it in its skin cache.
+OPEN_PLUGINS, OPEN_RENDERING = ("HairStrands",), {"r.SkinCache.CompileShaders": "True"}
+OPEN_IMPORT = ("HairStrands", "AlembicHairImporter")    # switched on while unreal/open_build.py runs; the finished person does without the second
 
 
 def stop(why):
@@ -289,12 +292,12 @@ def init(o):
             unreal(have, os.path.join(scratch, "Scratch.uproject"), "export_skeleton.py", os.path.join(HUMANS, "logs/skeleton.log"), "HUMAN skeleton exported", {"HUMAN_TO": skeleton})
         if not os.path.exists(skeleton):
             stop("Unreal wrote no skeleton: see humans/logs/skeleton.log")
-    if have["route"] == "metahuman" and "project" in have:
+    if "project" in have:
         plugins, lines = lacks(have)
         if (plugins or lines) and o.project_settings:
             mend(have["project"], plugins, lines)
         elif plugins or lines:
-            print("Your project lacks something that a MetaHuman needs to look right. init --project-settings adds it, and keeps a copy of both files; it was not changed now:", *told(have, plugins, lines), sep="\n  ")
+            print("Your project lacks something that these people need to look right. init --project-settings adds it, and keeps a copy of both files; it was not changed now:", *told(have, plugins, lines), sep="\n  ")
     print("READY", json.dumps(have, indent=1))
     if "project" not in have:
         print("No .uproject yet: everything but `import` works. Add it with init --project")
@@ -389,10 +392,14 @@ def ini(project):
     return (path, *(written(path) if os.path.exists(path) else ("", "utf-8")))
 
 
-def lacks(have):
+def lacks(have, kind=None):
     """The plugins and the renderer's settings their project would need."""
-    on = switched_on(have)
-    return [p for p in PLUGINS if p not in on], with_lines(ini(have["project"])[1], RENDERING)[1]
+    on, (plugins, lines) = switched_on(have), needs(kind or route(have))
+    return [p for p in plugins if p not in on], with_lines(ini(have["project"])[1], lines)[1]
+
+
+def needs(kind):
+    return (OPEN_PLUGINS, OPEN_RENDERING) if kind == "open" else (PLUGINS, RENDERING)
 
 
 def told(have, plugins, lines):
@@ -419,7 +426,7 @@ def mend(project, plugins, lines):
         if os.path.exists(path):
             copy(path)
         with open(path, "w", encoding=encoding, newline="") as f:
-            f.write(with_lines(text, RENDERING)[0])
+            f.write(with_lines(text, lines)[0])
 
 
 # --- new -------------------------------------------------------------------------------------------------------------------------------
@@ -995,7 +1002,7 @@ def bring_meta(o, have, out):
     theirs = str(loose(have["project"]).get("EngineAssociation", ""))
     if re.fullmatch(r"5\.\d+", theirs) and theirs != version(have):
         stop(f"your project is for Unreal {theirs}, and {o.who} was made with {version(have)}. Run init --unreal with the folder of {theirs}, then check {o.who} again")
-    plugins, lines = lacks(have)
+    plugins, lines = lacks(have, "metahuman")
     if (plugins or lines) and not o.anyway:
         print("Your project lacks:", *told(have, plugins, lines), sep="\n  ")
         stop("a MetaHuman would not look right there. Run `human.py init --project-settings` to add these, or import with --anyway")

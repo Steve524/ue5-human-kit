@@ -133,9 +133,10 @@ def plain(kind):
 
 def pictures(slot):
     out = {k.capitalize(): K["texture"](f"{WHO}_{slot}_{k}") for k in ("colour", "normal", "masks") if there(f"{WHO}_{slot}_{k}.png")}
-    if QUALITY == "light":
-        for a in out.values():
-            a.set_editor_property("max_texture_size", 1024)
+    for a in out.values():
+        most = 1024 if QUALITY == "light" else 0    # 0: as large as it came. Said both ways: a texture keeps it when it is imported again
+        if a.get_editor_property("max_texture_size") != most:
+            a.set_editor_property("max_texture_size", most)
             keep(a)
     return out
 
