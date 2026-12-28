@@ -44,6 +44,7 @@ KINDS = {"makehuman_system_assets": "cc0", "shirts01": "cc0", "shirts02": "ccby"
 FREE = {"CC Attribution": "CC BY 4.0", "CC0 Public Domain": "CC0"}
 SKELETON = "Characters/Mannequins/Meshes/SK_Mannequin.uasset"
 WALK = "Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.uasset"    # older engines have none
+FACEKIT = "https://codeload.github.com/USC-ICT/ICT-FaceKit/zip/da5f95a607f5e6b37755b38d3385d7f2853732e5"    # one state of it: its points are counted on
 AGENT = {"User-Agent": "ue5-human-kit"}
 WORKSHOP = os.path.join(HUMANS, "workshop")
 CREATOR = "Engine/Plugins/MetaHuman/MetaHumanCharacter"
@@ -658,6 +659,45 @@ def need_packs(have, wants):
             os.remove(archive)
 
 
+def need_face(have):
+    """ICT-FaceKit, packed small by ict.py. Of the download only its licence and the names of its makers are kept beside it."""
+    home = os.path.join(have["assets"], "ict")
+    if all(os.path.exists(os.path.join(home, f)) for f in ("head.npz", "LICENSE", "CREDITS.md")):
+        return
+    print("fetching the head that faces are made from: ICT-FaceKit")
+    raw = os.path.join(have["assets"], f"ict-{os.getpid()}")
+    try:
+        download(raw + ".zip", FACEKIT)
+        unpack(raw + ".zip", raw)
+        kit = next(iter(glob.glob(os.path.join(raw, "*", "FaceXModel"))), None)
+        if not kit:
+            stop("the download holds no FaceXModel")
+        os.makedirs(home, exist_ok=True)
+        part = os.path.join(home, f"{os.getpid()}.npz")
+        blender(have, "ict.py", os.path.join(HUMANS, "logs", "ict.log"), os.path.dirname(kit), part)
+        for f in ("LICENSE", "CREDITS.md"):
+            shutil.copy2(os.path.join(os.path.dirname(kit), f), home)
+        os.replace(part, os.path.join(home, "head.npz"))
+    finally:
+        shutil.rmtree(raw, ignore_errors=True)
+        if os.path.exists(raw + ".zip"):
+            os.remove(raw + ".zip")
+
+
+def open_credits(have, spec):
+    """The makers of an open person: head, skin, body and clothes. Names what it cannot tell."""
+    lines, lacking = pieces(have, spec["packs"])
+    with open(os.path.join(have["assets"], "ict", "CREDITS.md"), encoding="utf-8") as f:
+        makers = re.findall(r"^\* (.+?)\s*$", f.read(), re.M)
+    with open(os.path.join(have["assets"], "ict", "LICENSE"), encoding="utf-8") as f:
+        licence = f.read().strip()
+    head = [f"- Head, eyes, teeth and expressions: [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), USC Institute for Creative Technologies, MIT, reshaped. By {', '.join(makers)}"]
+    if spec.get("source"):
+        s = load(os.path.join(have["assets"], "sources", spec["source"], "source.json"))
+        head.append(f"- Skin of the head: from [{s['name']}]({s['url']}) by {s['author']}, {FREE.get(s['licence'], s['licence'])}, cleaned and repainted")
+    return [*head, "- Body and base mesh: [MakeHuman](http://www.makehumancommunity.org), CC0", *lines, "", "ICT-FaceKit's licence:", "", *("> " + l if l.strip() else ">" for l in licence.splitlines())], lacking
+
+
 def credits(have, source, wants):
     """Who made what this person wears and is made of. Names what it cannot tell."""
     s = load(os.path.join(have["assets"], "sources", source, "source.json"))
@@ -701,6 +741,8 @@ def check(o):
     out, log = os.path.join(HUMANS, o.who), lambda n: os.path.join(HUMANS, "logs", f"{o.who}_{n}.log")
     os.makedirs(out, exist_ok=True)
     spec = read_said(have, o.who, path)
+    if "open" in spec:
+        stop(f"{o.who} has an open head, which check does not build yet")
     fetch(have, spec["source"])
     need_packs(have, spec["packs"])
     done = os.path.join(out, "built.json")

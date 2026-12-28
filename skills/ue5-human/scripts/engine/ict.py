@@ -70,6 +70,19 @@ def lighter(V, F, UV, share, held):
     return p, q, np.concatenate([uv, np.zeros((len(uv), 1, 2))], 1)
 
 
+def apart(F, count):
+    """A number for every point that says which loose piece of the mesh it belongs to."""
+    piece = np.arange(count)
+    q = np.where(F >= 0, F, F[:, :1])
+    while True:
+        low = piece[q].min(1)
+        new = piece.copy()
+        np.minimum.at(new, q.ravel(), np.repeat(low, 4))
+        if np.array_equal(new, piece):
+            return np.unique(piece, return_inverse=True)[1]
+        piece = new
+
+
 def pack(kit, to):
     from mesh import nearest
     D = os.path.join(kit, "FaceXModel")
@@ -123,8 +136,11 @@ def pack(kit, to):
         used, back = np.unique(f[f >= 0], return_inverse=True)
         if share < 1:
             tri = np.concatenate([f[:, :3], f[f[:, 3] >= 0][:, [0, 2, 3]]])
-            p, q, uv = lighter(V, f, uv, share, rim)
-            t, w, _ = nearest(V.astype(np.float32), tri.astype(np.int32), p.astype(np.float32))
+            shift = np.zeros_like(V)    # teeth touch: each piece is taken aside, or a lower tooth would learn to move from the upper one beside it
+            shift[used, 0] = np.unique(apart(f, len(V))[used], return_inverse=True)[1] if share != SHARE["socket"] else 0
+            p, q, uv = lighter(V + shift, f, uv, share, rim)
+            t, w, _ = nearest((V + shift).astype(np.float32), tri.astype(np.int32), p.astype(np.float32))
+            p = p - shift[tri[t, 0]]
             d = sum(deltas[:, tri[t, j]] * w[None, :, j, None] for j in range(3))
             mine = np.arange(len(p)) + at
             near = np.linalg.norm(p[:, None] - V[None, used[used < SKIN]], axis=2) if (used < SKIN).any() else np.ones((len(p), 1))

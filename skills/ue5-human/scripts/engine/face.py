@@ -295,7 +295,7 @@ def laid(p, src):
     p = p.copy()
     calm = soft(1. * (np.arange(SKIN) < 6706), NET, 25)    # the narrow face, not ears and neck
     rim = np.linalg.norm(V[:SKIN, None] - MARK[36:48][None], axis=2).min(1)
-    calm *= ease(.002, .007, rim)    # lids belong to the eyes
+    calm *= ease(.011, .022, rim)    # lids belong to the eyes
     for _ in range(6):
         tri, b, off = nearest(src.at.astype(np.float32), src.tris, p[:SKIN].astype(np.float32))
         goal, nn, hair = ((x[src.tris[tri]] * b.reshape(len(b), 3, *[1] * (x.ndim - 1))).sum(1) for x in (src.at, src.normals, src.hairy))
@@ -576,7 +576,7 @@ def zone(q):
     out["nose"] = nose
     turn = np.degrees(np.arctan2(x, -(y + .01)))    # 0 in front, 180 behind
     hairline = np.interp(turn, (0, 25, 42, 55, 66, 78, 92, 108, 125, 150, 180), (.098, .098, .094, .078, .052, .030, .040, .030, -.012, -.040, -.045))
-    ear = (x > .066) & (y > -.045) & (y < .025) & (z > -.025) & (z < .058)
+    ear = (x > .066) & (y > -.024) & (y < .025) & (z > -.025) & (z < .048)
     out["scalp"] = ease(-.004, .006, z - hairline) * (1 - ear * ease(.066, .072, x))
     out["ear"] = 1. * ear
     return out
@@ -629,12 +629,17 @@ def judged(sheet, src):
     where, home, k = sheet.where, sheet.home, sheet.k
     hair = sheet.take(src.hairy[src.corners["vertex_index"]][:, None])[:, 0]
     dark = np.log(np.maximum(grey(sheet.rgb), 1e-4))
-    brow = ease(.0075, .0045, where["brow"]) if src.dressed else ease(.012, .007, where["brow"])    # such a source has loose hair about the brows, and lips a little beside ours
-    meant = np.maximum.reduce([ease(*((.011, .007) if src.dressed else (.016, .009)), where["eye"]), brow * ease(.060, .054, np.abs(home[:, 0])), where["lips"], ease(.010, .004, where["lip"]) * (not src.dressed), where["nose"] ** (4 if src.dressed else 1)])    # dark or red by right
-    sure = ease(.10, .02, hair) * ease(.006, .003, sheet.off)
+    same = (unit(sheet.take(src.corners["normal"])) * sheet.n).sum(1)    # not the inside of a lid, a lip or a nostril
+    sure = ease(.10, .02, hair) * ease(.006, .003, sheet.off) * ease(.25, .60, same)
     if not hasattr(src, "tone"):
-        cheek = (sure > .9) & (np.abs(home[:, 0]) < .055) & (home[:, 1] < -.05) & (home[:, 2] < .022) & (home[:, 2] > -.05) & (meant < .1)
+        cheek = (sure > .9) & (np.abs(home[:, 0]) < .055) & (home[:, 1] < -.05) & (home[:, 2] < .022) & (home[:, 2] > -.05) & (where["eye"] > .016) & (where["lip"] > .010) & (where["lips"] < .1) & (where["nose"] < .1)
         src.tone, src.level = np.median(sheet.rgb[cheek], 0), np.median(dark[cheek])
+    if k == 0 and not hasattr(src, "brows"):    # hair.py grows brows: the source's stay under them if they are clear, and go altogether if they are faint or have loose hair about them
+        darker = src.level - np.percentile(dark[(where["brow"] < .008) & (where["eye"] > .009)], 15)
+        src.brows = not src.dressed and darker > .6
+        print("BROWS", "kept" if src.brows else "taken away", f"darker than the skin by {darker:.2f}")
+    brow = ease(.012, .007, where["brow"]) if src.brows else 0
+    meant = np.maximum.reduce([ease(*((.011, .007) if src.dressed else (.016, .009)), where["eye"]), brow * ease(.060, .054, np.abs(home[:, 0])), where["lips"], ease(.010, .004, where["lip"]) * (not src.dressed), where["nose"] ** (4 if src.dressed else 1)])    # dark or red by right
     red = sheet.rgb / np.maximum(sheet.rgb.sum(1, keepdims=True), 1e-4) - src.tone / src.tone.sum()
     strange = np.maximum(ease(.55, 1.0, np.abs(dark - src.level)), ease(.10, .18, np.abs(red).max(1)))
     around = blur(sheet.back(np.stack([dark * sure, sure], 1)), sheet.pixels(12))[sheet.seen]
@@ -649,10 +654,12 @@ def judged(sheet, src):
         src.bald = bald > .9
         print("SKIN tone", src.tone.round(3), "bald" if src.bald else "with hair", f"{bald:.2f}")
     sure = sure * (1 - strange)
+    if not src.brows:
+        sure = sure * ease(.0075, .0115, where["brow"])
     if not src.bald:    # nothing under hair is worth keeping
         sure = sure * (1 - where["scalp"])
-        burns = ease(.056, .061, np.abs(home[:, 0])) * ease(-.066, -.058, home[:, 1]) * ease(-.008, -.018, home[:, 1]) * ease(-.010, .004, home[:, 2]) if k == 0 else 0
-        sure = sure * (1 - burns * (1 - where["ear"]))    # and before the ears
+        burns = ease(.056, .061, np.abs(home[:, 0])) * ease(-.066, -.058, home[:, 1]) * ease(-.014, -.024, home[:, 1]) * ease(-.010, .004, home[:, 2]) if k == 0 else 0
+        sure = sure * (1 - burns)    # and before the ears
     if "source" in SPEC and not src.bald:    # below the jaw it is a collar, its shadow or the end of a bust
         sure = sure * ease(-.082, -.070, home[:, 2] + .25 * np.maximum(0, home[:, 1] + .075))
     if src.painted:    # eyes painted on the skin: their whites and lashes leak on to the lids
@@ -714,6 +721,8 @@ def tile(k, plain, src, size, body_at, hollow):
     fine, pits, creased = noise(home, .0011, 2, 2) - .5, noise(home, .00085, 11, 2), noise(home, (.0016, .0016, .0011), 12, 2) - .5
     grain = (fine * .16 + (sheet.slow(.012, 7, 3) - .5) * .16)[:, None] * np.array((.7, 1, 1), np.float32)
     done = unlit(sheet, src) * w + under * (1 + grain) * (1 - w)
+    blood = ease(.012, .004, where["eye"])[:, None] * (home[:, 2] > MARK[42:48, 2].mean())[:, None]
+    done = done * (1 - blood * np.array((0, .07, .09)))    # an upper lid is thin: it is redder than the skin about it
     if src.painted:
         lid = ease(.0014, .0002, where["eye"])[:, None]
         done = done * (1 - lid * np.array((.22, .38, .38)))
@@ -743,7 +752,7 @@ def tile(k, plain, src, size, body_at, hollow):
     plain_rough = .52 - .09 * oily - .12 * where["lips"] + .10 * (sheet.slow(.02, 31, 2) - .5) + .10 * fine
     rough = plain_rough
     if src.rough is not None:
-        own = np.clip(sample(src.rough, sheet.source_uv)[:, 1], .30, .75)
+        own = np.clip(sample(src.rough, sheet.source_uv)[:, 1], .42, .75)
         if k == 0:
             src.gloss = np.median(own[sure > .9]) - .52
         rough = own * w[:, 0] + (plain_rough + src.gloss) * (1 - w[:, 0])
@@ -769,11 +778,12 @@ def save_tile(name, sheet, colour, slope, masks):
 def toned(skin, tone, P, skins, uv):
     """The body's picture brought to the face's tone, its own spots and veins kept. Done twice it changes nothing more."""
     size = len(skin)
-    at, seen = draw((uv[skins].reshape(-1, 2) * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), P[skins].reshape(-1, 3).astype(np.float32))
+    at, seen = draw((uv.reshape(-1, 2) * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), P[skins].reshape(-1, 3).astype(np.float32))
     slow = blur(np.concatenate([skin * seen[..., None], seen[..., None]], 2).astype(np.float32), size / 2048 * 40)
     slow = slow[..., :3] / np.maximum(slow[..., 3:], 1e-3)
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
-    return np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen], 0)) ** .15, skin).astype(np.float32)
+    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen], 0)) ** .15, skin).astype(np.float32)
+    return spread(done, seen, 16)    # or its old colour shines through at every seam
 
 
 # --- Eyes, lashes, mouth ------------------------------------------------------------------------------------------------------------------
@@ -824,7 +834,8 @@ def paint_lash(size=1024):
                 w = wide * max(0, 1 - g) ** .6
                 xs = np.arange(int(x - w - 1), int(x + w + 2)).clip(0, size - 1)
                 a[y, xs] = np.maximum(a[y, xs], np.clip(w + .5 - np.abs(xs + .5 - x), 0, 1) * min(1, 2.4 * (1 - g)))
-    dark = np.array((.016, .011, .009)) * (1 + 2 * SPEC["hair"]["white"])
+    hair = SPEC["hair"].get("hair") or {}
+    dark = np.array((.016, .011, .009)) * (1 + 2 * (hair.get("white") or 0))
     paint.save(OUT, WHO + "_lash_colour", np.concatenate([np.broadcast_to(paint.to_srgb(dark), (size, size, 3)), a[..., None]], 2).astype(np.float32))
 
 
@@ -928,9 +939,7 @@ def main():
     of_slot = np.empty(len(T), int)
     her.data.loop_triangles.foreach_get("material_index", of_slot)
     skins, cloths = T[of_slot == slots.index("skin")], T[of_slot != slots.index("skin")]
-    skin_uv = np.zeros((len(P), 2), np.float32)
-    layer = corners(her, "UVMap")
-    skin_uv[skins.ravel()] = layer[L[of_slot == slots.index("skin")].ravel()]
+    skin_uv = corners(her, "UVMap")[L[of_slot == slots.index("skin")]]    # per corner of each triangle: at a seam one point has two places
     cloth_tree = BVHTree.FromPolygons([Vector(v) for v in P], [list(map(int, t)) for t in cloths]) if len(cloths) else BVHTree.FromPolygons([Vector((0, 0, -9)), Vector((1, 0, -9)), Vector((0, 1, -9))], [(0, 1, 2)])
 
     # The shape.
@@ -954,7 +963,7 @@ def main():
     skin = toned(paint.to_light(pixels(path)), src.jaw * src.gain * TONE["light"], P, skins, skin_uv)
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
     tri, b, _ = nearest(P.astype(np.float32), skins.astype(np.int32), p[:SKIN].astype(np.float32))
-    beside = sample(blur(skin, 8), (skin_uv[skins[tri]] * b[..., None]).sum(1))
+    beside = sample(blur(skin, 8), (skin_uv[tri] * b[..., None]).sum(1))
     fade = theirs.copy()
     fade[rim] = 1
     blend = np.pad(np.concatenate([beside, fade[:, None]], 1), ((0, N - SKIN), (0, 0)))
@@ -1066,13 +1075,15 @@ def main():
     bm.verts.ensure_lookup_table()
     uv, slot = bm.loops.layers.uv["UVMap"], [m.name.split(".")[0] for m in her.data.materials].index("skin")
     middle = np.array([q[list(v)].mean(0) for v in band])
-    under_it = skins[nearest(P.astype(np.float32), skins.astype(np.int32), middle.astype(np.float32))[0]]
+    under_it = nearest(P.astype(np.float32), skins.astype(np.int32), middle.astype(np.float32))[0]
 
-    def on_sheet(v, tri):
-        """The place on the body's sheet of a point beside one of its triangles: the triangle's own, carried on."""
-        A, B, C = P[tri]
-        shares = np.linalg.lstsq(np.stack([B - A, C - A], 1), v - A, rcond=None)[0]
-        return skin_uv[tri[0]] + shares @ (skin_uv[tri[1:]] - skin_uv[tri[0]])
+    def on_sheet(v, t):
+        """Places on the body's sheet for a triangle beside one of the body's own: the same shape, shrunk until it lies inside that one. Past its edge may lie another part of the sheet."""
+        A, B, C = P[skins[t]]
+        shares = np.linalg.lstsq(np.stack([B - A, C - A], 1), (q[list(v)] - A).T, rcond=None)[0].T
+        off = shares - shares.mean(0)
+        shares = 1 / 3 + off / max(1e-9, 3.2 * max(-off.min(), off.sum(1).max()))
+        return dict(zip(v, skin_uv[t, 0] + shares @ (skin_uv[t, 1:] - skin_uv[t, 0])))
     for v, tri in zip(band, under_it):
         c = np.cross(q[v[1]] - q[v[0]], q[v[2]] - q[v[0]])
         v = v if c @ (q[list(v)].mean(0) - (0, 0, 1.36)) > 0 else v[::-1]
@@ -1081,8 +1092,9 @@ def main():
         except ValueError:
             continue
         f.material_index, f.smooth = slot, True
+        spots = on_sheet(v, tri)
         for l in f.loops:
-            l[uv].uv = on_sheet(q[l.vert.index], tri)
+            l[uv].uv = spots[l.vert.index]
     bm.to_mesh(her.data)
     bm.free()
     print("SEWN", len(rim), "points to", len(ring), "with", len(band), "triangles")

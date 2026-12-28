@@ -63,6 +63,8 @@ IS_HAIR = dict(style="Hair_M_BobStraight", melanin=.5, redness=.5)
 GROOMS = dict(hair=("Hair", "Hair"), beard=("Beard", "Beards"), moustache=("Mustache", "Mustaches"), brows=("Eyebrows", "Eyebrows"), lashes=("Eyelashes", "Eyelashes"))
 
 # The same for an open head: face.py makes it, hair.py its hair.
+# face: seed picks who they are; own is how much of the source's shape stays, like_body how much they take after `body` (sex, age, descent), uneven how unlike their two sides are, all 0 to 1.
+# apart: half the distance between the pupils, in metres.
 SKINS = [f"{age}_{race}_{sex}" for age in ("young", "middleage", "old") for race in ("african", "asian", "caucasian") for sex in ("female", "male")]
 FEATURES = ("nose_width", "nose_length", "nose_bridge", "mouth_width", "lips", "jaw_width", "chin", "cheekbones", "cheeks", "brow", "eye_size", "ears")    # millimetres: more is wider, longer, further out or fuller
 MOST_MM = 8
@@ -71,9 +73,7 @@ FACE = dict(seed=None, own=.35, uneven=.3, like_body=.6)
 IS_MARKS = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), hairy=RULE, waste=RULE)
 MARKS = dict(turn=(0, 0, 0), eyes=None)
 IS_EYES = EYES_ARE = dict(colour=(.055, .026, .012), white=.66)
-IS_OPEN_HAIR = dict(style="side", melanin=.72, redness=.5, white=0., beard=None, brows=None)
-OPEN_HAIR = dict(style=None, melanin=.72, redness=.5, white=0, beard=None, brows=None)
-SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7)    # what may be done to the skin that was copied
+SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7)    # what may be done to the skin that was copied, 0 to 2: 1 as it is. red: -1 to 1. even: how much painted-in light is taken out
 
 
 class Wrong(SystemExit):
@@ -131,7 +131,7 @@ def load(path):
     with open(path, encoding="utf-8") as f:
         exec(compile(f.read(), path, "exec"), said)
     said = {k: v for k, v in said.items() if k not in ("np", "EYES", "__builtins__") and not k.startswith("_")}
-    starts = [k for k in ("preset", "source", "skin") if k in said]
+    starts = [k for k in ("preset", "source", "skin") if k in said and not (k == "skin" and "preset" in said)]    # a MetaHuman has a skin too, of another kind
     if len(starts) > 1:
         raise Wrong(f"{path} has both {' and '.join(starts)}: keep preset for a MetaHuman, source for a head from Sketchfab, or skin for one of MakeHuman's")
     if "preset" in said:
@@ -185,7 +185,7 @@ def opened(path, said):
     tone = filled(said.pop("complexion", {}), SKIN_TONE, SKIN_TONE, "complexion")
     between("complexion", tone, 0, 2, ("red",))
     between("complexion", dict(red=tone["red"]), -1, 1)
-    hair = open_hair(said.pop("hair", {}))
+    hair = open_hair(said.pop("hair", {}), man)
     marks = said.pop("marks", None)
     if marks is not None:
         marks = filled(marks, IS_MARKS, MARKS, "marks")
@@ -203,17 +203,23 @@ def opened(path, said):
     return {**out, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair}
 
 
-def open_hair(hair):
-    """hair.py knows the styles. A beard or brows may be a style alone, or a dict with a colour of their own."""
-    own = {k: hair[k] for k in ("beard", "brows") if k in hair} if isinstance(hair, dict) else {}
-    top = filled({k: v for k, v in hair.items() if k not in own and v is not None} if own or isinstance(hair, dict) else hair, IS_OPEN_HAIR, {k: v for k, v in OPEN_HAIR.items() if v is not None}, "hair")
-    between("hair", top)
-    colour = {k: v for k, v in IS_OPEN_HAIR.items() if k not in ("beard", "brows")}
-    for k, v in own.items():
-        if v is not None and not isinstance(v, str):
-            own[k] = filled(v, colour, {}, f"hair: {k}")
-            between(f"hair: {k}", own[k])
-    return {**OPEN_HAIR, **top, **own}
+def open_hair(asked, man):
+    """Hair, beard and brows as hair.py wants them: it has the styles. In a kit without that file any dict will do."""
+    for k in ("beard", "brows") if isinstance(asked, dict) else ():
+        if not isinstance(asked.get(k), (str, dict, type(None))):
+            raise Wrong(f"hair: {k} is {kind(asked[k])}, but it has to be a style's name, a dict or None")
+    try:
+        import hair
+    except ModuleNotFoundError as e:
+        if e.name != "hair":
+            raise
+        if not isinstance(asked, dict):
+            raise Wrong(f"hair is {kind(asked)}, but it has to be a dict") from None
+        return asked
+    try:
+        return hair.wanted(asked, man)
+    except (ValueError, TypeError) as e:
+        raise Wrong(f"hair: {e}") from None
 
 
 def metahuman(path, said):

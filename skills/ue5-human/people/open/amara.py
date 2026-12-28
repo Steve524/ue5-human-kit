@@ -3,7 +3,7 @@
 skin = "middleage_african_female"
 
 face = dict(seed=6, own=.2, uneven=.3, cheekbones=2, jaw_width=-2, eye_size=-.8)
-eyes = dict(colour=(.045, .022, .011))
+eyes = dict(colour=(.045, .022, .011), white=.52)
 hair = dict(style="buzz", melanin=.98, redness=.35)
 
 body = dict(gender=0, age=.62, muscle=.5, weight=.5, height=.58, proportions=.6, race=(1, 0, 0))
