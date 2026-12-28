@@ -46,6 +46,7 @@ FREE = {"CC Attribution": "CC BY 4.0", "CC0 Public Domain": "CC0"}
 SKELETON = "Characters/Mannequins/Meshes/SK_Mannequin.uasset"
 WALK = "Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.uasset"    # older engines have none
 FACEKIT = "https://codeload.github.com/USC-ICT/ICT-FaceKit/zip/da5f95a607f5e6b37755b38d3385d7f2853732e5"    # one state of it: its points are counted on
+HEAD = "head_2.npz"    # as ict.py calls what it packs
 AGENT = {"User-Agent": "ue5-human-kit"}
 WORKSHOP = os.path.join(HUMANS, "workshop")
 CREATOR = "Engine/Plugins/MetaHuman/MetaHumanCharacter"
@@ -663,7 +664,7 @@ def need_packs(have, wants):
 def need_face(have):
     """ICT-FaceKit, packed small by ict.py. Of the download only its licence and the names of its makers are kept beside it."""
     home = os.path.join(have["assets"], "ict")
-    if all(os.path.exists(os.path.join(home, f)) for f in ("head.npz", "LICENSE", "CREDITS.md")):
+    if all(os.path.exists(os.path.join(home, f)) for f in (HEAD, "LICENSE", "CREDITS.md")):
         return
     print("fetching the head that faces are made from: ICT-FaceKit")
     raw = os.path.join(have["assets"], f"ict-{os.getpid()}")
@@ -678,7 +679,7 @@ def need_face(have):
         blender(have, "ict.py", os.path.join(HUMANS, "logs", "ict.log"), os.path.dirname(kit), part)
         for f in ("LICENSE", "CREDITS.md"):
             shutil.copy2(os.path.join(os.path.dirname(kit), f), home)
-        os.replace(part, os.path.join(home, "head.npz"))
+        os.replace(part, os.path.join(home, HEAD))
     finally:
         shutil.rmtree(raw, ignore_errors=True)
         if os.path.exists(raw + ".zip"):
@@ -908,7 +909,7 @@ def stamps_open(have, who, spec):
     body = stamp(said(spec["body_is"]), *code(ENGINE, "body.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
     with open(person_file(who), "rb") as f:
         marks = re.search(rb"^marks\s*=.*?(?=^\S*\s*=|\Z)", f.read(), re.M | re.S)    # they hold rules, which said.py cannot write down
-    head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion"))), marks[0] if marks else b"", *code(ENGINE, "face.py", "ict.py", "sources.py"))
+    head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks[0] if marks else b"", *code(ENGINE, "face.py", "ict.py", "sources.py"))
     hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py"))
     dress = stamp(hair.encode(), said(version(have), have.get("quality", "high")), *code(UNREAL, "open_build.py", "import_person.py"))
     return dict(body=body, head=head, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py", "poses.py")))
@@ -927,6 +928,11 @@ def judged_open(who, spec, quality, came):
             dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5]))]
 
 
+def in_one(have):
+    """Before 5.9 Python cannot write the blueprint's graph that makes clothes follow a body: there both have to come in one mesh."""
+    return bool(have.get("unreal")) and tuple(map(int, version(have).split("."))) < (5, 9)
+
+
 def check_open(o, have, path, spec):
     out, log = os.path.join(HUMANS, o.who), lambda n: os.path.join(HUMANS, "logs", f"{o.who}_{n}.log")
     quality, name = have.get("quality", "high"), lambda x: os.path.join(out, o.who + x)
@@ -940,7 +946,7 @@ def check_open(o, have, path, spec):
     save(done, was)
 
     def made(script, stage):
-        return lambda: blender(have, script, log(stage), have["assets"], out, path)
+        return lambda: blender(have, script, log(stage), have["assets"], out, path, env={"HUMAN_WHOLE": "1"} if in_one(have) else None)
     staged((("body", made("body.py", "body"), [name("_body.blend")]), ("head", made("face.py", "head"), [name(".fbx"), name("_face.npz")]), ("hair", made("hair.py", "hair"), [name("_hair.json")])), was, now, done, log)
     with workshop(have, "open") as project:
         content = os.path.join(WORKSHOP, "Content")

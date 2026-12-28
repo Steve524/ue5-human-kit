@@ -5,11 +5,14 @@ at the shoulders, takes the body's colour there and gives the body its own every
 
 Run by human.py: blender -b --factory-startup -P face.py -- <assets folder> <out folder> <person file>
 Reads <out>/<who>_body.blend. Writes <who>.blend; <who>.fbx (skin and head, with the expressions as morph targets) and <who>_outfit.fbx (clothes and shoes); <who>_face.npz, which
-hair.py grows from; and the pictures <who>_{face,back,mouth,teeth}_{colour,normal,masks}.png, <who>_{eye,lash,shade}_colour.png. masks: roughness, how far light goes in, shade.
+hair.py grows from; with HUMAN_WHOLE set also <who>_whole.fbx, both in one, for Unreal before 5.9; and the pictures <who>_{face,back,mouth,teeth}_{colour,normal,masks}.png, <who>_{eye,lash,shade}_colour.png. masks: roughness, how far light goes in, shade.
 """
 import glob
+import hashlib
 import math
 import os
+import re
+import shutil
 import sys
 import time
 
@@ -184,7 +187,7 @@ def the_source():
 
 # --- The head, bent on to the source ------------------------------------------------------------------------------------------------------
 
-KIT = ict.load(os.path.join(FOLDER, "ict", "head.npz"))
+KIT = ict.load(os.path.join(FOLDER, "ict", ict.FILE))
 V, I, E, F, UV, SLOT = (KIT[k] for k in ("V", "I", "E", "F", "UV", "slot"))
 V = V.astype(float)
 N, SLOTS = len(V), KIT["slots"]
@@ -393,6 +396,8 @@ def somebody(w, s, R, t, laid_at, like):
     place = lambda q: s * q @ R.T + t
     p = place(V + np.tensordot(mix, I, 1))
     kept = (laid_at - place(V + np.tensordot(w, I, 1)))[:SKIN] * own
+    about = ease(.034, .020, np.linalg.norm(V[:SKIN, None] - MARK[36:48][None], axis=2).min(1))[:, None]    # round the eyes only its broad shape: the skin over a lid lies in folds, which a rough pull lays one over the other
+    kept = kept * (1 - about) + soft(kept, NET, 60) * about
     kept += features(p)[:SKIN] * s @ R.T
     q = V[:SKIN]
     wave = np.stack([noise(q + (k, 0, 0), .07, 40 + LOOK["seed"] % 1000 + k, 2) - noise(q * (-1, 1, 1) + (k, 0, 0), .07, 40 + LOOK["seed"] % 1000 + k, 2) for k in range(3)], 1)
@@ -595,6 +600,9 @@ class Sheet:
     def wide(self, few):
         return sample(few.reshape(*self.homes.shape[:2], -1).astype(np.float32), self.places)[:, 0]
 
+    def wide_many(self, few):
+        return sample(few.reshape(*self.homes.shape[:2], -1).astype(np.float32), self.places)
+
     def slow(self, cell, seed, octaves):
         """Noise with lumps so wide that few places will do."""
         return self.wide(noise(self.homes.reshape(-1, 3), cell, seed, octaves))
@@ -646,9 +654,19 @@ def judged(sheet, src):
         sure = sure * (1 - burns)    # and before the ears
     if "source" in SPEC and not src.bald:    # below the jaw it is a collar, its shadow or the end of a bust
         sure = sure * ease(-.082, -.070, home[:, 2] + .25 * np.maximum(0, home[:, 1] + .075))
-    if src.painted:    # eyes painted on the skin: their whites and lashes leak on to the lids
-        sure = sure * (ease(.0060, .0090, where["eye"]) if src.dressed else ease(.0032, .0055, where["eye"]))
+    sure = sure * ease(*((.0060, .0090) if src.dressed else (.0032, .0055) if src.painted else (.0035, .0080)), where["eye"])    # at the lids lie painted whites and lashes, or the shadow and the folds of another eye
     return np.clip(sure, 0, 1), meant
+
+
+def as_skin(tone, asian=0.):
+    """What brings a tone, in linear light, to one that skin can have: an over-lit photograph is lighter than any and has the blood bleached out of it, a painted one may be as red as brick."""
+    light_ = float(grey(tone))
+    red, blue = tone[0] / tone[1], tone[1] / tone[2]
+    better = np.clip(red, 2.07 - .20 * asian, np.interp(light_, (.05, .25), (3.1, 2.35))), np.clip(blue, 1.25 + .12 * asian, np.interp(light_, (.05, .25), (2.15, 1.72)))
+    g = (red / better[0]) ** .87
+    out = np.array((1, g, g * (blue / better[1]) ** .87))
+    out *= light_ / float(grey(tone * out)) if better[0] < red else 1    # less red is no darker
+    return out * min(1, .47 / (tone[0] * out[0]))
 
 
 def surveyed(plain, src):
@@ -669,7 +687,7 @@ def surveyed(plain, src):
         rgb = unlit(sheet, src)
         if k == 0:
             src.tone = np.median(rgb[fit], 0)
-            src.gain = min(1, .62 / src.tone[0])    # no skin is as light as an over-lit photograph
+            src.gain = as_skin(src.tone, SPEC["body"]["race"][1])
             low = fit & (sheet.home[:, 2] < 0) & (sheet.home[:, 1] > -.10)
             src.jaw = np.median(rgb[low if low.sum() > 1000 else fit], 0)
         w = sure * (1 - meant)
@@ -683,7 +701,7 @@ def surveyed(plain, src):
     colour = np.where(on[:, None], colour / np.maximum(known, 1e-6)[:, None], src.tone)
     start = soft(colour, NET, 700, still=on)
     src.under = soft(start, NET, 6)
-    print("SKIN kept on", f"{on.mean():.2f} of the points; made darker by {src.gain:.2f}")
+    print("SKIN kept on", f"{on.mean():.2f} of the points; colour times {src.gain.round(2)}")
 
 
 def unlit(sheet, src):
@@ -705,6 +723,14 @@ def tile(k, plain, src, size, body_at, hollow):
     fine, pits, creased = noise(home, .0011, 2, 2) - .5, noise(home, .00085, 11, 2), noise(home, (.0016, .0016, .0011), 12, 2) - .5
     grain = (fine * .16 + (sheet.slow(.012, 7, 3) - .5) * .16)[:, None] * np.array((.7, 1, 1), np.float32)
     done = unlit(sheet, src) * w + under * (1 + grain) * (1 - w)
+    if k == 0:
+        src.lacks = lacking(sheet, src, done, w[:, 0], meant)
+    lacks = [TONE["life"] * (x * w[:, 0].mean() + 1 - w[:, 0].mean()) if k else TONE["life"] * x for x in src.lacks]    # the back is mostly filled in
+    alive, bumps, glossy = living(sheet, *lacks, float(grey(src.tone * src.gain)))
+    lines, dent = years(sheet)
+    bare = 1 - share[:, 0]
+    wrinkled = TONE["lines"] * (1 if src.normal is None else .15)    # a scan has its own
+    done = done * (1 + (alive - 1) * bare[:, None]) * (1 - .22 * wrinkled * OLD * dent[:, None] * np.array((.8, 1, 1), np.float32))
     blood = ease(.012, .004, where["eye"])[:, None] * (home[:, 2] > MARK[42:48, 2].mean())[:, None]
     done = done * (1 - blood * np.array((0, .07, .09)))    # an upper lid is thin: it is redder than the skin about it
     if src.painted:
@@ -715,7 +741,7 @@ def tile(k, plain, src, size, body_at, hollow):
         inner = where["lips"] > .8
         gain = np.clip(src.tone * src.gain * TONE["light"] * np.array((.84, .60, .64)) / np.maximum(np.median(done[inner], 0), 1e-3), .4, 1.15) ** .65
         done = done * (1 + where["lips"][:, None] * (gain - 1))
-        over = np.minimum(1, .72 * grey(src.tone) * src.gain * TONE["light"] / np.maximum(grey(done), 1e-3)) ** .75    # and the lower one, which caught the light, not brighter than the rest
+        over = np.minimum(1, .72 * grey(src.tone * src.gain) * TONE["light"] / np.maximum(grey(done), 1e-3)) ** .75    # and the lower one, which caught the light, not brighter than the rest
         done = done * (1 + where["lips"] * (over - 1))[:, None]
         told("lips", "by", gain.round(2))
     # The surface.
@@ -733,10 +759,11 @@ def tile(k, plain, src, size, body_at, hollow):
     height = np.zeros(len(home), np.float32)
     if src.normal is None:    # wrinkles as they are painted
         light_ = sheet.back(np.log(np.maximum(grey(done), 1e-3)), src.level)
-        lines = np.clip(blur(light_, sheet.pixels(1.2)) - blur(light_, sheet.pixels(9)), -.35, .2)[sheet.seen]
-        height += lines * .0009 * min(1, grey(src.tone) / .25) ** .5 * TONE["lines"] * w[:, 0] * (1 - .8 * where["lips"]) * ease(.006, .012, where["brow"])
+        painted = np.clip(blur(light_, sheet.pixels(1.2 + 1.2 * OLD)) - blur(light_, sheet.pixels(9)), -.35, .2)[sheet.seen]
+        height += painted * .0009 * (1 + .5 * OLD) * min(1, grey(src.tone) / .25) ** .5 * TONE["lines"] * w[:, 0] * (1 - .8 * where["lips"]) * ease(.006, .012, where["brow"])
     much = TONE["pores"] * (1 if src.normal is None else .35 * w[:, 0] + (1 - w[:, 0])) * (1 - .7 * where["lips"])
     height += (np.minimum(pits - .52, 0) * (.00011 + .00012 * oily) + creased * .00009) * much
+    height += bumps + lines * wrinkled
     slope = slope + paint.slopes(sheet.back(height), sheet.back(sheet.at), sheet.seen)[sheet.seen]
     slope = slope * (1 - share * .7)
     # Gloss: the source's own where it has it, else what skin does.
@@ -747,6 +774,7 @@ def tile(k, plain, src, size, body_at, hollow):
         if k == 0:
             src.gloss = np.median(own[sure > .9]) - .52
         rough = own * w[:, 0] + (plain_rough + src.gloss) * (1 - w[:, 0])
+    rough = rough + glossy
     rough = np.where(where["lips"] > 0, rough + where["lips"] * (np.minimum(rough, .40 + .10 * fine) - rough), rough)    # never dry
     rough = rough - .22 * ease(.0016, .0004, where["eye"])    # the wet edge of the lids
     rough = rough * (1 - share[:, 0]) + .56 * share[:, 0]
@@ -755,8 +783,122 @@ def tile(k, plain, src, size, body_at, hollow):
         done = done * (1 - spot[:, None] * np.array((.22, .40, .50)))
     done = done * (1 - share) + theirs * (1 + grain * .6) * share
     done = done * (1 - deep[:, None] * np.array((.62, .74, .76)))
-    save_tile(("face", "back")[k], sheet, done, slope, np.stack([np.clip(rough, .2, .9), .75 * (1 - .8 * deep), 1 - .8 * deep], 1).astype(np.float32))
+    save_tile(("face", "back")[k], sheet, done, slope, np.stack([np.clip(rough, .22, .9), .75 * (1 - .8 * deep), 1 - .8 * deep], 1).astype(np.float32))
     told("tile", k, "painted")
+
+
+BLOOD, BROWN, COOL = np.array((-.05, -1, -.82), np.float32), np.array((-.62, -1, -1.35), np.float32), np.array((-1, -.45, .10), np.float32)    # what more of each does to red, green and blue, as logarithms
+OLD = float(ease(.55, .90, SPEC["body"]["age"]))    # 0 up to 30 years, 1 from 70
+DICE = LOOK["seed"] % 100003
+
+
+def lacking(sheet, src, rgb, w, meant):
+    """How much a skin wants of what living skin has, 0 to 1: colour that changes from place to place, and grain. A good scan has both."""
+    calm = (w > .9) & (meant < .1) & (sheet.where["scalp"] < .1) & (np.abs(sheet.home[:, 0]) < .06) & (sheet.home[:, 1] < -.05)
+    red = blur(sheet.back(np.stack([(np.log(np.maximum(rgb[:, 0], 1e-4)) - np.log(np.maximum(rgb[:, 1], 1e-4))) * calm, calm], 1)), sheet.pixels(22))[sheet.seen]
+    dark = blur(sheet.back(np.stack([np.log(np.maximum(grey(rgb), 1e-4)) * calm, calm], 1)), sheet.pixels(2.5))[sheet.seen]
+    red, soft_ = (a[calm, 0] / np.maximum(a[calm, 1], 1e-3) for a in (red, dark))
+    colour, grain = red.std(), (np.log(np.maximum(grey(rgb[calm]), 1e-4)) - soft_).std()
+    out = float(ease(.078, .059, colour)), float(ease(.060, .022, grain))
+    print("LIVING", f"colour changes by {colour:.3f}, grain {grain:.3f}: it lacks {out[0]:.2f} and {out[1]:.2f}")
+    return out
+
+
+def living(sheet, colour, grain, light_):
+    """What a soft picture leaves out of a skin: blood in nose, cheeks, ears and lids, a cooler jaw, blotches, small veins, moles, the lines of their years and an uneven gloss.
+    By places on the plain head, so a nose is a nose on everybody, and by their seed, so that no two are alike. Gives a colour to multiply with, a height in metres and more or less roughness."""
+    home, where, rng = sheet.home, sheet.where, np.random.default_rng(DICE * 7 + 5)
+    few = sheet.homes.reshape(-1, 3)
+    own = lambda low, high: rng.uniform(low, high)
+    on = lambda q, at, wide: np.exp(-(((np.stack([np.abs(q[:, 0]), q[:, 1], q[:, 2]], 1) - np.array(at, np.float32)) / np.array(wide, np.float32)) ** 2).sum(1))
+    spot = lambda at, wide: on(few, at, wide)
+    mist = lambda cell, k, octaves=2: noise(few, cell, DICE + 100 * k, octaves) - .5
+    much = colour * min(1, max(.45, light_ / .20))    # brown skin shows less of its blood
+    nose, cheeks = spot((0, -.128, .002), (.013, .022, .013)), spot((.043, -.082, -.002), (.019, .030, .017))
+    jaw = np.maximum(spot((.045, -.070, -.050), (.026, .035, .020)), .7 * spot((0, -.10, -.066), (.022, .03, .012)))
+    temples = spot((.062, -.055, .055), (.014, .030, .022))
+    x, y, z = np.abs(few[:, 0]), few[:, 1], few[:, 2]
+    ear = ease(.068, .077, x) * ease(-.032, -.018, y) * ease(.032, .018, y) * ease(-.032, -.018, z) * ease(.058, .044, z)
+    blotch, wide_ = mist(.0050, 1), mist(.017, 2)
+    blood = nose * own(.20, .36) + spot((.0145, -.110, -.003), (.007, .014, .009)) * own(.16, .28) + cheeks * own(.16, .32) * (1 - .3 * SPEC["body"]["race"][1]) * (1 + 1.6 * wide_) + ear * own(.18, .32) + spot((0, -.105, -.068), (.013, .03, .010)) * own(.04, .12)
+    blood += spot((.032, -.09, .040), (.017, .03, .007)) * own(.10, .18) - (jaw + temples) * own(.05, .10) + .40 * wide_ + .30 * blotch
+    brown = spot((.031, -.09, .0225), (.014, .03, .0055)) * own(.07, .17) * (1 + OLD) + spot((0, -.10, .085), (.045, .04, .02)) * own(0, .07) + .16 * mist(.030, 3) + .12 * mist(.0065, 4)
+    cool = jaw * own(.02, .06) + temples * own(.02, .06)
+    vein = ease(.020, .002, np.abs(mist(.0085, 5, 3))) * np.maximum(spot((.016, -.108, .000), (.010, .02, .013)), cheeks * .7) * own(.05, .16) * (1 + 1.8 * OLD)
+    tint = sheet.wide_many(np.concatenate([(blood + vein)[:, None] * BLOOD + brown[:, None] * BROWN + cool[:, None] * COOL], 1)) * much
+    lips = where["lips"][:, None]
+    tint *= 1 - .8 * lips
+    height, rough = np.zeros(len(home), np.float32), np.zeros(len(home), np.float32)
+    amount = grain * TONE["pores"]
+    pits = np.minimum(noise(home, .00100, DICE + 11, 2) - .50, 0)
+    open_ = sheet.wide(np.maximum(spot((0, -.12, .008), (.016, .03, .020)), .75 * spot((.026, -.100, .002), (.016, .03, .016))) + .35)
+    speck = noise(home, (.0021, .0021, .0017), DICE + 13, 2) - .5
+    tint += ((pits * open_ * .85 + speck * .12) * amount)[:, None] * np.array((.75, 1, 1), np.float32) * (1 - lips)
+    height += pits * open_ * .00026 * amount
+    # Moles, a freckled skin now and then, and the spots of age.
+    face = np.nonzero((V[:SKIN, 1] < -.02) & (V[:SKIN, 2] < .085) & (V[:SKIN, 2] > -.13) & (np.linalg.norm(V[:SKIN, None] - MARK[36:68][None], axis=2).min(1) > .010))[0]
+    if sheet.k == 0:
+        for _ in range(int(rng.integers(5, 12))):
+            at, wide, deep = V[rng.choice(face)], own(.0004, .0011) * (1.5 if rng.random() < .12 else 1), own(.25, .8)
+            d = np.linalg.norm(home - at, axis=1)
+            near = np.nonzero(d < .004)[0]
+            if len(near):
+                on_it = ease(1.25, .55, d[near] / wide + .5 * (noise(home[near], .0011, DICE + 21, 2) - .5))
+                tint[near] += on_it[:, None] * BROWN * deep * max(colour, grain)
+                height[near] += on_it * .00010 * max(colour, grain)
+        freckled = max(0, own(-.9, 1)) * ease(.10, .22, light_)
+        if freckled > .05:
+            tint += (ease(.66, .80, noise(home, .0030, DICE + 31, 2)) * sheet.wide(np.maximum(cheeks, nose * .8) * (.6 + 1.2 * mist(.02, 6))) * freckled * .42 * colour)[:, None] * BROWN
+        for _ in range(int(16 * OLD)):
+            at, wide, deep = V[rng.choice(face)], own(.0014, .0042), own(.10, .30)
+            d = np.linalg.norm(home - at, axis=1)
+            near = np.nonzero(d < .010)[0]
+            tint[near] += (ease(1.4, .5, d[near] / wide + .9 * (noise(home[near], .0035, DICE + 22, 2) - .5)) * deep)[:, None] * BROWN * max(colour, .4)
+        # Gloss: brow, nose and chin shine, cheeks and temples do not.
+        shine = sheet.wide(np.maximum.reduce([spot((0, -.10, .080), (.034, .04, .017)), spot((0, -.125, .012), (.013, .03, .024)), .5 * spot((0, -.11, -.066), (.012, .03, .010)), .6 * spot((.030, -.095, .042), (.016, .03, .006))]))
+        rough += (.07 * sheet.wide(cheeks) - .15 * shine) * max(colour, grain)
+    rough += (.13 * sheet.wide(mist(.0095, 7)) + .16 * speck) * max(colour, grain) * (1 - .5 * where["lips"])
+    return np.exp(tint), height, rough
+
+
+def years(sheet):
+    """The lines of a face of their age, as a height in metres: the folds one has always, the wrinkles from thirty on. How deep each is differs from one to the next."""
+    q, rng = sheet.home, np.random.default_rng(DICE * 11 + 3)
+    own = lambda: rng.uniform(.6, 1.3)
+    x, y, z = np.abs(q[:, 0]), q[:, 1], q[:, 2]
+    wob = .0024 * sheet.wide(noise(sheet.homes.reshape(-1, 3), .016, DICE + 41, 2) - .5)
+    broken = lambda k, cell=.012: ease(.28, .56, sheet.wide(noise(sheet.homes.reshape(-1, 3), cell, DICE + 42 + k, 1)))
+    groove = lambda d, wide: np.exp(-(d / wide) ** 2)
+    front = ease(-.030, -.055, y)
+
+    def along(points, wide, thin=.3):
+        """A fold along a path of (x, z): deepest in the middle."""
+        out = np.zeros(len(q), np.float32)
+        total = len(points) - 1
+        for i, ((a0, b0), (a1, b1)) in enumerate(zip(points, points[1:])):
+            t = np.clip(((x + wob - a0) * (a1 - a0) + (z + wob - b0) * (b1 - b0)) / ((a1 - a0) ** 2 + (b1 - b0) ** 2), 0, 1)
+            much = np.sin(np.pi * np.clip((i + t) / total * .9 + .05, 0, 1)) * (1 - thin) + thin * (t > 0) * (t < 1)
+            out = np.maximum(out, groove(np.hypot(x + wob - a0 - t * (a1 - a0), z + wob - b0 - t * (b1 - b0)), wide) * much)
+        return out
+    fold = OLD * .9 + .05
+    tall = along([(.0170, -.001), (.0235, -.014), (.0300, -.028), (.0325, -.040)], .0017) * .00065 * fold * own()    # nose to mouth
+    tall += along([(.0290, -.041), (.0315, -.051), (.0320, -.063)], .0014) * .00050 * OLD * own()
+    for k, up in enumerate((.0705, .0775, .0845, .0915)):    # across the forehead
+        tall += groove(z + 1.6 * wob - up + 3.5 * x ** 2, .00095) * ease(.046, .026, x) * (.25 + .75 * broken(k, .024)) * .00026 * (OLD * .9 + .03) * own()
+    tall += groove(x - .0068 - .08 * (z - .050) + wob, .0009) * ease(.044, .050, z) * ease(.066, .058, z) * .00028 * (OLD + .03) * own()    # between the brows
+    for k, a in enumerate((-.62, -.30, .02, .34, .62)):    # beside the eyes
+        tall += groove(z + wob - .0345 - a * (x - .0465), .00075) * ease(.0475, .0510, x) * ease(.0680, .0570, x) * .00030 * (OLD + .05) * own()
+    eye = ease(.0175, .010, np.abs(x - .0315))
+    for down, wide, deep in ((.0125, .0011, .00040), (.0088, .0008, .00020), (.0165, .0011, .00016)):    # under them
+        tall += groove(z + wob - .0335 + down - 9 * (x - .0315) ** 2, wide) * eye * deep * (OLD + .06) * own()
+    above = ease(-.0125, -.0165, z) * ease(-.0300, -.0270, z)
+    tall += ease(.30, .0, np.abs(np.sin((x + 1.5 * wob) / .0034 * np.pi))) * above * ease(.022, .015, x) * .00013 * OLD * broken(7, .006)    # over the lips
+    tall = tall * front
+    neck = ease(-.080, -.095, z) * ease(.0, -.03, y)
+    for k, up in enumerate((-.098, -.121, -.146)):
+        tall += groove(z + 2.5 * wob - up - .10 * (y + .05), .0024) * neck * (.35 + .65 * broken(8 + k, .035)) * .00030 * (OLD + .12) * own()
+    crepe = noise(q, (.0024, .0024, .0011), DICE + 61, 2) - .5
+    return -tall + crepe * .00005 * OLD * (sheet.where["scalp"] < .5), np.clip(tall / .0006, 0, 1)
 
 
 def save_tile(name, sheet, colour, slope, masks):
@@ -767,14 +909,30 @@ def save_tile(name, sheet, colour, slope, masks):
     paint.save(OUT, f"{WHO}_{name}_masks", m if len(m) <= 2048 else (m[::2, ::2] + m[1::2, ::2] + m[::2, 1::2] + m[1::2, 1::2]) / 4)
 
 
-def toned(skin, tone, P, skins, uv):
-    """The body's picture brought to the face's tone, its own spots and veins kept. Done twice it changes nothing more."""
+def as_body_left_it(path):
+    """The body's picture before this script had its hands on it: kept beside the new one, for the next time."""
+    plain, mark = path.replace("_colour.png", "_plain.png"), path.replace("_colour.png", "_plain.txt")
+    sum_of = lambda f: hashlib.sha256(open(f, "rb").read()).hexdigest()
+    if not (os.path.exists(plain) and os.path.exists(mark) and open(mark).read() == sum_of(path)):
+        shutil.copyfile(path, plain)
+
+    def done():
+        with open(mark, "w") as f:
+            f.write(sum_of(path))
+    return plain, done
+
+
+def toned(skin, tone, P, skins, uv, joints, lacks):
+    """The body's picture brought to the face's tone, its own spots and veins kept, with blood in knuckles and elbows. joints: (where, how wide, how much)."""
     size = len(skin)
     at, seen = draw((uv.reshape(-1, 2) * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), P[skins].reshape(-1, 3).astype(np.float32))
     slow = blur(np.concatenate([skin * seen[..., None], seen[..., None]], 2).astype(np.float32), size / 2048 * 40)
     slow = slow[..., :3] / np.maximum(slow[..., 3:], 1e-3)
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
     done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen], 0)) ** .15, skin).astype(np.float32)
+    for where, wide, much in joints:
+        d = ((at - where.astype(np.float32)) ** 2).sum(2)
+        done *= np.exp(np.exp(-d / wide ** 2)[..., None] * BLOOD * much * lacks)
     return spread(done, seen, 16)    # or its old colour shines through at every seam
 
 
@@ -875,10 +1033,54 @@ def paint_shade(size=256):
 LOOKS_AT = dict(eyeLookUp=(20, 0), eyeLookDown=(-24, 0), eyeLookIn=(0, -26), eyeLookOut=(0, 26))    # degrees up, and out from the nose: as far as the lids go with them
 
 
+def shut(p, move, eye):
+    """A blink that closes: the kit's fits its plain face, and on others a slit stays. The upper lid goes the rest of the way, and none of it into the eye. move: how far a blink takes every point; changed in place."""
+    own, c, r = eye
+    roots = np.unique(ROOT[of("lash")])    # they stand along the edges of the lids
+    roots = roots[V[roots, 0] * c[0] > 0]
+    high = V[roots, 2] > MARK[42:48, 2].mean() - .0005
+    upper, lower = (roots[k][np.argsort(V[roots[k], 0])] for k in (high, ~high))
+    move = move.copy()
+    share = np.clip(-move[:SKIN, 2], 0, None)
+    share = np.minimum(1, share / np.percentile(-move[upper, 2], 80))
+    near = (np.abs(p[:SKIN, 0] - c[0]) < .024) & (np.abs(p[:SKIN, 2] - c[2]) < .022) & (p[:SKIN, 1] < c[1] + .004)
+
+    def slit():
+        q = p + move
+        i, j = np.argsort(q[upper, 0]), np.argsort(q[lower, 0])
+        at = np.linspace(max(q[upper, 0].min(), q[lower, 0].min()) + .002, min(q[upper, 0].max(), q[lower, 0].max()) - .002, 24)
+        return at, np.interp(at, q[upper, 0][i], q[upper, 2][i]) - np.interp(at, q[lower, 0][j], q[lower, 2][j])
+    before = slit()[1].max()
+    for _ in range(3):
+        at, gap = slit()
+        more = lambda x: np.interp(x, at, np.maximum(0, gap + .0008))
+        move[:SKIN, 2] -= more(p[:SKIN, 0] + move[:SKIN, 0]) * share * near
+        move[upper, 2] -= more(p[upper, 0] + move[upper, 0])
+    bulge = max(0, c[1] - p[own][:, 1].min() - r)    # the front of the eye bulges: a lid slides over it, not through it, at every moment
+    first = np.linalg.norm(p[:SKIN] - c, axis=1)
+    most = 0
+    for part in (.4, .6, .8, 1):
+        d = p[:SKIN] + move[:SKIN] * part - c
+        off = np.linalg.norm(d, axis=1)
+        least = np.minimum(r + .0004 + bulge * ease(.0072, .0030, np.hypot(d[:, 0], d[:, 2])), first)    # the inner edge of a lid lies deeper by right
+        push = np.where(near & (share > .05) & (off > .8 * r) & (d[:, 1] < -.4 * r), np.maximum(0, least - off), 0) / part
+        most = max(most, push.max())
+        move[:SKIN] += (d / off[:, None]) * np.maximum(push, soft(push, NET, 2))[:, None]
+    print("BLINK", f"left open by {1000 * before:.2f} mm, now {1000 * slit()[1].max():.2f}; pushed out of the eye by {1000 * most:.2f}")
+    return move[:SKIN]
+
+
 def expressions(p, s, R, still):
     """How far each of the 53 moves every point. The kit moves the lids when the eyes turn, but not the eyes: they are turned here."""
     out = s * (E @ R.T)
     out[:, :SKIN] *= (1 - still)[None, :, None]    # the seam to the body stands still
+    clear = of("wet", "shade")
+    for side, name in enumerate(("eyeBlink_L", "eyeBlink_R")):
+        i = KIT["names"].index(name)
+        was = out[i, :SKIN].copy()
+        out[i, :SKIN] = shut(p, out[i], balls(p)[side])
+        out[i] += bound(p, out[i, :SKIN] - was) * (np.arange(N) >= SKIN)[:, None] * np.isin(np.arange(N), of("lash", "wet", "shade"))[:, None]
+        out[i, clear[p[clear, 0] * (1 - 2 * side) > 0]] += (0, .0035, 0)    # what lies over the open eye goes in behind the lids
     lash = of("lash")
     out[:, lash] = out[:, ROOT[lash]] + (out[:, lash] - out[:, ROOT[lash]]) * .8    # they are shorter now
     eyes = balls(p)
@@ -922,6 +1124,29 @@ def zipped(a, b, p):
     return out
 
 
+def in_one(her, outfit, skeleton):
+    """<who>_whole.fbx: the clothes as more slots of the body, which keeps its morph targets."""
+    both = []
+    for o in (her, outfit):
+        new = o.copy()
+        new.data = o.data.copy()
+        bpy.context.scene.collection.objects.link(new)
+        both.append(new)
+    count = len(both[0].data.vertices)
+    n = [np.empty(len(o.data.loops) * 3, np.float32) for o in both]
+    for o, a in zip(both, n):
+        o.data.corner_normals.foreach_get("vector", a)
+    alone(both[1], both[0])
+    bpy.ops.object.join()
+    whole = both[0]
+    whole.name = whole.data.name = WHO + "_whole"
+    whole.data.normals_split_custom_set(np.concatenate(n).reshape(-1, 3))
+    export(OUT, WHO + "_whole", whole, skeleton)
+    os.remove(os.path.join(OUT, WHO + "_whole.blend"))
+    print("WHOLE", count, "points and the clothes'", len(whole.data.vertices) - count, [m.name for m in whole.data.materials], len(whole.data.shape_keys.key_blocks) - 1, "expressions")
+    bpy.data.objects.remove(whole)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     her, skeleton = the_body()
@@ -953,8 +1178,12 @@ def main():
     surveyed(plain, src)
     path = os.path.join(OUT, WHO + "_skin_colour.png")
     jaw = src.tone / grey(src.tone) * (grey(src.jaw) * grey(src.tone)) ** .5 * .5 + src.jaw * .5    # the jaw alone has beard and shade in it: arms came out greyer than the face
-    skin = toned(paint.to_light(pixels(path)), jaw * src.gain * TONE["light"], P, skins, skin_uv)
+    was, finished = as_body_left_it(path)
+    joints = [(np.array(b.head_local) / 100, *((.0095, .30) if "_01_" in b.name else (.0085, .34) if "_02_" in b.name else (.0110, .24))) for b in skeleton.data.bones if re.fullmatch(r"(index|middle|ring|pinky|thumb)_0[123]_[lr]", b.name)]
+    joints += [(np.array(b.head_local) / 100 + (0, .02, 0), .030, .16) for b in skeleton.data.bones if b.name in ("lowerarm_l", "lowerarm_r")]
+    skin = toned(paint.to_light(pixels(was)), jaw * src.gain * TONE["light"], P, skins, skin_uv, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)))
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
+    finished()
     tri, b, _ = nearest(P.astype(np.float32), skins.astype(np.int32), p[:SKIN].astype(np.float32))
     beside = sample(blur(skin, 8), (skin_uv[tri] * b[..., None]).sum(1))
     fade = theirs.copy()
@@ -1130,6 +1359,8 @@ def main():
     export(OUT, WHO + "_outfit", outfit, skeleton)
     os.remove(os.path.join(OUT, WHO + "_outfit.blend"))
     export(OUT, WHO, her, skeleton)
+    if os.environ.get("HUMAN_WHOLE"):    # Unreal before 5.9 wants body and clothes in one mesh
+        in_one(her, outfit, skeleton)
     tris = {m: 0 for m in order}
     for f in her.data.polygons:
         tris[order[f.material_index]] += len(f.vertices) - 2

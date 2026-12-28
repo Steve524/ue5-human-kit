@@ -68,7 +68,7 @@ FACE = dict(seed=None, own=.35, uneven=.3, like_body=.6)
 IS_MARKS = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), hairy=RULE, waste=RULE)
 MARKS = dict(turn=(0, 0, 0), eyes=None)
 IS_EYES = EYES_ARE = dict(colour=(.055, .026, .012), white=.66)
-SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7)    # what may be done to the skin that was copied, 0 to 2: 1 as it is. red: -1 to 1. even: how much painted-in light is taken out
+SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7, life=1.)    # what may be done to the skin that was copied, 0 to 2: 1 as it is. red: -1 to 1. even: how much painted-in light is taken out. life: blood, blotches, veins, moles and gloss, as much as the skin lacks of them
 
 
 class Wrong(SystemExit):
