@@ -727,6 +727,13 @@ def tile(k, plain, src, size, body_at, hollow):
         lid = ease(.0014, .0002, where["eye"])[:, None]
         done = done * (1 - lid * np.array((.22, .38, .38)))
     done = done * src.gain * (1 + TONE["red"] * np.array((.10, -.10, -.08))) * TONE["light"]
+    if k == 0:    # a photograph under soft light, and a source's own make-up, leave lips pale: they are redder and deeper than the skin about them, on everybody
+        inner = where["lips"] > .8
+        gain = np.clip(src.tone * src.gain * TONE["light"] * np.array((.84, .60, .64)) / np.maximum(np.median(done[inner], 0), 1e-3), .4, 1.15) ** .65
+        done = done * (1 + where["lips"][:, None] * (gain - 1))
+        over = np.minimum(1, .72 * grey(src.tone) * src.gain * TONE["light"] / np.maximum(grey(done), 1e-3)) ** .75    # and the lower one, which caught the light, not brighter than the rest
+        done = done * (1 + where["lips"] * (over - 1))[:, None]
+        told("lips", "by", gain.round(2))
     # The surface.
     s, normal = src.corners, n
     if src.normal is not None:
@@ -756,6 +763,7 @@ def tile(k, plain, src, size, body_at, hollow):
         if k == 0:
             src.gloss = np.median(own[sure > .9]) - .52
         rough = own * w[:, 0] + (plain_rough + src.gloss) * (1 - w[:, 0])
+    rough = np.where(where["lips"] > 0, rough + where["lips"] * (np.minimum(rough, .40 + .10 * fine) - rough), rough)    # never dry
     rough = rough - .22 * ease(.0016, .0004, where["eye"])    # the wet edge of the lids
     rough = rough * (1 - share[:, 0]) + .56 * share[:, 0]
     if TONE["freckles"] and k == 0:
@@ -960,7 +968,8 @@ def main():
     src.corners = corners_of(src.o, "src")
     surveyed(plain, src)
     path = os.path.join(OUT, WHO + "_skin_colour.png")
-    skin = toned(paint.to_light(pixels(path)), src.jaw * src.gain * TONE["light"], P, skins, skin_uv)
+    jaw = src.tone / grey(src.tone) * (grey(src.jaw) * grey(src.tone)) ** .5 * .5 + src.jaw * .5    # the jaw alone has beard and shade in it: arms came out greyer than the face
+    skin = toned(paint.to_light(pixels(path)), jaw * src.gain * TONE["light"], P, skins, skin_uv)
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
     tri, b, _ = nearest(P.astype(np.float32), skins.astype(np.int32), p[:SKIN].astype(np.float32))
     beside = sample(blur(skin, 8), (skin_uv[tri] * b[..., None]).sum(1))

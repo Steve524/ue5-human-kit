@@ -170,6 +170,31 @@ def load(path):
         k = dict(k)
     k["I"], k["E"] = k["I"].astype(np.float32) * .01, k["E"].astype(np.float32) * .01
     k["names"], k["slots"] = [str(n) for n in k["names"]], [str(n) for n in k["slots"]]
+    return close_pupils(k)
+
+
+def close_pupils(k):
+    """The kit's pupil is an open pipe through a hollow eye: one looked through it and out of the head, a hard white dot against a bright sky. A lid of points that are there goes behind it, so it turns with the eye."""
+    V, F, UV, slot = k["V"], k["F"], k["UV"], k["slot"]
+    eye = np.nonzero(slot == k["slots"].index("eye"))[0]
+    lids, sheets = [], []
+    for side in (1, -1):
+        f = eye[V[F[eye][:, 0], 0] * side > 0]
+        points, first = np.unique(F[f][F[f] >= 0], return_index=True)
+        uv = UV[f][F[f] >= 0][first]
+        ring = np.hypot(*(uv - .5).T)
+        mid = V[points[ring < .095]].mean(0)
+        x, z = V[points, 0] - mid[0], V[points, 2] - mid[2]
+        wide = np.hypot(x, z)
+        behind = (wide < .00175) & (V[points, 1] > mid[1])    # the pipe's far end
+        turn = np.round(np.arctan2(z, x)[behind] / (np.pi / 12)).astype(int) % 24
+        pick = [np.nonzero(behind)[0][turn == t][np.argmax(wide[behind][turn == t])] for t in np.unique(turn)]    # the widest in every direction
+        a, b = pick[1:-1], pick[2:]
+        lids += [(points[pick[0]], points[i], points[j], -1) for i, j in zip(a, b)]
+        sheets += [(uv[pick[0]], uv[i], uv[j], (0, 0)) for i, j in zip(a, b)]
+    k["F"] = np.concatenate([F, np.array(lids, F.dtype)])
+    k["UV"] = np.concatenate([UV, np.array(sheets, UV.dtype)])
+    k["slot"] = np.concatenate([slot, np.full(len(lids), k["slots"].index("eye"), slot.dtype)])
     return k
 
 

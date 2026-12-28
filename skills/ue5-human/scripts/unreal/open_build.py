@@ -160,16 +160,25 @@ def profile():
     return lib.load_asset(path)
 
 
+# Pores as large everywhere, however much a sheet is drawn out: how many of the picture's repeats make Size centimetres here, taken to the powers of two on either side, so that they stay fixed to the skin.
+PORES = """float3 px=ddx(At), py=ddy(At); float2 ux=ddx(UV), uy=ddy(UV);
+float per=sqrt(max(abs(ux.x*uy.y-ux.y*uy.x),1e-14)/max(length(cross(px,py)),1e-9));
+float e=log2(1/max(per*Size,1e-4)), n=floor(e), a=exp2(n), b=a*2;
+float3 A=T.SampleGrad(TSampler,UV*a,ux*a,uy*a).rgb, B=T.SampleGrad(TSampler,UV*b,ux*b,uy*b).rgb;
+return lerp(A,B,smoothstep(.25,.75,e-n));"""
+
+
 def skin(g):
     c, n, k = (g.picture(x, plain(x.lower()), x.lower()) for x in ("Colour", "Normal", "Masks"))
     v, uv, tint, dye = g.node("VertexColor"), g.node("TextureCoordinate"), g.colour("Tint", (1, 1, 1, 1)), g.colour("ScalpColour", (.05, .03, .02, 1))
-    fine = g.picture("Pores", shared("T_Pores", lambda: (256, pores())), "masks", g.code("return UV*N;", 2, UV=(uv, ""), N=(number(g, "PoresAcross", 24.), "")))
+    sheet = g.node("TextureObjectParameter", parameter_name="Pores", texture=shared("T_Pores", lambda: (256, pores())), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    fine = g.code(PORES, 3, UV=(uv, ""), At=(g.node("WorldPosition"), ""), T=(sheet, ""), Size=(number(g, "PoresSize", 1.1), ""))
     scalp, which = g.picture("Scalp", plain("scalp"), "masks"), g.colour("ScalpWhich", (1, 0, 0, 0))
     grows = g.code("return saturate(dot(S,W.rgb))*A;", 1, S=(scalp, "RGB"), W=(which, ""), A=(number(g, "ScalpDark", .75), ""))
-    g.out(g.code("return lerp(C*T*lerp(1,.86+.14*P.b,D),H,G*(.72+.28*P.b));", 3, C=(c, "RGB"), T=(tint, ""), P=(fine, "RGB"), D=(number(g, "PoresDark", .6), ""), H=(dye, ""), G=(grows, "")), "BASE_COLOR")
-    g.out(g.code("return normalize(float3(N.xy/max(N.z,.2)+(P.rg-.5)*2*D,1));", 3, N=(n, "RGB"), P=(fine, "RGB"), D=(number(g, "PoresDeep", .5), "")), "NORMAL")
-    g.out(g.code("return saturate(K.r*R+(1-P.b)*.10+G*.2);", 1, K=(k, "RGB"), R=(number(g, "Rough", 1.), ""), P=(fine, "RGB"), G=(grows, "")), "ROUGHNESS")
-    g.out(g.code("return S*K.b*(.55+.45*P.b)*(1-.6*G);", 1, S=(number(g, "Shine", .42), ""), K=(k, "RGB"), P=(fine, "RGB"), G=(grows, "")), "SPECULAR")
+    g.out(g.code("return lerp(C*T*lerp(1,.86+.14*P.b,D),H,G*(.72+.28*P.b));", 3, C=(c, "RGB"), T=(tint, ""), P=(fine, ""), D=(number(g, "PoresDark", .6), ""), H=(dye, ""), G=(grows, "")), "BASE_COLOR")
+    g.out(g.code("return normalize(float3(N.xy/max(N.z,.2)+(P.rg-.5)*2*D,1));", 3, N=(n, "RGB"), P=(fine, ""), D=(number(g, "PoresDeep", .5), "")), "NORMAL")
+    g.out(g.code("return saturate(K.r*R+(1-P.b)*.10+G*.2);", 1, K=(k, "RGB"), R=(number(g, "Rough", 1.), ""), P=(fine, ""), G=(grows, "")), "ROUGHNESS")
+    g.out(g.code("return S*K.b*(.55+.45*P.b)*(1-.6*G);", 1, S=(number(g, "Shine", .42), ""), K=(k, "RGB"), P=(fine, ""), G=(grows, "")), "SPECULAR")
     g.out(g.code("return K.g*D;", 1, K=(k, "RGB"), D=(number(g, "Deep", .55), "")), "OPACITY")    # how far light goes in
     g.out(g.code("return K.b;", 1, K=(k, "RGB")), "AMBIENT_OCCLUSION")
     g.out(g.code("return 1-step(.97,V.r)*H;", 1, V=(v, "RGB"), H=(number(g, "Dressed", 1.), "")), "OPACITY_MASK")    # skin that clothes cover is cut; 0 shows it
@@ -282,20 +291,21 @@ def wear(said, hair):
     def for_slot(slot):
         maps = pictures(slot)
         if slot in ("skin", "face", "back", "head"):
-            colours, numbers = dict(Tint=(1, 1, 1, 1)), dict(PoresAcross=24. if slot != "skin" else 60., PoresDeep=.85, Shine=.5, Rough=.9)
+            colours, numbers = dict(Tint=(1, 1, 1, 1)), dict(PoresDeep=.85, Shine=.5, Rough=.9)
             if slot != "skin" and there(f"{WHO}_scalp.png"):
                 a = K["brought"](f"{FROM}/{WHO}_scalp.png", HOME)
                 a.set_editor_property("srgb", False)
                 a.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
                 maps["Scalp"] = keep(a)
                 colours["ScalpColour"] = (*dye(hair.get("hair", {})), 1)
+                numbers["ScalpDark"] = 1.3 if hair.get("hair", {}).get("style") == "buzz" else .75    # nothing but short hair there: no skin shows between it
                 colours["ScalpWhich"] = (0, 1, 0, 0) if slot == "back" else (1, 0, 0, 0)
             return worn(slot, parent("M_OpenSkin"), maps, colours, numbers)
         if slot in ("mouth", "teeth", "eye"):
             tint, rough, shine, deep = dict(mouth=((1, 1, 1), 1., .5, .8), teeth=((1, 1, 1), 1., .5, .5), eye=((.44, .43, .42), 1.1, .1, .06))[slot]
             return worn(slot, parent("M_OpenFlesh"), maps, dict(Tint=(*tint, 1)), dict(Rough=rough, Shine=shine, Deep=deep))
         if slot in ("cornea", "wet"):
-            return worn(slot, parent("M_OpenClear"), {}, {}, dict(Rough=.07 if slot == "cornea" else .15, Shine=.1 if slot == "cornea" else .06))
+            return worn(slot, parent("M_OpenClear"), {}, {}, dict(Rough=.08 if slot == "cornea" else .15, Shine=.5 if slot == "cornea" else .06))
         if slot == "shade":
             return worn(slot, parent("M_OpenShade"), maps, {}, {} if maps else dict(Dark=0.))    # without its picture it would be a black patch
         if slot == "lash":

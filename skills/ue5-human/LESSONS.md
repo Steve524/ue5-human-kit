@@ -98,6 +98,9 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Brown hair comes out black with the melanin that looks right in Blender (`tones`), and cards come out blond with the colour that looks right on strands (`locks`).
 - Fine lines across the skin: Unreal's own `DefaultNormal` picture has tiles in it. Draw a flat one.
 - Grainy skin: Burley's way of spreading light. Grain round the eyes: brows that throw a shadow.
+- A hard white dot in every pupil, like a doll's: no light at all but a hole. The kit's iris is a ring, and one saw through it and out of the head (`close_pupils` in `ict.py`). Take all gloss off: what still shines is a hole.
+- Skin like cobblestones on the chest: pores that follow a sheet are as large as it is drawn out there. They are measured in centimetres now.
+- Arms greyer than the face: the body took its tone from the jaw, which has beard and shade in it.
 - Eyes that stare or glow: light spread from the white into the iris. The eye itself gets hardly any depth or gloss, the cornea has the gloss.
 - A mesh took a minute more to import: every property set on it builds it anew, unless it is set with `PropertyAccessChangeNotifyMode.NEVER`; levels come from one `SkeletalMeshLODSettings`.
 - Python can write a blueprint's graph from Unreal 5.9 on only. Without it nothing makes a second mesh follow the first, so older ones get body and clothes in one (`<who>_whole.fbx`).
