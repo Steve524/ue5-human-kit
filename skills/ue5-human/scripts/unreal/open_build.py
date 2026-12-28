@@ -224,7 +224,7 @@ def tresses(g):
 def locks(g):
     """Cards: locks of hair in a picture, which has their colour already."""
     c = g.picture("Colour", plain("colour"), "colour")
-    g.out(g.code("return C*T/(1+C*T*9);", 3, C=(c, "RGB"), T=(number(g, "Light", .42), "")), "BASE_COLOR")    # darker than the picture, as no strand here shades the next, and white hairs held back, or each would glare
+    g.out(g.code("float3 c=C*T*float3(1.2,.95,.9); return c/(1+c*9);", 3, C=(c, "RGB"), T=(number(g, "Light", .42), "")), "BASE_COLOR")    # darker than the picture, as no strand here shades the next, and white hairs held back, or each would glare
     need(mel.connect_material_property(c, "A", unreal.MaterialProperty.MP_OPACITY_MASK), "no link to the cards' picture")
     g.out(g.node("Constant3Vector", constant=unreal.LinearColor(0, 1, 0, 1)), "NORMAL")    # for hair this pin is the way a strand runs: down the picture
     g.out(number(g, "Rough", .55), "ROUGHNESS")
