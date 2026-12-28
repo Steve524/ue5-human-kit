@@ -16,7 +16,7 @@ POSES = {
     "look": {"neck_01": (0, 0, 18), "neck_02": (0, 0, 14), "head": (-8, 0, 22)},
 }
 # Unreal's own way to stand (MM_Idle), and both ends of the longest step in its walk and run (MF_Unarmed_Walk_Fwd, MF_Unarmed_Jog_Fwd): how far each bone is turned from its rest, seen from the world.
-# For a MetaHuman's clothes only (metahuman.py): measure.py goes through all of POSES.
+# For wear.py, which fits clothes; measure.py goes through all of POSES.
 GAME = {
     "idle": {"pelvis": (.981, .009, -.011, -.191), "spine_01": (.980, .064, .011, -.189), "spine_02": (.980, .074, .002, -.188), "spine_03": (.979, .088, -.006, -.186),
              "spine_04": (.978, .094, -.011, -.184), "spine_05": (.978, .094, -.013, -.185), "clavicle_l": (.980, .074, -.006, -.186), "clavicle_r": (.985, .081, .011, -.154),
@@ -53,11 +53,15 @@ def turned(way):
 
 
 def bend(rig, pose):
-    """Puts the skeleton into a pose. Returns what that does to the head, in centimetres."""
+    """Puts the skeleton into a pose. Returns what that does to the head, in centimetres.
+    rig["narrow"]: how far its arms were set in from the mannequin's, in centimetres. When it moves, the game puts them back out."""
+    narrow = rig.get("narrow", 0) if pose != "rest" else 0
     turns, whole = POSES.get(pose, {}), GAME.get(pose, {})
     turn, down, at = {}, {}, {}    # each bone's swing, how far it hangs, and where that puts it
     for b in rig.pose.bones:    # parents come first
         rest, up = b.bone.matrix_local, b.parent
+        if narrow and b.name in ("upperarm_l", "upperarm_r"):
+            rest = Matrix.Translation(((narrow if b.name.endswith("_l") else -narrow), 0, 0)) @ rest
         q = turn[up.name].copy() if up else Quaternion()
         hang = down.get(up.name, Quaternion()) if up else Quaternion()
         here = (at[up.name] @ up.bone.matrix_local.inverted() @ rest).translation if up else rest.translation.copy()

@@ -29,6 +29,7 @@ import cloth
 import metahuman
 import paint
 import person
+import wear
 from poses import ARMS_DOWN
 from mesh import attribute, corners, export, limit, pieces, places, read, soft, tree_of, triangles
 from raster import draw, spread
@@ -218,8 +219,9 @@ def subdivide(o, levels):
     bpy.ops.object.modifier_apply(modifier="Smooth")
 
 
-def spread_skin(uv, faces, loops_of):
-    """MakeHuman's skin layout with the face made bigger, so it gets half of the sheet. uv per corner; loops_of: corners of each face."""
+def spread_skin(uv, faces, loops_of, whole):
+    """MakeHuman's skin layout with the face made bigger, so it gets half of the sheet. uv per corner; loops_of: corners of each face. whole: the body has its feet, and the
+    head is not to be seen: there the feet get the room."""
     root = {}
 
     def find_(k):
@@ -243,9 +245,11 @@ def spread_skin(uv, faces, loops_of):
         u, v = uv[ls, 0], uv[ls, 1]
         if u.max() > .93 and v.max() - v.min() > .4:  # the head
             out[ls, 0] = np.interp(u, [.635, .79, 1.0], [.505, .64, .998])
-            out[ls, 1] = np.interp(v, [.145, .365, .605, .825], [.004, .25, .75, .996])
+            out[ls, 1] = np.interp(v, [.145, .365, .605, .825], [.30, .50, .82, .996] if whole else [.004, .25, .75, .996])
         elif v.max() < .22 and u.min() > .36 and u.max() < .80:  # hands
             out[ls, 0], out[ls, 1] = u - .37, v
+        elif v.max() < .22 and u.max() < .40 and whole:
+            out[ls, 0], out[ls, 1] = .51 + u * 1.25, .01 + v * 1.25
         elif v.max() < .22 and u.max() < .40:  # what is left of the feet
             out[ls, 0], out[ls, 1] = .45 + u * .08, .02 + v * .2
         elif u.min() > .70 and v.max() < .2:  # the tongue
@@ -1031,6 +1035,14 @@ def smooth_part(shirt, which, turns, lift=0.):
     shirt.data.update()
 
 
+def plain_chest(o):
+    """An open person's skin can be seen with nothing on: the chest is smooth."""
+    uv, v = np.zeros((len(o.data.vertices), 2)), np.empty(len(o.data.loops), np.int32)
+    o.data.loops.foreach_get("vertex_index", v)
+    uv[v] = corners(o, "Old")
+    smooth_part(o, paint.step(1, .5, np.min([np.hypot(*(uv - at).T) for at in paint.NIPPLES], 0) / .045), 30)
+
+
 def finish_shirt(name, spec, shirt, wide):
     """Collars, buttons and drape that the simulation leaves untidy. Returns what it adds."""
     if not spec.get("buttons"):
@@ -1104,7 +1116,8 @@ def make(name, spec, humans, targets):
     g = body.vertex_groups["body"].index
     for v in body.data.vertices:
         flesh[v.index] = any(x.group == g for x in v.groups)
-    keep = flesh & ~shod
+    opened = "face" in spec
+    keep = flesh if opened else flesh & ~shod    # there everything can be taken off
     if body.data.shape_keys:
         bpy.context.view_layer.objects.active = body
         body.shape_key_add(name="all", from_mix=True)
@@ -1192,13 +1205,23 @@ def make(name, spec, humans, targets):
             old = corners(o, "UVMap")
             o.data.uv_layers.new(name="Old")
             o.data.uv_layers["Old"].data.foreach_set("uv", old.ravel())
-            new = spread_skin(old, [tuple(f.vertices) for f in o.data.polygons], [tuple(f.loop_indices) for f in o.data.polygons])
+            new = spread_skin(old, [tuple(f.vertices) for f in o.data.polygons], [tuple(f.loop_indices) for f in o.data.polygons], opened)
             o.data.uv_layers["UVMap"].data.foreach_set("uv", new.astype(np.float32).ravel())
             o.data.uv_layers.active = o.data.uv_layers["UVMap"]
             first = len(o.data.vertices)
             subdivide(o, 1)
             if meta:
                 meta.shift(o)
+            elif opened:    # its shape is finished before anything is hung on it
+                plain_chest(o)
+                was, (edge, half) = places(o), spec["shoulders"]
+                settle_shoulders(name, dict(spec, shoulders=(edge, half - .010)), [o], ["skin"], skeleton)    # that is measured over a shirt
+                bare = o.copy()
+                bare.data = o.data.copy()
+                bpy.context.scene.collection.objects.link(bare)
+                coarsen(bare, first)
+                meta = wear.Own(bare, skeleton, narrow)
+                meta.moved_by(o, was)
         elif slot in ("shirt", "trousers"):
             one_layer(o, done[0])
             o["facing"] = inside_out(o, done[0])  # pockets and hoods have layers that look inwards by right
@@ -1211,7 +1234,7 @@ def make(name, spec, humans, targets):
             park_buttons(o)
             if meta:    # only now: its open seams were sewn where they lay side by side
                 if slot == "trousers":
-                    metahuman.zip_up(o)
+                    wear.zip_up(o)
                 meta.follow(o)
                 if slot == "shirt" and not tucked:
                     meta.fall(o, spec["slack"]["shirt"])
@@ -1333,7 +1356,7 @@ def make(name, spec, humans, targets):
         low.data.uv_layers[0].data.foreach_set("uv", sheet_uv(corners(low, 0), part).astype(np.float32).ravel())
     # Skin.
     tidy(done, kinds, tucked, bool(meta))
-    if not meta:    # it has its own
+    if not BARE:    # a MetaHuman has its own
         paint_skin(name, spec, body)
     body.data.uv_layers.remove(body.data.uv_layers["Old"])
     for part in worn:
@@ -1457,12 +1480,24 @@ def join(name, spec, done, kinds, skeleton, meta):
             o.data.materials.append(bpy.data.materials.get(n) or bpy.data.materials.new(n))
         o.data.polygons.foreach_set("material_index", [SLOTS.index("clothes" if slot in ("shirt", "trousers") else slot)] * len(o.data.polygons))
         o.data.shade_smooth()
+        o.data.transform(Matrix.Scale(100, 4))
+    whole = merged(name, done, skeleton)
+    count = {}
+    for p in whole.data.polygons:
+        k = whole.data.materials[p.material_index].name
+        count[k] = count.get(k, 0) + len(p.vertices) - 2
+    print("PERSON", name, sum(count.values()), count, [round(v, 1) for v in whole.dimensions])
+    return whole
+
+
+def merged(name, done, skeleton):
+    """Several meshes as one, each shaded as it was, without the materials that none of them uses."""
+    for o in done:
         n = np.empty(len(o.data.loops) * 3, np.float32)
         o.data.corner_normals.foreach_get("vector", n)
         attribute(o, "Shade", n.reshape(-1, 3), "CORNER")
         if "Mean" in o.data.attributes:
             o.data.attributes.remove(o.data.attributes["Mean"])
-        o.data.transform(Matrix.Scale(100, 4))
     bpy.ops.object.select_all(action="DESELECT")
     for o in done:
         o.select_set(True)
@@ -1478,13 +1513,33 @@ def join(name, spec, done, kinds, skeleton, meta):
         if i not in used:
             whole.data.materials.pop(index=i)
     whole.parent = skeleton
+    whole.modifiers.clear()
     whole.modifiers.new("Armature", "ARMATURE").object = skeleton
-    count = {}
-    for p in whole.data.polygons:
-        k = whole.data.materials[p.material_index].name
-        count[k] = count.get(k, 0) + len(p.vertices) - 2
-    print("PERSON", name, sum(count.values()), count, [round(v, 1) for v in whole.dimensions])
     return whole
+
+
+def put_on(name, meta, worn):
+    """An open person's own body and what they wear in one mesh again, as face.py reads it. Red: skin that nobody sees while this is worn."""
+    body = meta.body
+    if not worn:
+        for o in (body, meta.rig):
+            o.data.transform(Matrix.Scale(100, 4))
+        bpy.data.objects.remove(meta.flesh)
+        bpy.data.objects.remove(meta.skeleton)
+        meta.rig.name = meta.rig.data.name = "root"
+    body.hide_set(False)
+    tri, seen = triangles(body)[0], np.zeros(len(body.data.vertices), bool)
+    seen[tri[~meta.unseen] if worn else tri] = True
+    flags = np.zeros((len(seen), 4), np.float32)
+    flags[:, 0], flags[:, 3] = ~seen, 1
+    body.data.color_attributes["Parts"].data.foreach_set("color", flags.ravel())
+    body.data.uv_layers.remove(body.data.uv_layers["Old"])
+    body.data.materials.clear()
+    body.data.materials.append(bpy.data.materials["skin"])
+    body.data.polygons.foreach_set("material_index", [0] * len(body.data.polygons))
+    body.data.shade_smooth()
+    print("WEAR the body", len(tri), "triangles;", round(float((~seen).mean()), 2), "of its points are hidden while this is worn")
+    return merged(name, [body, worn] if worn else [body], meta.rig)
 
 
 def inside_out(o, body):
@@ -1507,9 +1562,15 @@ def main():
     paint.weaves(OUT, sorted({v for v in spec["cloth"].values() if v}))
     done, kinds, skeleton, meta = make(name, spec, humans, targets)
     whole = join(name, spec, done, kinds, skeleton, meta)
-    if meta and len(done) > 1:    # or there is nothing to wear
-        export(OUT, name + "_outfit", meta.back(whole), meta.rig)
-        paint.save(OUT, name + "_hidden", meta.hide)
+    dressed = len(done) > 1
+    if meta and (dressed or not BARE):
+        worn = meta.back(whole) if dressed else None
+        if BARE:
+            export(OUT, name + "_outfit", worn, meta.rig)
+            paint.save(OUT, name + "_hidden", meta.hide)
+        else:
+            put_on(name, meta, worn)
+    if meta and dressed:
         with open(os.path.join(OUT, name + "_fit.json"), "w") as f:
             json.dump(meta.fit, f, indent=1)
         print("META eye, standing:", {k: v["cm2"] for k, v in meta.fit["eye"]["idle"].items()})
