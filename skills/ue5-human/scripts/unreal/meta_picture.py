@@ -331,7 +331,7 @@ class Film:
         """The open route: its skin leaves out what clothes cover, for as long as they are on. Before Unreal 5.9 the clothes are slots of the body itself."""
         slots = [str(x.material_slot_name).split(".")[0].split("_0")[0] for x in s.body.get_skeletal_mesh_asset().materials]
         for i, slot in enumerate(slots):
-            s.body.create_dynamic_material_instance(i).set_scalar_parameter_value("Dressed", float("clothes" in seen))
+            s.body.create_dynamic_material_instance(i).set_scalar_parameter_value("Dressed", float("clothes" in seen and bool(s.layers["clothes"] or "clothes" in slots)))
             if "clothes" in slots:
                 s.body.show_material_section(i, i, ("clothes" if slot in ("clothes", "shoes") else "body") in seen, 0)
         if "clothes" in slots:

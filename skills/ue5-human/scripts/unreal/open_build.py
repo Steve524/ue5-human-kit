@@ -292,7 +292,7 @@ def wear(said, hair):
     def for_slot(slot):
         maps = pictures(slot)
         if slot in ("skin", "face", "back", "head"):
-            colours, numbers = dict(Tint=(1, 1, 1, 1)), dict(PoresDeep=.85, Shine=.5, Rough=.9)
+            colours, numbers = dict(Tint=(1, 1, 1, 1)), dict(PoresDeep=.85, Shine=.5, Rough=.9, Dressed=float(there(f"{WHO}_outfit.fbx")))    # with nothing on, no point is marked as covered: Unreal then drops the marks and reads all as covered
             if slot != "skin" and there(f"{WHO}_scalp.png"):
                 a = K["brought"](f"{FROM}/{WHO}_scalp.png", HOME)
                 a.set_editor_property("srgb", False)

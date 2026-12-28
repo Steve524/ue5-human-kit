@@ -1369,10 +1369,16 @@ def main():
     region = np.stack([region["scalp"], ease(.009, .004, region["brow"]), region["lips"], region["ear"], ease(.005, .001, region["eye"])], 1)
     np.savez_compressed(os.path.join(OUT, WHO + "_face.npz"), P=p.astype(np.float32), F=F, UV=UV, tile=np.where(SLOT < 2, SLOT, -1), part=SLOT, names=SLOTS, region=region.astype(np.float32), regions=("scalp", "brows", "lips", "ears", "lids"),
                         plain=V.astype(np.float32), normal=normals(p).astype(np.float32))
-    export(OUT, WHO + "_outfit", outfit, skeleton)
-    os.remove(os.path.join(OUT, WHO + "_outfit.blend"))
+    if outfit.data.polygons:
+        export(OUT, WHO + "_outfit", outfit, skeleton)
+        os.remove(os.path.join(OUT, WHO + "_outfit.blend"))
+    else:    # they wear nothing: no file says so, nor one from the last time
+        bpy.data.objects.remove(outfit)
+        outfit = None
+        if os.path.exists(os.path.join(OUT, WHO + "_outfit.fbx")):
+            os.remove(os.path.join(OUT, WHO + "_outfit.fbx"))
     export(OUT, WHO, her, skeleton)
-    if os.environ.get("HUMAN_WHOLE"):    # Unreal before 5.9 wants body and clothes in one mesh
+    if outfit and os.environ.get("HUMAN_WHOLE"):    # Unreal before 5.9 wants body and clothes in one mesh
         in_one(her, outfit, skeleton)
     tris = {m: 0 for m in order}
     for f in her.data.polygons:
