@@ -192,10 +192,10 @@ def clear(g):
 
 
 def shade(g):
-    """The lids' soft shadow on the eye: darkest at the rim of the strip."""
+    """The lids' soft shadow on the eye: darkest under the upper lid, which is where the strip's picture begins."""
     uv = g.node("TextureCoordinate")
     g.out(g.colour("Tint", (.045, .014, .010, 1)), "EMISSIVE_COLOR")
-    g.out(g.code("float up=1-smoothstep(0,.42,1-UV.y), low=1-smoothstep(0,.18,UV.y), side=1-smoothstep(0,.14,min(UV.x,1-UV.x)); return saturate(max(up,max(low*.6,side*.7)))*A;", 1, UV=(uv, ""), A=(number(g, "Dark", .6), "")), "OPACITY")
+    g.out(g.code("float up=1-smoothstep(.05,.60,UV.y), low=1-smoothstep(0,.18,1-UV.y), side=1-smoothstep(0,.14,min(UV.x,1-UV.x)); return saturate(max(up,max(low*.6,side*.7)))*A;", 1, UV=(uv, ""), A=(number(g, "Dark", .97), "")), "OPACITY")
 
 
 def lash(g):
@@ -231,7 +231,7 @@ PARENTS = dict(
     M_OpenSkin=(skin, dict(K["SKIN"])),
     M_OpenFlesh=(flesh, dict(shading_model=SHADING.MSM_SUBSURFACE_PROFILE)),
     M_OpenClear=(clear, dict(blend_mode=BLEND.BLEND_ALPHA_COMPOSITE, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)),
-    M_OpenShade=(shade, dict(blend_mode=BLEND.BLEND_TRANSLUCENT, shading_model=SHADING.MSM_UNLIT)),
+    M_OpenShade=(shade, dict(two_sided=True, blend_mode=BLEND.BLEND_TRANSLUCENT, shading_model=SHADING.MSM_UNLIT)),
     M_OpenLash=(lash, dict(blend_mode=BLEND.BLEND_TRANSLUCENT, two_sided=True, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)),
     M_OpenHair=(tresses, dict(shading_model=SHADING.MSM_HAIR, used_with_hair_strands=True)),
     M_OpenCards=(lambda g: tresses(g, True), dict(shading_model=SHADING.MSM_HAIR, blend_mode=BLEND.BLEND_MASKED, two_sided=True, used_with_hair_cards=True)))
@@ -284,7 +284,7 @@ def wear(said, hair):
                 colours["ScalpWhich"] = (0, 1, 0, 0) if slot == "back" else (1, 0, 0, 0)
             return worn(slot, parent("M_OpenSkin"), maps, colours, numbers)
         if slot in ("mouth", "teeth", "eye"):
-            tint, rough, shine, deep = dict(mouth=((.42, .13, .11), .28, .5, .8), teeth=((.80, .74, .64), .22, .5, .5), eye=((1., 1., 1.), .45, .2, .35))[slot]
+            tint, rough, shine, deep = dict(mouth=((.42, .13, .11), .28, .5, .8), teeth=((.80, .74, .64), .22, .5, .5), eye=((.68, .66, .65), .5, .15, .35))[slot]
             if "Colour" in maps and slot != "eye":
                 tint = (.85,) * 3
             return worn(slot, parent("M_OpenFlesh"), maps, dict(Tint=(*tint, 1)), dict(Rough=rough, Shine=shine, Deep=deep))
