@@ -1053,7 +1053,7 @@ def shut(p, move, eye):
     before = slit()[1].max()
     for _ in range(3):
         at, gap = slit()
-        more = lambda x: np.interp(x, at, np.maximum(0, gap + .0008))
+        more = lambda x: np.interp(x, at, np.maximum(0, gap + .0008)) * ease(at[0] - .0015, at[0] + .0035, x) * ease(at[-1] + .0015, at[-1] - .0035, x)    # the corners stay where they are
         move[:SKIN, 2] -= more(p[:SKIN, 0] + move[:SKIN, 0]) * share * near
         move[upper, 2] -= more(p[upper, 0] + move[upper, 0])
     bulge = max(0, c[1] - p[own][:, 1].min() - r)    # the front of the eye bulges: a lid slides over it, not through it, at every moment
@@ -1080,7 +1080,8 @@ def expressions(p, s, R, still):
         was = out[i, :SKIN].copy()
         out[i, :SKIN] = shut(p, out[i], balls(p)[side])
         out[i] += bound(p, out[i, :SKIN] - was) * (np.arange(N) >= SKIN)[:, None] * np.isin(np.arange(N), of("lash", "wet", "shade"))[:, None]
-        out[i, clear[p[clear, 0] * (1 - 2 * side) > 0]] += (0, .0035, 0)    # what lies over the open eye goes in behind the lids
+        over = clear[p[clear, 0] * (1 - 2 * side) > 0]    # what lies over the open eye goes into it, behind the lids
+        out[i, over] = (balls(p)[side][1] - p[over]) * .4
     lash = of("lash")
     out[:, lash] = out[:, ROOT[lash]] + (out[:, lash] - out[:, ROOT[lash]]) * .8    # they are shorter now
     eyes = balls(p)

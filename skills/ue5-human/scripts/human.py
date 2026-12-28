@@ -493,7 +493,7 @@ An open person: nothing in them is Epic's. Colours are linear light, 0 to 1.
 # nose_width nose_length nose_bridge mouth_width lips jaw_width chin cheekbones cheeks brow eye_size ears
 face = dict(seed=1, own=.35, uneven=.3)
 eyes = dict(colour=(.055, .026, .012))       # brown; blue is (.050, .085, .110), green (.060, .070, .030)
-# complexion = dict(light=1, red=0, pores=1, freckles=0, lines=1)    # what is done to the skin that was copied: 1 leaves it as it is
+# complexion = dict(light=1, red=0, life=1, pores=1, freckles=0, lines=1)    # the skin. life: blood, blotches, veins, moles and gloss, added only as far as the picture lacks them: 0 none, 2 twice. lines come with the body's age
 
 # Grown strand by strand. The styles, beards and brows are at the top of the skill's scripts/engine/hair.py
 # melanin 0 is white-blond, 1 black; redness 0 to 1; white is the share of grey hairs. beard="short", brows="straight". hair = {{}} is a bald head.
