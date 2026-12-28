@@ -1185,30 +1185,48 @@ def expressions(p, s, R, still):
 
 # --- On to the body -----------------------------------------------------------------------------------------------------------------------
 
-def zipped(a, b, p):
-    """Triangles between two rings of points about the neck, each in order round it."""
-    turn = lambda ring: np.unwrap(np.arctan2(p[ring, 0], -(p[ring, 1] - p[a, 1].mean())))
-    ways = []
-    for ring in (a, b):
-        t = turn(ring)
-        if t[-1] < t[0]:
-            ring, t = ring[::-1], t[::-1]
-        first = int(np.argmin(np.abs((t + np.pi) % (2 * np.pi) - np.pi)))    # both start in front
-        ring = np.concatenate([ring[first:], ring[:first]])
-        t = turn(ring)
-        ring, t = np.append(ring, ring[0]), np.append(t, t[0] + 2 * np.pi)
-        ways.append((ring, np.maximum.accumulate(t)))
-    (a, ta), (b, tb) = ways
-    i = j = 0
-    out = []
-    while i < len(a) - 1 or j < len(b) - 1:
-        if j == len(b) - 1 or i < len(a) - 1 and ta[i + 1] <= tb[j + 1]:
+def zipped(a, b, p, normal):
+    """Triangles between two rings of points about the neck, each in order round it: of all ways to sew them, the one with the least cloth, and none of it folded over. normal: which way the surface looks at a place."""
+    middle = p[a, 1].mean()
+
+    def round_it(ring):
+        t = np.unwrap(np.arctan2(p[ring, 0], -(p[ring, 1] - middle)))
+        return ring[::-1] if t[-1] < t[0] else ring
+    a, b = round_it(np.asarray(a)), round_it(np.asarray(b))
+    a = np.roll(a, -int(np.argmin(np.abs(p[a, 0]) + 9 * (p[a, 1] > middle))))    # they begin in front, at two points that lie together
+    b = np.roll(b, -int(np.argmin(np.linalg.norm(p[b] - p[a[0]], axis=1))))
+    a, b = np.append(a, a[0]), np.append(b, b[0])
+    A, B = p[a], p[b]
+    n, m = len(a) - 1, len(b) - 1
+
+    def price(x, y, z):
+        cross = np.cross(y - x, z - x)
+        size, up = np.linalg.norm(cross, axis=-1), normal(((x + y + z) / 3).reshape(-1, 3)).reshape(x.shape)
+        return size, (cross * up).sum(-1) / np.maximum(size, 1e-12)
+    wide = lambda q, k: np.broadcast_to(q[:, None] if k else q[None], (n + 1, m + 1, 3))
+    corner, other = wide(A, 1), wide(B, 0)
+    along_a, facing_a = price(corner[:-1], other[:-1], corner[1:])
+    along_b, facing_b = price(corner[:, :-1], other[:, :-1], other[:, 1:])
+    side = np.sign(np.median(facing_a[np.arange(n), np.minimum(np.arange(n) * m // n, m)]))
+    along_a, along_b = (size + .01 * (facing * side < .35) + 1e-6 for size, facing in ((along_a, facing_a), (along_b, facing_b)))    # a fold costs as much as a palm of cloth
+    best, came = np.full((n + 1, m + 1), np.inf), np.zeros((n + 1, m + 1), int)
+    best[0, 0] = 0
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i and best[i - 1, j] + along_a[i - 1, j] < best[i, j]:
+                best[i, j], came[i, j] = best[i - 1, j] + along_a[i - 1, j], 1
+            if j and best[i, j - 1] + along_b[i, j - 1] < best[i, j]:
+                best[i, j], came[i, j] = best[i, j - 1] + along_b[i, j - 1], 2
+    out, i, j = [], n, m
+    while i or j:
+        if came[i, j] == 1:
+            i -= 1
             out.append((a[i], b[j], a[i + 1]))
-            i += 1
         else:
+            j -= 1
             out.append((a[i], b[j], b[j + 1]))
-            j += 1
-    return out
+    print("ZIPPED with", int(best[n, m] // .01), "folds")
+    return out[::-1]
 
 
 def in_one(her, outfit, skeleton):
@@ -1383,7 +1401,8 @@ def main():
     if not loops:
         raise SystemExit("STOP: the body has no open neck to sew the head to")
     ring = np.array(max(loops, key=len))
-    band = zipped(new[rim], ring, q)
+    turn = np.cross(P[skins[:, 1]] - P[skins[:, 0]], P[skins[:, 2]] - P[skins[:, 0]])
+    band = zipped(new[rim], ring, q, lambda at: unit(turn[nearest(P.astype(np.float32), skins.astype(np.int32), at.astype(np.float32))[0]]))
     bm = bmesh.new()
     bm.from_mesh(her.data)
     bm.verts.ensure_lookup_table()
