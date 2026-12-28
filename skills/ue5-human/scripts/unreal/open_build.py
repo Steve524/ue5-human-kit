@@ -282,7 +282,7 @@ def wear(said, hair):
     def for_slot(slot):
         maps = pictures(slot)
         if slot in ("skin", "face", "back", "head"):
-            colours, numbers = dict(Tint=(1, 1, 1, 1)), dict(PoresAcross=24. if slot != "skin" else 60., Shine=.42)
+            colours, numbers = dict(Tint=(1, 1, 1, 1)), dict(PoresAcross=24. if slot != "skin" else 60., Shine=.5, Rough=.9)
             if slot != "skin" and there(f"{WHO}_scalp.png"):
                 a = K["brought"](f"{FROM}/{WHO}_scalp.png", HOME)
                 a.set_editor_property("srgb", False)
@@ -292,10 +292,10 @@ def wear(said, hair):
                 colours["ScalpWhich"] = (0, 1, 0, 0) if slot == "back" else (1, 0, 0, 0)
             return worn(slot, parent("M_OpenSkin"), maps, colours, numbers)
         if slot in ("mouth", "teeth", "eye"):
-            tint, rough, shine, deep = dict(mouth=((1, 1, 1), 1., .5, .8), teeth=((1, 1, 1), 1., .5, .5), eye=((.68, .66, .65), 1.1, .15, .35))[slot]
+            tint, rough, shine, deep = dict(mouth=((1, 1, 1), 1., .5, .8), teeth=((1, 1, 1), 1., .5, .5), eye=((.44, .43, .42), 1.1, .1, .06))[slot]
             return worn(slot, parent("M_OpenFlesh"), maps, dict(Tint=(*tint, 1)), dict(Rough=rough, Shine=shine, Deep=deep))
         if slot in ("cornea", "wet"):
-            return worn(slot, parent("M_OpenClear"), {}, {}, dict(Rough=.04 if slot == "cornea" else .15, Shine=.35 if slot == "cornea" else .06))
+            return worn(slot, parent("M_OpenClear"), {}, {}, dict(Rough=.07 if slot == "cornea" else .15, Shine=.1 if slot == "cornea" else .06))
         if slot == "shade":
             return worn(slot, parent("M_OpenShade"), maps, {}, {} if maps else dict(Dark=0.))    # without its picture it would be a black patch
         if slot == "lash":
@@ -371,9 +371,10 @@ def mesh(name, wears, morphs):
 # --- hair --------------------------------------------------------------------------------------------------------------------------------
 
 def tones(said):
-    """The person file's melanin as Blender shows it. Unreal lets less light through many hairs, and with the same number they come out nearly black."""
+    """The person file's melanin as Blender shows it. Unreal lets less light through many hairs, and with the same number brown comes out nearly black; black stays black."""
     out = {k.capitalize(): float(said.get(k, v)) for k, v in dict(melanin=.6, redness=.5, white=0).items()}
-    return dict(out, Melanin=1 - max(1 - out["Melanin"], .0001) ** THROUGH)
+    m = out["Melanin"]
+    return dict(out, Melanin=1 - max(1 - m, .0001) ** (THROUGH + (1 - THROUGH) * m ** 4))
 
 
 def strand_material(part, said):
