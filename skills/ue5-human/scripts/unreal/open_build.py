@@ -34,7 +34,7 @@ SHARES = dict(high=(1., .5, .25, .1), light=(.4, .5, .25, .12))[QUALITY]    # of
 SIZES = (1., .45, .2, .08)    # of the screen's height, where each level begins
 # Strands: (share of them, how much thicker) at the levels before cards take over
 STRANDS = ((1., 1.), (.5, 1.5))
-THROUGH = dict(strands=.42, cards=1.)    # see tones()
+THROUGH = .42    # see tones()
 HAIR_WIDTH = dict(hair=.011, beard=.010, brows=.008)    # centimetres. A real one has .007; these stand for more than there are
 
 tools, lib, mel = unreal.AssetToolsHelpers.get_asset_tools(), unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
@@ -209,25 +209,27 @@ def lash(g):
     g.out(g.code("return saturate(A*1.15-.05);", 1, A=(c, "A")), "OPACITY")
 
 
-def tresses(g, cards=False):
+def tresses(g):
     """Hair: every strand a little lighter or darker than the next, some of them white, darker at the root."""
     a, own = g.node("HairAttributes"), g.node("HairColor")
     melanin, redness, white = number(g, "Melanin", .6), number(g, "Redness", .5), number(g, "White", 0.)
-    if cards:
-        g.out(g.node("Constant3Vector", constant=unreal.LinearColor(0, 1, 0, 1)), "NORMAL")    # for hair this pin is the way a strand runs: down the picture
-        c = g.picture("Colour", plain("colour"), "colour")
-        seed = g.code("return saturate(dot(C,float3(.3,.6,.1))*1.6);", 1, C=(c, "RGB"))    # the picture's light and dark strands
-        need(mel.connect_material_property(c, "A", unreal.MaterialProperty.MP_OPACITY_MASK), "no link to the cards' picture")
-        along, depth = g.node("Constant", r=.5), g.code("return lerp(.35,1,S);", 1, S=(seed, ""))
-        s, l = (seed, ""), (along, "")
-    else:
-        s, l, depth = (a, "Seed"), (a, "U"), g.node("Constant", r=1.)
-    g.link(g.code("return saturate(M+(S-.5)*V);", 1, M=(melanin, ""), S=s, V=(number(g, "Uneven", .22), "")), "", own, "Melanin")
-    g.link(g.code("return saturate(R*(.8+.4*frac(S*7.3)));", 1, R=(redness, ""), S=s), "", own, "Redness")
-    g.out(g.code("float w=step(frac(S*13.7+.31),W); return lerp(C*lerp(.72,1,smoothstep(0,.25,L)),float3(.30,.28,.26),w)*P;", 3, C=(own, ""), S=s, W=(white, ""), L=l, P=(depth, "")), "BASE_COLOR")
-    g.out(g.code("return R+(S-.5)*.08;", 1, R=(number(g, "Rough", .38), ""), S=s), "ROUGHNESS")
+    g.link(g.code("return saturate(M+(S-.5)*V);", 1, M=(melanin, ""), S=(a, "Seed"), V=(number(g, "Uneven", .22), "")), "", own, "Melanin")
+    g.link(g.code("return saturate(R*(.8+.4*frac(S*7.3)));", 1, R=(redness, ""), S=(a, "Seed")), "", own, "Redness")
+    g.out(g.code("return lerp(C*lerp(.72,1,smoothstep(0,.25,L)),float3(.30,.28,.26),step(frac(S*13.7+.31),W));", 3, C=(own, ""), S=(a, "Seed"), W=(white, ""), L=(a, "U")), "BASE_COLOR")
+    g.out(g.code("return R+(S-.5)*.08;", 1, R=(number(g, "Rough", .38), ""), S=(a, "Seed")), "ROUGHNESS")
     g.out(number(g, "Shine", .5), "SPECULAR")
     g.out(number(g, "Scatter", .6), "METALLIC")    # in hair this pin is how much light goes from strand to strand
+
+
+def locks(g):
+    """Cards: locks of hair in a picture, which has their colour already."""
+    c = g.picture("Colour", plain("colour"), "colour")
+    g.out(g.code("return C*T/(1+C*T*9);", 3, C=(c, "RGB"), T=(number(g, "Light", .42), "")), "BASE_COLOR")    # darker than the picture, as no strand here shades the next, and white hairs held back, or each would glare
+    need(mel.connect_material_property(c, "A", unreal.MaterialProperty.MP_OPACITY_MASK), "no link to the cards' picture")
+    g.out(g.node("Constant3Vector", constant=unreal.LinearColor(0, 1, 0, 1)), "NORMAL")    # for hair this pin is the way a strand runs: down the picture
+    g.out(number(g, "Rough", .55), "ROUGHNESS")
+    g.out(number(g, "Shine", .15), "SPECULAR")
+    g.out(number(g, "Scatter", .3), "METALLIC")
 
 
 BLEND, SHADING = unreal.BlendMode, unreal.MaterialShadingModel
@@ -238,7 +240,7 @@ PARENTS = dict(
     M_OpenShade=(shade, dict(two_sided=True, blend_mode=BLEND.BLEND_TRANSLUCENT, shading_model=SHADING.MSM_UNLIT)),
     M_OpenLash=(lash, dict(blend_mode=BLEND.BLEND_TRANSLUCENT, two_sided=True, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)),
     M_OpenHair=(tresses, dict(shading_model=SHADING.MSM_HAIR, used_with_hair_strands=True)),
-    M_OpenCards=(lambda g: tresses(g, True), dict(shading_model=SHADING.MSM_HAIR, blend_mode=BLEND.BLEND_MASKED, two_sided=True, used_with_hair_strands=True)))
+    M_OpenCards=(locks, dict(shading_model=SHADING.MSM_HAIR, blend_mode=BLEND.BLEND_MASKED, two_sided=True, used_with_hair_strands=True)))
 
 
 def parent(name):
@@ -368,10 +370,10 @@ def mesh(name, wears, morphs):
 
 # --- hair --------------------------------------------------------------------------------------------------------------------------------
 
-def tones(said, kind="strands"):
-    """The person file's melanin as Blender shows it. Unreal lets less light through many hairs, and with the same number they come out nearly black; cards do not shade each other so."""
+def tones(said):
+    """The person file's melanin as Blender shows it. Unreal lets less light through many hairs, and with the same number they come out nearly black."""
     out = {k.capitalize(): float(said.get(k, v)) for k, v in dict(melanin=.6, redness=.5, white=0).items()}
-    return dict(out, Melanin=1 - max(1 - out["Melanin"], .0001) ** THROUGH[kind])
+    return dict(out, Melanin=1 - max(1 - out["Melanin"], .0001) ** THROUGH)
 
 
 def strand_material(part, said):
@@ -394,7 +396,7 @@ def grown(part, said):
     sheet = there(f"{name}_cards.fbx")
     kinds, override = unreal.GroomGeometryType, unreal.GroomOverrideType
     if sheet:
-        flat = cards(name, tones(said, "cards"))
+        flat = cards(name)
     slots = [(part, strands)] + ([(part + "_cards", flat[1])] if sheet else [])
     listed = []
     for slot, m in slots:
@@ -451,7 +453,7 @@ def grown(part, said):
     return keep(groom)
 
 
-def cards(name, numbers):
+def cards(name):
     u = unreal.FbxImportUI()
     u.import_as_skeletal, u.mesh_type_to_import, u.import_materials, u.import_textures = False, unreal.FBXImportType.FBXIT_STATIC_MESH, False, False
     how = u.static_mesh_import_data
@@ -459,7 +461,7 @@ def cards(name, numbers):
         how.set_editor_property(k, v)
     m = keep(K["brought"](f"{FROM}/{name}_cards.fbx", HOME, u))
     maps = dict(Colour=keep(K["brought"](f"{FROM}/{WHO}_cards.png", HOME))) if there(f"{WHO}_cards.png") else {}
-    return m, worn(name.rsplit("_", 1)[-1] + "_cards", parent("M_OpenCards"), maps, {}, numbers)
+    return m, worn(name.rsplit("_", 1)[-1] + "_cards", parent("M_OpenCards"), maps)
 
 
 def bound(groom, body):
@@ -569,7 +571,7 @@ def main():
             meshes[n.capitalize()] = m
     step("meshes")
     layers = {k: (unreal.SkeletalMeshComponent, dict(skeletal_mesh_asset=m)) for k, m in meshes.items()}
-    parts = [p for p in HAIRY if there(f"{WHO}_{p}.abc")]
+    parts = [p for p in HAIRY if there(f"{WHO}_{p}.abc") and (QUALITY == "high" or there(f"{WHO}_{p}_cards.fbx"))]    # light brows are those of the skin's picture: a few strands would cost as much as a head of them
     for p in parts:
         groom = grown(p, hair.get(p, hair.get("hair", {})))
         layers[HAIRY[p]] = (unreal.GroomComponent, dict(groom_asset=groom, binding_asset=bound(groom, meshes["Body"]), cast_shadow=p != "brows"))    # so few hairs throw no shadow, only grain

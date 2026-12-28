@@ -46,7 +46,7 @@ def test_hair_is_darker_with_more_melanin_and_paler_when_white():
     tones, dye, _ = some("open_build.py", "tones", "dye", "THROUGH")
     fair, dark, white = (sum(dye(dict(melanin=m, redness=.5, white=w))) for m, w in ((.2, 0), (.9, 0), (.9, 1)))
     assert dark < fair and dark < white
-    assert tones(dict(melanin=1))["Melanin"] < 1.0001 and tones(dict(melanin=.6))["Melanin"] < tones(dict(melanin=.6), "cards")["Melanin"]
+    assert tones(dict(melanin=1))["Melanin"] < 1.0001
 
 
 def test_each_route_asks_for_what_it_needs():
