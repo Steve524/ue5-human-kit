@@ -90,6 +90,18 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Slots stand in the order skin, clothes, shoes, head. With shoes in slot 1 people had skin-coloured feet.
 - Skin that looks right in Blender goes pale in a low sun: judge it in Unreal, and use `Tint` on `MI_<who>_skin` and `_head` together.
 
+**The open route in Unreal (`unreal/open_build.py`)**
+- A head with corners, torn cloth and sky through the eye, although the mesh is fine: a coarse level was drawn. `LODSyncComponent` keeps all layers at one level, and pictures force the finest through it. Look for this before you blame the mesh.
+- Hair that hangs in the air where the head stood at rest: it is bound to a level of the body that is not drawn. Light people get a coarser first level, never `min_lod`.
+- Hair follows skin only with `r.SkinCache.CompileShaders`. `init --project-settings` adds it.
+- Hair in dots from a metre away: `use_stable_rasterization`.
+- Brown hair comes out black with the melanin that looks right in Blender (`tones`), and cards come out blond with the colour that looks right on strands (`locks`).
+- Fine lines across the skin: Unreal's own `DefaultNormal` picture has tiles in it. Draw a flat one.
+- Grainy skin: Burley's way of spreading light. Grain round the eyes: brows that throw a shadow.
+- Eyes that stare or glow: light spread from the white into the iris. The eye itself gets hardly any depth or gloss, the cornea has the gloss.
+- A mesh took a minute more to import: every property set on it builds it anew, unless it is set with `PropertyAccessChangeNotifyMode.NEVER`; levels come from one `SkeletalMeshLODSettings`.
+- Python can write a blueprint's graph from Unreal 5.9 on only. Without it nothing makes a second mesh follow the first, so older ones get body and clothes in one (`<who>_whole.fbx`).
+
 ## Working
 
 - Look at every side, posed and standing, before you show anyone. Faults at the back and in profile were missed longest, because the front looked good.
