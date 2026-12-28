@@ -805,7 +805,8 @@ def tidy(done, kinds, tucked, whole):
     if shirt and trousers and not tucked:  # nothing of the trousers is left a hand's width above the shirt's hem
         p, s = places(trousers), places(shirt)
         hem, turn = hemline(s)
-        gone = p[:, 2] > hem[turn(p)] + .045
+        left = .09 if whole else .045    # a raised thigh lifts the shirt of a heavy man, and one looks in past the waistband
+        gone = p[:, 2] > hem[turn(p)] + left
         bm = bmesh.new()
         bm.from_mesh(trousers.data)
         bm.verts.ensure_lookup_table()
@@ -816,7 +817,7 @@ def tidy(done, kinds, tucked, whole):
         for i in np.nonzero(p[:, 2] > hem[turn(p)] - .01)[0]:  # and what is left there lies under the shirt
             q, n, _, d = over.find_nearest(Vector(p[i]))
             out = (Vector(p[i]) - q).dot(n)
-            deep = .015 if p[i, 2] > hem[turn(p[i:i + 1])[0]] + .045 else .005  # the ragged top edge well under
+            deep = .015 if p[i, 2] > hem[turn(p[i:i + 1])[0]] + left else .005  # the ragged top edge well under
             if d < .03 and out > -deep:
                 p[i] -= np.array(n) * (out + deep)
         trousers.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
@@ -1216,6 +1217,8 @@ def make(name, spec, humans, targets):
             while meta and count < 5000:    # some garments are so coarse that one face spans a thigh
                 subdivide(o, 1)
                 count *= 4
+            if meta:
+                meta.finer(o)
             hi = o.copy()
             hi.data = o.data.copy()
             bpy.context.scene.collection.objects.link(hi)
@@ -1241,7 +1244,13 @@ def make(name, spec, humans, targets):
             o.data.vertices.foreach_set("co", places(hi)[:own].ravel())
             o.data.update()
             edge = rims(o, 9)
-            thin(o, np.array([float(i not in edge) for i in range(len(o.data.vertices))]), (10000 if meta else 5200) if slot == "trousers" else 9200)
+            free = np.array([float(i not in edge) for i in range(len(o.data.vertices))])
+            most = (10000 if meta else 5200) if slot == "trousers" else 9200
+            if meta:
+                fine = meta.pits(places(o))
+                free[fine] = 0
+                most += int(sum(len(f.vertices) - 2 for f in o.data.polygons if fine[list(f.vertices)].all()) * .5)
+            thin(o, free, most)
             worn[slot] = (o, hi, folder)
         elif slot == "shoes":
             weld(o, .0002 if meta else .0012)
