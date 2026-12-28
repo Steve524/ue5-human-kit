@@ -35,7 +35,6 @@ SIZES = (1., .45, .2, .08)    # of the screen's height, where each level begins
 # Strands: (share of them, how much thicker) at the levels before cards take over
 STRANDS = ((1., 1.), (.5, 1.5))
 THROUGH = .42    # see tones()
-HAIR_WIDTH = dict(hair=.011, beard=.010, brows=.008)    # centimetres. A real one has .007; these stand for more than there are
 
 tools, lib, mel = unreal.AssetToolsHelpers.get_asset_tools(), unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
 SCRIPTS = hasattr(unreal.BlueprintEditorLibrary, "create_node_from_reference") and not os.environ.get("HUMAN_WHOLE")    # from 5.9 on Python can write a blueprint's graph
