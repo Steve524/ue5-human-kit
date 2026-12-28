@@ -800,7 +800,7 @@ def judged(who, spec, quality, came, fit=None):
     return [dict(what="assembly", ok=True, says=f"Epic's assembly succeeded, quality {quality}"),
             dict(what="layers", ok=not lacking, says="the blueprint has " + ", ".join(["body", "face", *came["layers"], *wanted]) if not lacking else "the blueprint lacks " + ", ".join(lacking)),
             dict(what="triangles", ok=0 < many <= MOST[quality], says=f"{many} at the finest level, without the hair; at most {MOST[quality]}"),
-            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *([fits(fit, quality)] if fit else []), *([whole(fit)] if fit and "eye" in fit else [])]
+            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *(well_worn(fit, quality) if fit else [])]
 
 
 def fits(fit, quality):
@@ -811,22 +811,22 @@ def fits(fit, quality):
     return dict(what="clothes cover the skin", ok=through[worst] <= most, says=f"points that come through, of {under} under something: " + "; ".join(f"{p} {n}" for p, n in through.items()) + f" (at most {most})" + (f"; in {worst} at {where}" if through[worst] > most else ""))
 
 
-HOLE = dict(skin=3, inside=3, folded=6)    # square centimetres in one place, from the side where most of it is seen
-MOVING = 8    # the same for bare skin in a step, where a leg going up opens a hem for a moment: whole clothes had up to 6, torn ones 11 to 35
+HOLE = dict(skin=3, torn=2, inside=3, folded=6)    # square centimetres in one place, from the side where most of it is seen
+MOVING = dict(skin=8, torn=2)    # the same in a step, where one looks up a short sleeve or under a hem for a moment
 
 
 def whole(fit, moving=()):
     """Whether the clothes look whole on somebody who stands: points of skin alone do not tell a hole, nor a flap that is folded over itself. moving: more poses, in which bare skin counts."""
-    names, bad = dict(skin="bare skin", inside="the inside of the cloth", folded="a fold over itself in the trousers"), []
-    for pose, most in {**{p: dict(skin=MOVING) for p in moving}, "idle": HOLE}.items():
+    names, bad = dict(skin="bare skin", torn="skin through the cloth", inside="the inside of the cloth", folded="a fold over itself in the trousers"), []
+    for pose, most in {**{p: MOVING for p in moving}, "idle": HOLE}.items():
         seen = fit["eye"][pose]
-        bad += [f"{names[k]} in {pose}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in most if seen[k]["cm2"] > most[k]]
+        bad += [f"{names[k]} in {pose}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in most if k in seen and seen[k]["cm2"] > most[k]]
     return dict(what="the clothes are whole", ok=not bad, says=("standing and moving" if moving else "standing") + ", seen from all round: " + ("; ".join(bad) + " (cm from between the feet: to their left, back, up)" if bad else "no hole and no flap"))
 
 
-def well_worn(fit):
-    """Both, for an open person, whose clothes have to be whole in every step as well."""
-    return [fits(fit, "high"), whole(fit, [p for p in fit["eye"] if p != "rest"])]
+def well_worn(fit, quality="high"):
+    """Both, over whole steps of walk and run: holes come and go within two frames."""
+    return [fits(fit, quality), whole(fit, [p for p in fit["eye"] if p != "rest"])]
 
 
 def staged(stages, was, now, done, log):

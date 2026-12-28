@@ -64,15 +64,17 @@ def worn_by(who):
     bm.free()
     for m in outfit.data.materials:
         m.name = m.name.split(".")[0]
+    red = np.empty(len(skin.data.vertices) * 4, np.float32)
+    skin.data.color_attributes["Parts"].data.foreach_get("color", red)
     rig = bpy.data.objects["root"]
-    found = wear.fit(rig, skin, outfit, unseen=wear.hidden(rig, skin, outfit))
+    found = wear.fit(rig, skin, outfit, unseen=wear.hidden_skin(rig, skin, outfit), cut=(red.reshape(-1, 4)[:, 0] > .97)[corners(skin.data)[0]].all(1))    # as M_OpenSkin does
     bpy.data.objects.remove(skin)
     return found
 
 
 def as_one(who):
     """An open person's body, head and clothes in one mesh, with everything of the head as one part: what the checks below read.
-    Gives how many edges of the skin lie open between collar and chin, where head and body are sewn together, and how many below that."""
+    Gives how many edges of the skin lie open between collar and chin, where head and body are sewn together, how many below that, and between how many triangles it turns over."""
     her, outfit = bpy.data.objects[who], bpy.data.objects.get(who + "_outfit")
     her.shape_key_clear()
     if outfit:
@@ -85,9 +87,11 @@ def as_one(who):
     was = [m.name.split(".")[0] for m in her.data.materials]
     v, s, _ = corners(her.data)
     p = points(her.data) / 100
-    edge = open_edges(v[np.isin(s, [was.index(n) for n in ("skin", "face", "back")])])
+    skin = v[np.isin(s, [was.index(n) for n in ("skin", "face", "back")])]
+    edge = open_edges(skin)
+    turned = np.unique(np.concatenate([skin[:, [0, 1]], skin[:, [1, 2]], skin[:, [2, 0]]]), axis=0, return_counts=True)[1]    # two that face the same way go along their edge in opposite directions
     z = p[edge].mean(1)[:, 2]
-    gaps = int(((z > person.EYES[2] - .26) & (z < person.EYES[2] - .12)).sum()), int((z <= person.EYES[2] - .26).sum())
+    gaps = int(((z > person.EYES[2] - .26) & (z < person.EYES[2] - .12)).sum()), int((z <= person.EYES[2] - .26).sum()), int((turned > 1).sum())
     now = np.array([SLOTS.index(n) if n in SLOTS else 3 for n in was])
     at = np.empty(len(her.data.polygons), np.int32)
     her.data.polygons.foreach_get("material_index", at)
@@ -109,7 +113,7 @@ def main():
     if fit:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(fit, f, indent=1)
-    gaps, holes = as_one(who)
+    gaps, holes, turned = as_one(who)
     o, rig, found = bpy.data.objects[who], bpy.data.objects["root"], []
 
     def tell(what, ok, says):
@@ -134,7 +138,7 @@ def main():
     low, high = float(p[:, 2].min()), float(p[:, 2].max())
     tell("stands on the floor", abs(low) < .012 and 1.55 < high < 2.05, f"{high:.2f} m tall, soles {low * 100:+.1f} cm from the floor")
 
-    tell("sewn to the body", not gaps, f"{gaps} open edges between collar and chin")
+    tell("sewn to the body", not gaps and not turned, f"{gaps} open edges between collar and chin, {turned} where the skin is turned over")
     tell("the body is whole", not holes, f"{holes} open edges of the skin below the collar")
     thin = float(area[s == 3].min())
     tell("no broken triangles", np.isfinite(p).all() and np.isfinite(area).all(), f"smallest on the head {thin * 1e2:.4f} mm2")    # areas are in square centimetres

@@ -14,9 +14,9 @@ import numpy as np
 EYES = np.array((0, -.1100, 1.6655))    # between the fronts of the eyes, on everybody, in metres
 
 # name: (where it lies in packs/, or where a woman's and where a man's does, its weave, how much too big it is cut, how deep its hem is, whatever else it needs)
-# picture and bumps: how much of the garment's own photograph and of its relief is kept, 0 to 1. longer: metres added to its length.
+# picture, bumps and folds: how much of the garment's own photograph, of its relief and of the fine folds of its hanging is painted, 0 to 1. longer: metres added to its length.
 SHIRTS = dict(
-    tee=(("shirts01/clothes/joepal_crude_t-shirt_female", "shirts01/clothes/elvs_crude_t-shirt_male"), "pique", .03, .012, dict(seams=dict(shirt=0), longer=.05)),
+    tee=(("shirts01/clothes/joepal_crude_t-shirt_female", "shirts01/clothes/toigo_basic_tucked_t-shirt"), "pique", .03, .012, dict(seams=dict(shirt=0), longer=.05)),
     polo=("shirts01/clothes/namuhekam_male_polo_shirt", "pique", .035, .015, dict(seams=dict(shirt=.45), bumps=dict(shirt=0))),
     flannel=("shirts02/clothes/elvs_male_shirt_untucked_bd1", "flannel", .075, .010, dict(buttons=True, plaid=.080, plaid_line=True, button=(.30, .26, .20))),
     button_up=("shirts02/clothes/elvs_male_shirt_untucked_bd1", "twill", .075, .010, dict(buttons=True, button=(.30, .28, .24))),
@@ -30,7 +30,7 @@ TROUSERS = dict(
     bootcut_jeans=("pants02/clothes/elvs_jeans_bootcut", "denim", .05, .016),
     slim_jeans=("pants02/clothes/punkduck_female_tight_jeans", "denim", .02, .014),
     cargo=("pants01/clothes/cortu_cargo_pants", "twill", .04, .02),
-    twill=("pants02/clothes/mindfront_male_trousers_1", "twill", .03, .02, dict(picture=dict(trousers=.25), bumps=dict(trousers=.35))),    # it shows old jeans, creased dark at the shins
+    twill=("pants02/clothes/mindfront_male_trousers_1", "twill", .03, .02, dict(picture=dict(trousers=.12), bumps=dict(trousers=.2), folds=dict(trousers=.6))),    # it shows old jeans, creased dark at the shins
     worn_jeans=("pants02/clothes/mindfront_female_trousers_1", "twill", .03, .02),
 )
 SHOES = dict(

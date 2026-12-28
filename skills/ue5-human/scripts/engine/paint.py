@@ -158,17 +158,30 @@ def plain(own, old, seen):
     return own * (1 - gone[..., None]) + round_[..., :3] / np.maximum(round_[..., 3:], 1e-9) * (fine * gone)[..., None]
 
 
-def underwear(place, old, arm, man):
-    """How far inside plain underwear each spot of the skin is, in metres: boxers, or briefs and a top. By height: everybody has the mannequin's joints."""
+def underwear(place, arm, man):
+    """How far inside plain underwear each spot of the skin is, in metres, and how broad its hem is there: boxers, or briefs and a top with straps. By height: everybody has the
+    mannequin's joints. arm: how far it is of an arm."""
     x, z = abs(place[..., 0]), place[..., 2]
+    wide, off = np.where(z < 1.22, .021, .007), (.5 - arm) * .1
     if man:
-        d = np.minimum(BOXERS[1] - z, z - BOXERS[0])
-    else:
-        d = np.maximum(np.minimum(BRIEFS[1] - z, (z - BRIEFS[0] - .75 * x) / 1.25), np.minimum(z - TOP[0], TOP[1] - z))
-    return np.where((old[..., 0] < .77) & (old[..., 1] > .13), np.minimum(d, (.5 - arm) * .1), -1)
+        return np.minimum(np.minimum(BOXERS[1] - z, z - BOXERS[0]), off), wide
+    briefs = np.minimum(np.minimum(BRIEFS[1] - z, (z - BRIEFS[0] - .75 * x) / 1.25), off)
+    tall = NECK[1] - NECK[0]    # a scoop, and up from it the straps
+    neck = np.where(z < NECK[1], (np.hypot(x / STRAP[0], (z - NECK[1]) / tall) - 1) * (STRAP[0] + tall) / 2, x - STRAP[0])
+    sleeve = STRAP[1] + .100 * np.clip((1.430 - z) / .09, 0, 1.3) ** 2 - x
+    return np.maximum(briefs, np.min([z - TOP, neck, sleeve, off + step(1.370, 1.395, z)], 0)), wide
 
 
-BOXERS, BRIEFS, TOP = (.73, 1.01), (.815, .995), (1.165, 1.355)    # from where to where, in metres above the floor
+def jersey(d, wide, knit, broad):
+    """What it is made of, from underwear()'s two answers: how much of each spot it covers, its colour and its height in metres. knit and broad: noise, 0 to 1, fine and wide."""
+    on, band = step(-.0008, .0008, d), step(wide + .0015, wide + .0005, d)    # its hem, stitched down
+    stitch = step(.0009, .0002, abs(d - wide)) * on
+    grey = .135 * (1 + (knit - .5) * .25 + (broad - .5) * .16) * (1 - .12 * band - .35 * stitch) * (1 - .45 * step(.0025, 0, abs(d)))
+    return on, grey[..., None] * np.array((1., 1.02, 1.06)), step(-.0012, .0012, d) * .0014 + band * on * .0004 - stitch * .0004 + (knit - .5) * on * .00008
+
+
+BOXERS, BRIEFS, TOP = (.73, 1.01), (.815, .995), 1.165    # from where to where, in metres above the floor
+NECK, STRAP = (1.345, 1.455), (.098, .126)    # how low the neck is cut and where the straps begin; their inner and outer edge
 
 
 def skin(out, name, at, spec, original):
@@ -201,13 +214,11 @@ def skin(out, name, at, spec, original):
     cavity = np.clip(1 + np.minimum(dark, 0) * 1.4 * age, .45, 1)
     c *= (.75 + .25 * cavity)[..., None]
     deep = np.full_like(rough, .75)
-    d = underwear(place, old, arm, spec["body"]["gender"] >= .5)
-    on, knit = step(-.0004, .0004, d), noise(SIZE, SIZE, 2, 61, 1) - .5
-    band = step(.0225, .0215, d)    # its hem, stitched down
-    stitch = step(.0009, .0002, abs(d - .021)) * on
-    cloth_ = .135 * (1 + knit * .25 + (noise(SIZE, SIZE, 60, 62) - .5) * .16) * (1 - .12 * band - .35 * stitch) * (1 - .45 * step(.0025, 0, abs(d)))
-    c += (cloth_[..., None] * np.array((1., 1.02, 1.06)) - c) * on[..., None]
-    n = n * (1 - on[..., None]) + slopes(blur(step(-.0012, .0012, d) * .0014 + band * on * .0004 - stitch * .0004 + knit * on * .00008, .7), place, seen)
+    d, wide = underwear(place, arm, spec["body"]["gender"] >= .5)
+    d = np.where((old[..., 0] < .77) & (old[..., 1] > .13), d, -1)    # not the hands and feet, nor the old head
+    on, cloth_, height = jersey(d, wide, noise(SIZE, SIZE, 2, 61, 1), noise(SIZE, SIZE, 60, 62))
+    c += (cloth_ - c) * on[..., None]
+    n = n * (1 - on[..., None]) + slopes(blur(height.astype(np.float32), .7), place, seen)
     rough, deep, cavity = rough + (.88 - rough) * on, deep * (1 - on), cavity + (1 - .3 * step(.004, 0, abs(d)) - cavity) * on    # no light goes into cloth: by that face.py knows it from skin
     save(out, f"{name}_skin_colour", spread(to_srgb(c), seen, 16))
     save(out, f"{name}_skin_normal", spread(packed(n), seen, 16))
@@ -351,7 +362,7 @@ def cloth(at, seen, original, bumps, spec, part):
         mud = spec.get("mud", 0) * step(.32, .06, place[..., 2]) * step(.40, .62, noise(h, w, 70, 18, 4) + step(.25, .05, place[..., 2]) * .2)
     else:
         mud = np.zeros_like(c)
-    slope = slopes(blur(height, .6), place, seen) + folds
+    slope = slopes(blur(height, .6), place, seen) + folds * spec.get("folds", {}).get(part, 1)
     if bumps:  # pockets, flies and cables that came with the garment
         n = sample(load(bumps, False, 2048)[..., :3] * 2 - 1, old)
         slope = slope + n[..., :2] / np.maximum(n[..., 2:3], .3) * whole * spec.get("bumps", {}).get(part, .8)

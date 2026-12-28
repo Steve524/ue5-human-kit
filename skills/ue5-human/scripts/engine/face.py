@@ -507,7 +507,7 @@ def necked(p, at, tris, cloth):
         o, d, r = out_at(i)
         hit = cloth.ray_cast(Vector(o + d * .035), Vector(d), .12)[0]
         if hit is not None and r < .10:
-            less[i] = np.clip(r - (np.linalg.norm(np.array(hit) - o) - .003), 0, .012)
+            less[i] = np.clip(r - (np.linalg.norm(np.array(hit) - o) - .006), 0, .020)
     less = np.maximum(less, soft(less, NET, 10))
     q[:, :2] -= unit(q - np.stack([0 * less, axis(q[:, 2]), q[:, 2]], 1))[:, :2] * less[:, None]
     print("NECK moved by up to", f"{1000 * np.linalg.norm(move, axis=1).max():.1f} mm; {held.sum() - free.sum()} points held; under the collar by {1000 * less.max():.1f}")
@@ -709,9 +709,9 @@ def unlit(sheet, src):
     return sheet.rgb * np.exp(-np.clip(lit, -.9, .6) * TONE["even"])[:, None]
 
 
-def tile(k, plain, src, size, body_at, hollow):
-    """One sheet of the head, copied off the source and cleaned. plain: the head as it lies on the source. body_at: per point, the body's own colour there and how much of it counts."""
-    sheet = Sheet(k, plain, src, size, np.concatenate([body_at, np.pad(np.concatenate([src.under, hollow[:, None]], 1), ((0, N - SKIN), (0, 0)))], 1))
+def tile(k, plain, src, size, body_at, hollow, p):
+    """One sheet of the head, copied off the source and cleaned. plain: the head as it lies on the source. body_at: per point, the body's own colour there and how much of it counts. p: where the points are in the end."""
+    sheet = Sheet(k, plain, src, size, np.concatenate([body_at, np.pad(np.concatenate([src.under, hollow[:, None]], 1), ((0, N - SKIN), (0, 0))), p], 1))
     told("tile", k, sheet.seen.sum(), "texels copied")
     where, home, n = sheet.where, sheet.home, sheet.n
     theirs, share, under = sheet.more[:, :3], sheet.more[:, 3:4], sheet.more[:, 4:7]
@@ -783,7 +783,15 @@ def tile(k, plain, src, size, body_at, hollow):
         done = done * (1 - spot[:, None] * np.array((.22, .40, .50)))
     done = done * (1 - share) + theirs * (1 + grain * .6) * share
     done = done * (1 - deep[:, None] * np.array((.62, .74, .76)))
-    save_tile(("face", "back")[k], sheet, done, slope, np.stack([np.clip(rough, .22, .9), .75 * (1 - .8 * deep), 1 - .8 * deep], 1).astype(np.float32))
+    masks = np.stack([np.clip(rough, .22, .9), .75 * (1 - .8 * deep), 1 - .8 * deep], 1)
+    if SPEC["body"]["gender"] < .5:    # the straps of her top go over the shoulder, which is the head's as far as the neck is
+        place = sheet.more[:, 8:11]
+        on, cloth, height = paint.jersey(*paint.underwear(place, 0, False), noise(place, .0022, 61, 1), noise(place, .06, 62, 2))
+        on = (on * (place[:, 2] < 1.56))[:, None]
+        done = done * (1 - on) + cloth * on
+        slope = slope * (1 - on) + paint.slopes(sheet.back(height.astype(np.float32)), sheet.back(sheet.at), sheet.seen)[sheet.seen] * (on > 0)
+        masks = masks * (1 - on) + np.array((.88, 0, 1)) * on
+    save_tile(("face", "back")[k], sheet, done.astype(np.float32), slope.astype(np.float32), masks.astype(np.float32))
     told("tile", k, "painted")
 
 
@@ -935,8 +943,30 @@ def toned(skin, tone, P, skins, uv, bare, joints, lacks):
     for where, wide, much in joints:
         d = ((at - where.astype(np.float32)) ** 2).sum(2)
         done *= np.exp(np.exp(-d / wide ** 2)[..., None] * BLOOD * much * lacks)
-    done = done * bare + skin * (1 - bare)
-    return spread(done, seen, 16)    # or its old colour shines through at every seam
+    done = spread(done * bare + skin * (1 - bare), seen, 16)    # or its old colour shines through at every seam
+    return spread(np.where(seen[..., None], done * matched(done, skins, uv, bare[..., 0]), done), seen, 16)
+
+
+def matched(skin, skins, uv, bare):
+    """What evens out the seams of the body's sheet, for every spot of it: a foot is painted apart from its leg, and in another tone. At a seam both sides go to the middle,
+    and less and less further in."""
+    size, at = len(skin), uv.reshape(-1, 2)
+    keys = np.stack([skins.ravel(), *np.round(at * 4000).astype(int).T], 1)
+    _, first, node = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+    node, point = node.ravel(), skins.ravel()[first]    # a point on two islands is two nodes
+    slow = sample(blur(np.concatenate([skin * bare[..., None], bare[..., None]], 2).astype(np.float32), size / 2048 * 5), at[first])
+    is_skin = slow[:, 3] > .3
+    tone = np.log(np.maximum(slow[:, :3] / np.maximum(slow[:, 3:], 1e-3), 1e-3))
+    many = np.bincount(point, is_skin)
+    middle = np.stack([np.bincount(point, tone[:, k] * is_skin) for k in range(3)], 1) / np.maximum(many, 1)[:, None]
+    seam = (np.bincount(point)[point] > 1)
+    off = np.where((seam & is_skin & (many[point] > 1))[:, None], np.clip(middle[point] - tone, -.8, .8), 0)
+    tri = node.reshape(-1, 3)
+    net = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1), axis=0)
+    for _ in range(40):
+        off = np.where(seam[:, None], off, soft(off, net, 1, 1.) * .94)
+    much, _ = draw((at * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), off[node].astype(np.float32))
+    return np.exp(much * bare[..., None])
 
 
 # --- Eyes, lashes, mouth ------------------------------------------------------------------------------------------------------------------
@@ -1198,13 +1228,15 @@ def main():
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
     finished()
     tri, b, _ = nearest(P.astype(np.float32), skins.astype(np.int32), p[:SKIN].astype(np.float32))
-    beside = sample(blur(skin, 8), (skin_uv[tri] * b[..., None]).sum(1))
+    alone_ = np.concatenate([skin * bare[..., None], bare[..., None]], 2).astype(np.float32)
+    beside = sample(sum(blur(alone_, wide) * k for wide, k in ((8, 1.), (40, 1e-2), (120, 1e-4))), (skin_uv[tri] * b[..., None]).sum(1))    # the skin's, not that of a strap on it
+    beside = beside[:, :3] / np.maximum(beside[:, 3:], 1e-9)
     fade = theirs.copy()
     fade[rim] = 1
     blend = np.pad(np.concatenate([beside, fade[:, None]], 1), ((0, N - SKIN), (0, 0)))
     hollow = hollows(p)
     for k in (0, 1):
-        tile(k, plain, src, size if k == 0 else 2048, blend, hollow)
+        tile(k, plain, src, size if k == 0 else 2048, blend, hollow, p)
     paint_eye()
     paint_lash()
     paint_mouth()
@@ -1319,15 +1351,21 @@ def main():
         off = shares - shares.mean(0)
         shares = 1 / 3 + off / max(1e-9, 3.2 * max(-off.min(), off.sum(1).max()))
         return dict(zip(v, skin_uv[t, 0] + shares @ (skin_uv[t, 1:] - skin_uv[t, 0])))
-    for v, tri in zip(band, under_it):
-        c = np.cross(q[v[1]] - q[v[0]], q[v[2]] - q[v[0]])
-        v = v if c @ (q[list(v)].mean(0) - (0, 0, 1.36)) > 0 else v[::-1]
+    ids = np.unique(np.array(band))
+    t, b, _ = nearest(P.astype(np.float32), skins.astype(np.int32), q[ids].astype(np.float32))
+    where = dict(zip(ids.tolist(), (skin_uv[t] * b[..., None]).sum(1)))    # where the old body had that place, on its sheet
+    round_ = {(l.vert.index, l.link_loop_next.vert.index) for f in bm.faces for l in f.loops}
+    for v, tri in zip(band, under_it):    # it faces as its neighbour on the head or the body does. By where it lies one cannot tell: some stand on edge
+        v = v[::-1] if any(e in round_ for e in ((v[0], v[1]), (v[1], v[2]), (v[2], v[0]))) else v
         try:
             f = bm.faces.new([bm.verts[int(i)] for i in v])
         except ValueError:
             continue
         f.material_index, f.smooth = slot, True
-        spots = on_sheet(v, tri)
+        spots = {i: where[i] for i in v}
+        long = max(np.linalg.norm(q[a] - q[b]) for a, b in zip(v, (v[1], v[2], v[0])))
+        if np.ptp(np.array(list(spots.values())), axis=0).max() > long:    # its corners lie on different parts of the sheet
+            spots = on_sheet(v, tri)
         for l in f.loops:
             l[uv].uv = spots[l.vert.index]
     bm.to_mesh(her.data)
