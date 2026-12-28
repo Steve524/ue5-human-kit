@@ -79,6 +79,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - A black blot between the legs in Unreal, whatever light, shadow or map was switched off: a narrow face that looks at the floor gets no light from the sky. Nothing about there is shaded as if it looked straight down (`lit_between`).
 - A pale stripe at the fly was a painted stitch: some jeans have next to no room on their sheet at the crotch, and it was drawn out wide.
 - A sleeve that ends in a frill has a lining turned in at the hem, which was put outside the skin along with the cloth (`unline`).
+- Flecks of skin on a tight sleeve for a single frame, where Blender saw none: a millimetre of cloth lay over it, and Unreal bends skin and cloth that much unlike Blender. An open person's cloth keeps half a centimetre (`WIDE`), and as only a rim of their skin is drawn, that does not show.
 
 **Head**
 - A seam between a new head and the old neck: no blending of colours hides it. Sew the two together into one skin, points shared, and let the head take the body's colour there.

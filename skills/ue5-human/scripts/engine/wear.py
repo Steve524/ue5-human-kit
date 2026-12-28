@@ -14,6 +14,7 @@ import poses
 from mesh import covered, limit, nearest, places, put, soft, triangles
 from raster import draw
 
+WIDE = .55    # the same for an open person, whose skin is only drawn round the openings: Unreal bends skin and cloth a little unlike Blender, and with .1 there were flecks
 OVER = .3    # centimetres that cloth lies over the skin at least, in every pose of FIT
 EDGE = 1.5    # skin this near to where a garment ends may show
 LOOSE = 7.    # a hem this near to the trousers hangs over them, however loose
@@ -679,7 +680,9 @@ class Dressed:
             f = np.round(got[on][:, 0]).astype(int)
             seen = dict(skin=f[counts[f] == 1], torn=f[(counts[f] == 1) & through_[f]], inside=f[(counts[f] == 2) & ((ways @ ahead)[f] < -.1)])
             if fold:
-                seen["folded"] = s.flaps(corner, ways, ahead, f)
+                y, x = np.nonzero(on)
+                eyes = (middle * (1, 1, 0) + ahead * 200) + across * ((x + .5) * grid - wide)[:, None] + np.array((0, 0, 1)) * (low[2] + (y + .5) * grid)[:, None]
+                seen["folded"] = s.flaps(corner, ways, ahead, f, eyes)
             for what, v in seen.items():
                 if len(v) * grid ** 2 > out[what][0]:    # in one place: what lies within a hand's breadth
                     faces, many = np.unique(v, return_counts=True)
@@ -689,22 +692,21 @@ class Dressed:
                         out[what] = round(float(much) * grid ** 2, 1), s.lie[faces[i]].round(0).tolist()
         return out
 
-    def flaps(s, corner, ways, ahead, f):
-        """Of the faces f, one for every spot of the view, those of trousers that have behind their front their back, and close behind that the front of the same garment again. Loose
-        cloth lies in folds on a shin."""
-        base = len(s.faces) - len(s.cloth)
-        part = np.concatenate([np.full(base, -1), s.kind])
+    def flaps(s, corner, ways, ahead, f, eyes):
+        """Of the faces f, one for every spot of the view (eyes: where each is looked at from), those of trousers that have behind their front their back, and close behind that the front
+        of the same garment again. Loose cloth lies in folds on a shin. Spot by spot: a face told by its middle alone made the answer 2 or 7 cm2 by the grid."""
+        part = np.concatenate([np.full(len(s.faces) - len(s.cloth), -1), s.kind])
         cloth = BVHTree.FromPolygons(corner.reshape(-1, 3).tolist(), np.arange(corner.size // 3).reshape(-1, 3).tolist())
-        down, bad = Vector(-ahead), {}
-        for i in np.unique(f[(part[f] == 1) & (s.lie[f][:, 2] > 55) & ((ways @ ahead)[f] > .35)]):
-            at, bad[i] = Vector(corner[i].mean(0)), False
+        down, bad = Vector(-ahead), np.zeros(len(f), bool)
+        for i in np.nonzero((part[f] == 1) & (s.lie[f][:, 2] > 55) & ((ways @ ahead)[f] > .35))[0]:
+            at, far = cloth.ray_cast(Vector(eyes[i]), down)[0], 4.
             for want in (-1, 1):
-                at, m, g, _ = cloth.ray_cast(at + down * .02, down, 4.)
+                at, _, g, _ = cloth.ray_cast(at + down * .02, down, far) if at else (None,) * 4
                 if g is None or part[g] != 1 or ways[g] @ ahead * want < (.35 if want < 0 else 0):
                     break
             else:
                 bad[i] = True
-        return f[np.array([bad.get(i, False) for i in f], bool)] if len(f) else f
+        return f[bad]
 
 
 def cut_shafts(whole, inside=5.):
@@ -803,6 +805,7 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
     spreads = inland * np.clip(3 * (1 - off_fold(rest, joints(rig))), 0, 1)
     if cut is not None:    # cloth let out for skin that is not there stands on the shoulders like a hanger
         d.gone = lost(d, cut)
+    over = OVER if cut is None else WIDE
     every, torn = list(d.moves), set()    # torn: where it was really through at the last look, not only near
     for turn in range(turns):
         looks = every if turn in (0, turns - 2, turns - 1) else [p for k, p in enumerate(every) if k % 2 == turn % 2 or p in torn]
@@ -814,8 +817,8 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
             if pose == "reach":
                 turned = d.turned(d.wq, move)[:, :3, :3]
                 of_cloth = normals(d.bend(d.q, d.wq, move), d.cloth)
-            found = d.look(pose, OVER, UNDER)
-            (torn.add if any(h[2] > OVER + .1 for h in found.get("skin", [])) else torn.discard)(pose)
+            found = d.look(pose, over, UNDER)
+            (torn.add if any(h[2] > over + .1 for h in found.get("skin", [])) else torn.discard)(pose)
             for who, hits in found.items():
                 for i, f, far in hits:
                     high = rest[d.cloth[f], 2].mean()    # what bunches beside the neck when arms go straight up, or folds over the hips of who sits, need not hold cloth off somebody who stands
