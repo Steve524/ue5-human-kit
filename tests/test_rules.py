@@ -526,3 +526,62 @@ def test_a_mannequin_without_the_walk_gets_it(tmp_path):
 def test_a_colour_needs_a_style(hair):
     with pytest.raises(person.Wrong, match="no style"):
         person.grooms(hair)
+
+
+def test_a_stage_that_is_made_again_takes_the_later_ones_with_it(tmp_path, monkeypatch):
+    """The other route wrote files of the same names in between."""
+    made = []
+    monkeypatch.setattr(human, "twice", lambda make, log: make())
+    log = lambda part: str(tmp_path / part)
+
+    def run(now, was):
+        made.clear()
+        human.staged([(p, lambda p=p: (made.append(p), (tmp_path / p).write_text(p)), [str(tmp_path / p)]) for p in list(now)], was, now, str(tmp_path / "built.json"), log)
+        return list(made)
+    one, two, was = dict(body="a", outfit="b", dress="c"), dict(body="x", head="y", dress="z"), {}
+    assert run(one, was) == ["body", "outfit", "dress"] and run(one, was) == []
+    assert run(two, was) == ["body", "head", "dress"] and "outfit" not in was
+    assert run(one, was) == ["body", "outfit", "dress"]
+    assert run(dict(one, outfit="new"), was) == ["outfit", "dress"]
+
+
+@pytest.mark.parametrize("off", ("shirt", "trousers", "shoes"))
+def test_a_garment_may_be_left_off_on_both_routes(tmp_path, off):
+    for path in (written(tmp_path, **{off: "None"}).replace("\\", "/"), written(tmp_path, "bea", source=None, **{**META, off: "None"})):
+        _, spec = person.load(path if "bea" in path else rewritten(path, off))
+        assert spec[off] is None and off not in spec["cloth"]
+
+
+def rewritten(path, off):
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(f"\n{off} = None")
+    return path
+
+
+def test_a_rule_that_marks_lean_on_counts(tmp_path):
+    path = tmp_path / "ann.py"
+
+    def rules(dark, seed=1):
+        path.write_text(f'"""Ann."""\nsource = "a"\n_dark = {dark}\nmarks = dict(hairy=lambda c, *_: c < _dark)\nface = dict(seed={seed})\nshirt, shirt_colour = "tee", (1, 1, 1)\n', encoding="utf-8")
+        return human.rules(str(path))
+    assert rules(.3) != rules(.4) and rules(.3) == rules(.3, 2)
+    path.write_text('source = "a"\n_x = 1\n', encoding="utf-8")
+    assert human.rules(str(path)) == b""
+
+
+def test_before_5_9_nobody_asks_for_an_outfit_of_its_own():
+    spec = dict(body_is=dict(shirt="s", trousers=None, shoes=None), open=dict(hair=dict(hair=None)))
+    came = dict(layers=["Body"], morphs=53, triangles=dict(Body=[1000]), files=["/Game/Humans/ann/BP_ann"])
+    layers = lambda one: next(f["ok"] for f in human.judged_open("ann", spec, "high", came, one=one) if f["what"] == "layers")
+    assert layers(True) and not layers(False)
+
+
+def test_a_download_that_breaks_off_leaves_nothing_and_tries_the_next(tmp_path, monkeypatch, capsys):
+    import http.client
+
+    def broken(*a, **k):
+        raise http.client.IncompleteRead(b"")
+    monkeypatch.setattr(human.urllib.request, "urlopen", broken)
+    with pytest.raises(SystemExit):
+        human.download(str(tmp_path / "x.zip"), "http://one", "http://two")
+    assert os.listdir(tmp_path) == [] and capsys.readouterr().out.count("fetching") == 2

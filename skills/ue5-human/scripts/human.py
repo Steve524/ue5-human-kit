@@ -20,9 +20,11 @@
 Needs only Python 3.9 or newer; the rest runs inside Blender and Unreal.
 """
 import argparse
+import ast
 import contextlib
 import glob
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -90,11 +92,17 @@ def route(have):
     """metahuman, unless they chose otherwise, or began before there was a choice and have only people of the old kind."""
     if "route" in have:
         return have["route"]
-    kinds = set()
+    return "open" if kinds() == {"open"} else "metahuman"
+
+
+def kinds():
+    """The routes of the people there are."""
+    out = set()
     for f in glob.glob(os.path.join(HUMANS, "*.py")):
         with open(f, encoding="utf-8") as g:
-            kinds |= set(re.findall(r"^(source|preset|skin(?=\s*=\s*[\"']))\s*=", g.read(), re.M))
-    return "open" if kinds and "preset" not in kinds else "metahuman"
+            said = set(re.findall(r"^(source|preset|skin(?=\s*=\s*[\"']))\s*=", g.read(), re.M))
+        out |= {"metahuman"} if "preset" in said else {"open"} if said else set()
+    return out
 
 
 class Chance(SystemExit):
@@ -150,8 +158,8 @@ def download(to, *urls):
                 if r.headers.get("Content-Length") and f.tell() != int(r.headers["Content-Length"]):
                     raise OSError("it broke off")
             return os.replace(part, to)
-        except (urllib.error.URLError, OSError) as e:
-            print("  no:", e)
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+            print("  no:", e or "it broke off")
     if os.path.exists(part):
         os.remove(part)
     stop("could not fetch " + os.path.basename(to))
@@ -296,7 +304,10 @@ def init(o):
         if not os.path.exists(skeleton):
             stop("Unreal wrote no skeleton: see humans/logs/skeleton.log")
     if "project" in have:
-        plugins, lines = lacks(have)
+        plugins, lines = [], {}
+        for kind in sorted({have["route"], *kinds()}):    # whoever is here already needs theirs too
+            more = lacks(have, kind)
+            plugins, lines = [*plugins, *(p for p in more[0] if p not in plugins)], {**lines, **more[1]}
         if (plugins or lines) and o.project_settings:
             mend(have["project"], plugins, lines)
         elif plugins or lines:
@@ -837,7 +848,9 @@ def staged(stages, was, now, done, log):
             continue
         if makes:
             print(f"making the {part}")
-        was.pop(part, None)
+        order = list(now)    # what comes after is made from this, and what neither route's order names is of the other route: all of it goes
+        for k in [k for k in was if k not in order or order.index(k) >= order.index(part)]:
+            del was[k]
         save(done, was)
         twice(make, log(part))
         missing = [f for f in makes if not os.path.exists(f)]
@@ -910,23 +923,32 @@ def check_meta(o, have, path):
 
 # --- check, for an open person -----------------------------------------------------------------------------------------------------------
 
+def rules(path):
+    """The part of a file that said.py cannot write down: its marks, which hold rules, and whatever those lean on."""
+    with open(path, encoding="utf-8") as f:
+        lines = ast.parse(f.read()).body
+    told = {"source", "skin", "face", "eyes", "complexion", "hair", "body"}    # stamped by what they say
+    names = lambda x: {n.id for t in getattr(x, "targets", []) for n in ast.walk(t) if isinstance(n, ast.Name)}
+    plain = lambda x: isinstance(x, ast.Expr) or names(x) and all(n in told or re.match("shirt|trousers|shoes", n) for n in names(x))
+    return "\n".join(ast.dump(x) for x in lines if not plain(x)).encode() if any("marks" in names(x) for x in lines) else b""
+
+
 def stamps_open(have, who, spec):
     """What each stage depends on."""
     code = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
     said = lambda *what: json.dumps(what, sort_keys=True).encode()
     body = stamp(said(spec["body_is"]), *code(ENGINE, "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
-    with open(person_file(who), "rb") as f:
-        marks = re.search(rb"^marks\s*=.*?(?=^\S*\s*=|\Z)", f.read(), re.M | re.S)    # they hold rules, which said.py cannot write down
-    head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks[0] if marks else b"", *code(ENGINE, "face.py", "ict.py", "sources.py"))
+    marks = rules(person_file(who))
+    head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *code(ENGINE, "face.py", "ict.py", "sources.py"))
     hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py"))
     dress = stamp(hair.encode(), said(version(have), have.get("quality", "high")), *code(UNREAL, "open_build.py", "import_person.py"))
     return dict(body=body, head=head, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
 
 
-def judged_open(who, spec, quality, came, fit=None):
-    """PASS or FAIL for what came out in Unreal. came: <who>_unreal.json. fit: <who>_fit.json, if they wear anything."""
+def judged_open(who, spec, quality, came, fit=None, one=False):
+    """PASS or FAIL for what came out in Unreal. came: <who>_unreal.json. fit: <who>_fit.json, if they wear anything. one: body and clothes are one mesh there."""
     worn = any(spec["body_is"][k] for k in ("shirt", "trousers", "shoes"))
-    wanted = ["Body", *["Outfit"] * worn, *(k.capitalize() for k, v in spec["open"]["hair"].items() if v and (quality == "high" or k == "hair" and v["style"] != "buzz"))]
+    wanted = ["Body", *["Outfit"] * (worn and not one), *(k.capitalize() for k, v in spec["open"]["hair"].items() if v and (quality == "high" or k == "hair" and v["style"] != "buzz"))]
     lacking = [n for n in wanted if n not in came["layers"]]
     many = sum(x[0] for x in came["triangles"].values())
     strangers = [f for f in came["files"] if not f.startswith("/Game/Humans/")]
@@ -971,7 +993,7 @@ def check_open(o, have, path, spec):
     write_credits(out, o.who, lines)
     print("measuring")
     blender(have, "measure.py", log("measure"), out, path, str(MOST["high"]))
-    found = [*(f for f in load(os.path.join(out, "measured.json")) if f["what"] != "triangles"), *judged_open(o.who, spec, quality, load(name("_unreal.json")), load(name("_fit.json")) if os.path.exists(name("_fit.json")) else None), credited(lacking)]
+    found = [*(f for f in load(os.path.join(out, "measured.json")) if f["what"] != "triangles"), *judged_open(o.who, spec, quality, load(name("_unreal.json")), load(name("_fit.json")) if os.path.exists(name("_fit.json")) else None, in_one(have)), credited(lacking)]
     save(os.path.join(out, "measured.json"), found)
     save(done, dict(was, checked=now["checked"]))
     verdict(found)

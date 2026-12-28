@@ -15,25 +15,19 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 
 ## In the person file
 
+`hairy` and `waste` belong to `marks`, for a skin from a Sketchfab head whose eyes are painted on (OPEN.md, step 3).
+
 | Fault | Cure |
 |---|---|
-| A square bald patch at the back of the head | `hairy` leaves out the middle. Add `\| (Y > .02)`. `new` warns when the back or crown is only partly hair |
-| A pale or grey streak in a lock | That lock is brighter than `hairy` allows, or lies in a place it leaves out. Look for grey in `marks_hair.jpg` |
-| Hair colour on the forehead or cheeks | The brightness limit in `hairy` is above the skin's. Take a value between the two the command prints |
-| Skin drawn out like a wing beside the neck | The search for the neck hit a shoulder or hair: `neck=(.020, .066)` |
-| A dark blob on a brow | `hairy` takes the brow's outer end or the shade beside it for hair. Lower its brightness limit, or keep it above `Z > EYES[2] + .05` there |
-| Triangular holes in the ends of long hair | The source's hair is thin there. End it higher (`down=1.52`), or leave the spot out with `waste` |
-| A loop or wisp floats beside the hair | `waste` by place: `(np.abs(X) > .12) & (Z < EYES[2] - .03)` or so, read off `marks_hair.jpg` |
+| Hair colour on the forehead, temples or cheeks | The brightness limit in `hairy` is above the skin's. Take a value between the two that `new` prints |
+| A pale or grey streak left on the skin | A lock that is brighter than `hairy` allows, or lies in a place it leaves out. Look for grey in `marks_hair.jpg` |
+| A dark blob on a brow | `hairy` takes the brow's outer end or the shade beside it for hair. Keep it above `Z > EYES[2] + .05` there |
+| The source's collar, straps or earrings on the neck | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
+| Skin like porcelain, or blotched | `complexion`: `life` up or down. Ruddy: `red` below 0 |
+| An older person looks thirty | `lines` in `complexion`, `age` past .7, `white` in `hair`, and a skin that is old itself. For a MetaHuman `wrinkles=1` and a mix of the old presets |
+| A startled stare | `white` in `eyes` lower, `eye_size` below 0, a darker `colour` |
+| Two people look like brother and sister | Another `seed` first, then `like_body` lower. Other hair alone does not do it |
 | Cuffs tear over the shoes, laces in shards | A high shoe under slim trousers. Pick a low shoe or straight trousers |
-| A pale strip or scrap at a man's nape | The source's light collar is read as grey hair. Put the nape of `cut` higher, just inside the hair, and catch the rest with `waste` |
-| A torn tuft on the crown | It is in the source's shape, and nothing here mends it. Pick another source |
-| A beard | Let `hairy` take what is dark below the nose: `\| (Z < EYES[2] - .055)`, with a limit darker than the lips. Leave light stubble to the skin |
-| The eyes look aside | `gaze=(r, g, b)` paints them anew, looking ahead, in that colour |
-| The source's collar, straps or earrings remain | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
-| Ragged scraps where long hair ends | `down=1.50`, so that it ends above the shoulders. Lower needs `drape=True` and `waste` for the source's clothes |
-| Hair ends in a line cut like a board | `ends=.005`, with a closed collar. Take it out if hair shows up on the neck |
-| Teeth in the smile | Pick a source with a closed mouth. `close` can shut an open one, but its four curves have to be measured |
-| An older person looks thirty | `lines=True`, `age` past .7, paler `hair`, and `moves` that let cheeks and jaw hang: lines alone or shape alone are not enough |
 | Everybody has the same strong body | Give each their own `muscle`, `weight` and `shoulders`; `muscle` near 1 on every woman looks mannish |
 
 ## In the engine, if you change it

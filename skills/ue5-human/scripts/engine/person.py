@@ -155,6 +155,13 @@ def between(where, given, low=0, high=1, but=()):
             raise Wrong(f"{where}: {k} = {v} has to lie between {low} and {high}")
 
 
+def clothed(said, examples, man):
+    """The rest of the file, about clothes and skin. A garment that is None is left off."""
+    off = [k for k in ("shirt", "trousers", "shoes") if k in said and said[k] is None]
+    out = filled({k: v for k, v in said.items() if k not in off}, examples, {**BOTH, **(MAN if man else WOMAN)}, "the person file")
+    return {**out, **dict.fromkeys(off)}
+
+
 def opened(path, said):
     """A head of ICT-FaceKit's with a skin copied from somewhere: `face` is who they are."""
     need(path, said, *(() if "skin" in said else ("source",)), "face", "body")
@@ -183,7 +190,7 @@ def opened(path, said):
             raise Wrong(f"skin = {skin!r} is not one of MakeHuman's. Choose from: {', '.join(SKINS)}")
     else:
         skin, source = None, model(said.pop("source"))
-    out = dressed(filled(said, IS, {**BOTH, **(MAN if man else WOMAN)}, "the person file"), body)
+    out = dressed(clothed(said, IS, man), body)
     if skin:
         out["skin"] = "system/skins/" + skin
     return {**out, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair}
@@ -227,9 +234,7 @@ def metahuman(path, said):
     hair = said.pop("hair", {})
     chosen = grooms(hair)
     accessories = worn_too(said.pop("accessories", []), chosen["Hair"])
-    off = [k for k in ("shirt", "trousers", "shoes") if k in said and said[k] is None]
-    out = filled({k: v for k, v in said.items() if k not in off}, IS_WORN, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN)}, "the person file")
-    out.update(dict.fromkeys(off))
+    out = clothed(said, IS_WORN, body["gender"] >= .5)
     person = dict(preset=preset, **inside, hair=hair, body=body, **{k: v for k, v in out.items() if k in IS_WORN}, accessories=accessories)
     try:
         json.dumps(person)

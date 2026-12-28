@@ -1458,7 +1458,7 @@ def merged(name, done, skeleton):
     whole.data.attributes.remove(whole.data.attributes["Shade"])
     whole.data.normals_split_custom_set(n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-9))
     used = {p.material_index for p in whole.data.polygons}
-    for i in reversed(range(len(SLOTS))):
+    for i in reversed(range(len(whole.data.materials))):
         if i not in used:
             whole.data.materials.pop(index=i)
     whole.parent = skeleton
