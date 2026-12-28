@@ -1,7 +1,8 @@
 """What a person file may say, the wardrobe it picks from, and what is assumed when it says nothing.
 
-There are two kinds. One with `preset` is a MetaHuman; one with `source` has a head from Sketchfab on a MakeHuman body.
-A person file is Python, so its rules for hair can be written as they are thought: plain assignments, with `np` and `EYES` at hand. See people/irma.py.
+One with `preset` is a MetaHuman. One with `source` (a head from Sketchfab) or `skin` (one of MakeHuman's) has an open head on a MakeHuman body: see people/open.
+One with `source` and `head` is of the old kind, whose head is the source's own, hair and all: see people/irma.py.
+A person file is Python, so its rules can be written as they are thought: plain assignments, with `np` and `EYES` at hand.
 It runs as code. Read one from somebody else before you build it.
 """
 import importlib.util
@@ -61,6 +62,19 @@ IS_HAIR = dict(style="Hair_M_BobStraight", melanin=.5, redness=.5)
 # what the file calls it: (MetaHuman's slot for it, the folder of Epic's grooms that fit there)
 GROOMS = dict(hair=("Hair", "Hair"), beard=("Beard", "Beards"), moustache=("Mustache", "Mustaches"), brows=("Eyebrows", "Eyebrows"), lashes=("Eyelashes", "Eyelashes"))
 
+# The same for an open head: face.py makes it, hair.py its hair.
+# face: seed picks who they are; own is how much of the source's shape stays, like_body how much they take after `body` (sex, age, descent), uneven how unlike their two sides are, all 0 to 1.
+# apart: half the distance between the pupils, in metres.
+SKINS = [f"{age}_{race}_{sex}" for age in ("young", "middleage", "old") for race in ("african", "asian", "caucasian") for sex in ("female", "male")]
+FEATURES = ("nose_width", "nose_length", "nose_bridge", "mouth_width", "lips", "jaw_width", "chin", "cheekbones", "cheeks", "brow", "eye_size", "ears")    # millimetres: more is wider, longer, further out or fuller
+MOST_MM = 8
+IS_FACE = dict(seed=3, own=.35, uneven=.3, like_body=.6, apart=.0317, **dict.fromkeys(FEATURES, 1.5))
+FACE = dict(seed=None, own=.35, uneven=.3, like_body=.6)
+IS_MARKS = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), hairy=RULE, waste=RULE)
+MARKS = dict(turn=(0, 0, 0), eyes=None)
+IS_EYES = EYES_ARE = dict(colour=(.055, .026, .012), white=.66)
+SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7)    # what may be done to the skin that was copied, 0 to 2: 1 as it is. red: -1 to 1. even: how much painted-in light is taken out
+
 
 class Wrong(SystemExit):
     """A person file that cannot be built, said in one sentence."""
@@ -117,15 +131,18 @@ def load(path):
     with open(path, encoding="utf-8") as f:
         exec(compile(f.read(), path, "exec"), said)
     said = {k: v for k, v in said.items() if k not in ("np", "EYES", "__builtins__") and not k.startswith("_")}
-    if "preset" in said and "source" in said:
-        raise Wrong(f"{path} has both preset and source: keep preset for a MetaHuman, or source for a head from Sketchfab")
-    return name, metahuman(path, said) if "preset" in said else sketchfab(path, said)
+    starts = [k for k in ("preset", "source", "skin") if k in said and not (k == "skin" and "preset" in said)]    # a MetaHuman has a skin too, of another kind
+    if len(starts) > 1:
+        raise Wrong(f"{path} has both {' and '.join(starts)}: keep preset for a MetaHuman, source for a head from Sketchfab, or skin for one of MakeHuman's")
+    if "preset" in said:
+        return name, metahuman(path, said)
+    return name, sketchfab(path, said) if "head" in said else opened(path, said)
 
 
 def need(path, said, *names):
     lacking = [k for k in names if k not in said]
     if lacking:
-        raise Wrong(f"{path} still needs {', '.join(lacking)}" + (" (or preset, for a MetaHuman)" if "source" in lacking else ""))
+        raise Wrong(f"{path} still needs {', '.join(lacking)}" + (" (or skin, for one of MakeHuman's; or preset, for a MetaHuman)" if "source" in lacking else ""))
 
 
 def sketchfab(path, said):
@@ -135,11 +152,74 @@ def sketchfab(path, said):
     for m in head["moves"]:
         if not fits(m, ((0., .003, .002), (0., .004, -.002), (.016, .014, .014))):
             raise Wrong(f"head: the move {m} has to be ((outward, back, up), (x, y, z), (how wide, in x, y and z)), all in metres")
-    source = said.pop("source")
-    if not re.fullmatch(r"[0-9a-f]{32}", str(source)):
-        raise Wrong(f"source = {source!r} is not a Sketchfab model id (32 letters and digits, the end of its address)")
+    source = model(said.pop("source"))
     out = filled(said, IS, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN)}, "the person file")
     return {**dressed(out, body), "source": source, "head": head}
+
+
+def model(source):
+    if not re.fullmatch(r"[0-9a-f]{32}", str(source)):
+        raise Wrong(f"source = {source!r} is not a Sketchfab model id (32 letters and digits, the end of its address)")
+    return source
+
+
+def between(where, given, low=0, high=1, but=()):
+    for k, v in given.items():
+        if k not in but and isinstance(v, (int, float)) and not isinstance(v, bool) and not low <= v <= high:
+            raise Wrong(f"{where}: {k} = {v} has to lie between {low} and {high}")
+
+
+def opened(path, said):
+    """A head of ICT-FaceKit's with a skin copied from somewhere: `face` is who they are."""
+    need(path, said, *(() if "skin" in said else ("source",)), "face", "body")
+    body = filled(said.pop("body"), IS_BODY, BODY, "body")
+    man = body["gender"] >= .5
+    face = filled(said.pop("face"), IS_FACE, dict(FACE, apart=.0322 if man else .0312), "face")
+    between("face", {k: face[k] for k in ("own", "uneven", "like_body")})
+    between("face", {k: v for k, v in face.items() if k in FEATURES}, -MOST_MM, MOST_MM)
+    between("face", dict(apart=face["apart"]), .027, .037)
+    if face["seed"] < 0:
+        raise Wrong(f"face: seed = {face['seed']} has to be 0 or more")
+    eyes = filled(said.pop("eyes", {}), IS_EYES, EYES_ARE, "eyes")
+    between("eyes", dict(white=eyes["white"], **{f"colour[{i}]": c for i, c in enumerate(eyes["colour"])}))
+    tone = filled(said.pop("complexion", {}), SKIN_TONE, SKIN_TONE, "complexion")
+    between("complexion", tone, 0, 2, ("red",))
+    between("complexion", dict(red=tone["red"]), -1, 1)
+    hair = open_hair(said.pop("hair", {}), man)
+    marks = said.pop("marks", None)
+    if marks is not None:
+        marks = filled(marks, IS_MARKS, MARKS, "marks")
+    if "skin" in said:
+        if marks is not None:
+            raise Wrong("marks are for a source from Sketchfab: MakeHuman's skins need none")
+        skin, source = said.pop("skin"), None
+        if skin not in SKINS:
+            raise Wrong(f"skin = {skin!r} is not one of MakeHuman's. Choose from: {', '.join(SKINS)}")
+    else:
+        skin, source = None, model(said.pop("source"))
+    out = dressed(filled(said, IS, {**BOTH, **(MAN if man else WOMAN)}, "the person file"), body)
+    if skin:
+        out["skin"] = "system/skins/" + skin
+    return {**out, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair}
+
+
+def open_hair(asked, man):
+    """Hair, beard and brows as hair.py wants them: it has the styles. In a kit without that file any dict will do."""
+    for k in ("beard", "brows") if isinstance(asked, dict) else ():
+        if not isinstance(asked.get(k), (str, dict, type(None))):
+            raise Wrong(f"hair: {k} is {kind(asked[k])}, but it has to be a style's name, a dict or None")
+    try:
+        import hair
+    except ModuleNotFoundError as e:
+        if e.name != "hair":
+            raise
+        if not isinstance(asked, dict):
+            raise Wrong(f"hair is {kind(asked)}, but it has to be a dict") from None
+        return asked
+    try:
+        return hair.wanted(asked, man)
+    except (ValueError, TypeError) as e:
+        raise Wrong(f"hair: {e}") from None
 
 
 def metahuman(path, said):

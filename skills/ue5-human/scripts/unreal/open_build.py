@@ -539,6 +539,20 @@ def costs(meshes, grooms):
     return dict(quality=QUALITY, triangles=many, strands={k: s.get("strands") for k, s in grooms.items()}, textures=len(pics), texture_megabytes=round(mb, 1))
 
 
+def files():
+    """Every package of the project the blueprint needs, but for the mannequin's own: what has to be copied to bring them into another project."""
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    registry.scan_paths_synchronous(["/Game/Humans"], True)
+    how = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True, include_hard_package_references=True, include_searchable_names=False, include_soft_management_references=False, include_hard_management_references=False)
+    seen, left = {BLUEPRINT}, [BLUEPRINT]
+    while left:
+        for d in map(str, registry.get_dependencies(left.pop(), how) or []):
+            if d not in seen and d.startswith("/Game/") and not d.startswith(MANNEQUIN + "/"):
+                seen.add(d)
+                left.append(d)
+    return sorted(seen)
+
+
 def cleared():
     """Takes the last build of this person away: a mesh that is imported over another is built five times as slowly, and hair stays bound to the old one."""
     for name in (f"BP_{WHO}", *(f"{WHO}_{p}{x}" for p in HAIRY for x in ("_Binding", "", "_cards")), WHO, f"{WHO}_outfit", f"{WHO}_whole"):
@@ -580,6 +594,7 @@ def main():
     assembled(layers)
     step("blueprint")
     came = costs(meshes, {p: hair.get(p, {}) for p in parts})
+    came["layers"], came["files"] = list(layers), files()
     came["morphs"] = len(meshes["Body"].get_all_morph_target_names()) if hasattr(meshes["Body"], "get_all_morph_target_names") else None
     with open(f"{FROM}/{WHO}_unreal.json", "w", encoding="utf-8") as f:
         json.dump(came, f, indent=1)

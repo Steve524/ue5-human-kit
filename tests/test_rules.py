@@ -124,13 +124,55 @@ def test_every_garment_is_complete(tmp_path):
             assert {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
-@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(head=None), dict(skin="'fair'"), dict(head=GOOD["head"][:-1] + ", tail=True)"), dict(head=GOOD["head"][:-1] + ", gloss=True)"), dict(head=GOOD["head"][:-1] + ", comb=.5)"),
+@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(skin="'fair'"), dict(head=GOOD["head"][:-1] + ", tail=True)"), dict(head=GOOD["head"][:-1] + ", gloss=True)"), dict(head=GOOD["head"][:-1] + ", comb=.5)"),
                                     dict(head=GOOD["head"][:-1] + ", waste=3)"), dict(mud="'lots'"), dict(shirt_colour="'red'"), dict(shirt_colour="(1, 2)"), dict(body="dict(gender=0, race='asian')"), dict(body="dict(gender='woman')"), dict(body="None"), dict(slack="dict(shirt='loose')"), dict(shape="{'x': 'big'}"),
                                     dict(shirt_colour="('r', 'g', 'b')"), dict(head=GOOD["head"][:-1] + ", moves=[1, 2])"), dict(head=GOOD["head"][:-1] + ", moves=[((0, 0), (0, 0, 0), (1, 1, 1))])")))
 def test_a_wrong_file_is_refused_in_one_sentence(tmp_path, change):
     with pytest.raises(person.Wrong) as e:
         person.load(written(tmp_path, **change))
     assert "\n" not in str(e.value) and len(str(e.value)) > 15
+
+
+# --- Open heads ---------------------------------------------------------------------------------------------------------------------------
+OPEN = dict(source=GOOD["source"], face="dict(seed=3)", body="dict(gender=1)")
+
+
+def opened(folder, **more):
+    return written(folder, **{**dict(source=None, head=None), **OPEN, **more})
+
+
+def test_an_open_head_is_told_from_the_old_kind(tmp_path):
+    _, spec = person.load(opened(tmp_path, eyes="dict(colour=(.1, .1, .1))", hair="dict(style='side', beard='full')"))
+    assert spec["face"]["seed"] == 3 and spec["face"]["apart"] == .0322 and spec["marks"] is None and "head" not in spec
+    assert "beard" in spec["hair"]
+    _, spec = person.load(opened(tmp_path, source=None, skin="'old_african_female'", body="dict(gender=0)"))
+    assert spec["skin"] == "system/skins/old_african_female" and "source" not in spec and spec["face"]["apart"] == .0312
+    _, spec = person.load(written(tmp_path))
+    assert "head" in spec and "face" not in spec
+
+
+@pytest.mark.parametrize("change", (dict(face="dict()"), dict(face=None), dict(face="dict(seed=-1)"), dict(face="dict(seed=1, own=2)"), dict(face="dict(seed=1, nose_width=40)"), dict(face="dict(seed=1, nose=1)"), dict(face="dict(seed=1, apart=.06)"),
+                                    dict(skin="'old_african_female'"), dict(source=None), dict(source=None, skin="'fair'"), dict(source=None, skin="'old_asian_male'", marks="dict(eyes=((1, 2), (3, 4)))"), dict(marks="dict()"), dict(marks="dict(eyes=1)"),
+                                    dict(eyes="dict(colour=(1, 2, 3))"), dict(eyes="'blue'"), dict(hair="'bob'"), dict(hair="dict(beard=4)"), dict(complexion="dict(light=9)")))
+def test_a_wrong_open_file_is_refused_in_one_sentence(tmp_path, change):
+    with pytest.raises(person.Wrong) as e:
+        person.load(opened(tmp_path, **change))
+    assert "\n" not in str(e.value) and len(str(e.value)) > 15
+
+
+@pytest.mark.skipif(not os.path.exists(os.path.join(SKILL, "scripts", "engine", "hair.py")), reason="hair.py is not here yet")
+@pytest.mark.parametrize("hair", ("dict(style=3)", "dict(style='bob', melanin=2)", "dict(beard=4)", "dict(style='mullet')"))
+def test_hair_is_what_hair_py_can_grow(tmp_path, hair):
+    with pytest.raises(person.Wrong):
+        person.load(opened(tmp_path, hair=hair))
+
+
+def test_the_finished_people_are_understood():
+    files = glob.glob(os.path.join(SKILL, "people", "open", "*.py"))
+    assert len(files) >= 4
+    for f in files:
+        _, spec = person.load(f)
+        assert spec["face"] and {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
 # --- MetaHuman files ----------------------------------------------------------------------------------------------------------------------

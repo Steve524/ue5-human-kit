@@ -44,6 +44,7 @@ KINDS = {"makehuman_system_assets": "cc0", "shirts01": "cc0", "shirts02": "ccby"
 FREE = {"CC Attribution": "CC BY 4.0", "CC0 Public Domain": "CC0"}
 SKELETON = "Characters/Mannequins/Meshes/SK_Mannequin.uasset"
 WALK = "Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.uasset"    # older engines have none
+FACEKIT = "https://codeload.github.com/USC-ICT/ICT-FaceKit/zip/da5f95a607f5e6b37755b38d3385d7f2853732e5"    # one state of it: its points are counted on
 AGENT = {"User-Agent": "ue5-human-kit"}
 WORKSHOP = os.path.join(HUMANS, "workshop")
 CREATOR = "Engine/Plugins/MetaHuman/MetaHumanCharacter"
@@ -665,6 +666,45 @@ def need_packs(have, wants):
             os.remove(archive)
 
 
+def need_face(have):
+    """ICT-FaceKit, packed small by ict.py. Of the download only its licence and the names of its makers are kept beside it."""
+    home = os.path.join(have["assets"], "ict")
+    if all(os.path.exists(os.path.join(home, f)) for f in ("head.npz", "LICENSE", "CREDITS.md")):
+        return
+    print("fetching the head that faces are made from: ICT-FaceKit")
+    raw = os.path.join(have["assets"], f"ict-{os.getpid()}")
+    try:
+        download(raw + ".zip", FACEKIT)
+        unpack(raw + ".zip", raw)
+        kit = next(iter(glob.glob(os.path.join(raw, "*", "FaceXModel"))), None)
+        if not kit:
+            stop("the download holds no FaceXModel")
+        os.makedirs(home, exist_ok=True)
+        part = os.path.join(home, f"{os.getpid()}.npz")
+        blender(have, "ict.py", os.path.join(HUMANS, "logs", "ict.log"), os.path.dirname(kit), part)
+        for f in ("LICENSE", "CREDITS.md"):
+            shutil.copy2(os.path.join(os.path.dirname(kit), f), home)
+        os.replace(part, os.path.join(home, "head.npz"))
+    finally:
+        shutil.rmtree(raw, ignore_errors=True)
+        if os.path.exists(raw + ".zip"):
+            os.remove(raw + ".zip")
+
+
+def open_credits(have, spec):
+    """The makers of an open person: head, skin, body and clothes. Names what it cannot tell."""
+    lines, lacking = pieces(have, spec["packs"])
+    with open(os.path.join(have["assets"], "ict", "CREDITS.md"), encoding="utf-8") as f:
+        makers = re.findall(r"^\* (.+?)\s*$", f.read(), re.M)
+    with open(os.path.join(have["assets"], "ict", "LICENSE"), encoding="utf-8") as f:
+        licence = f.read().strip()
+    head = [f"- Head, eyes, teeth and expressions: [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), USC Institute for Creative Technologies, MIT, reshaped. By {', '.join(makers)}"]
+    if spec.get("source"):
+        s = load(os.path.join(have["assets"], "sources", spec["source"], "source.json"))
+        head.append(f"- Skin of the head: from [{s['name']}]({s['url']}) by {s['author']}, {FREE.get(s['licence'], s['licence'])}, cleaned and repainted")
+    return [*head, "- Body and base mesh: [MakeHuman](http://www.makehumancommunity.org), CC0", *lines, "", "ICT-FaceKit's licence:", "", *("> " + l if l.strip() else ">" for l in licence.splitlines())], lacking
+
+
 def credits(have, source, wants):
     """Who made what this person wears and is made of. Names what it cannot tell."""
     s = load(os.path.join(have["assets"], "sources", source, "source.json"))
@@ -708,6 +748,8 @@ def check(o):
     out, log = os.path.join(HUMANS, o.who), lambda n: os.path.join(HUMANS, "logs", f"{o.who}_{n}.log")
     os.makedirs(out, exist_ok=True)
     spec = read_said(have, o.who, path)
+    if "open" in spec:
+        return check_open(o, have, path, spec)
     fetch(have, spec["source"])
     need_packs(have, spec["packs"])
     done = os.path.join(out, "built.json")
@@ -748,8 +790,8 @@ def check(o):
 # --- check, for a MetaHuman ------------------------------------------------------------------------------------------------------------
 
 @contextlib.contextmanager
-def workshop(have):
-    """The project MetaHumans are made in, one at a time. Theirs only ever gets finished people: a build that breaks off, a sign-in that fails or Epic's own
+def workshop(have, kind="metahuman"):
+    """The project people are made in, one at a time. Theirs only ever gets finished people: a build that breaks off, a sign-in that fails or Epic's own
     big source files never touch it, and it need not have the plugins for making people, only those for showing them."""
     os.makedirs(WORKSHOP, exist_ok=True)
     with open(os.path.join(WORKSHOP, "lock"), "a+b") as f:
@@ -774,10 +816,10 @@ def workshop(have):
         if was != version(have):    # Epic's shared parts belong to one version
             shutil.rmtree(os.path.join(WORKSHOP, "Content"), ignore_errors=True)
         os.makedirs(os.path.join(WORKSHOP, "Config"), exist_ok=True)
-        save(project, dict(FileVersion=3, EngineAssociation=version(have), Plugins=[dict(Name=n, Enabled=True) for n in ("MetaHumanCharacter", "PythonScriptPlugin", "EditorScriptingUtilities", "HairStrands")]))
+        save(project, dict(FileVersion=3, EngineAssociation=version(have), Plugins=[dict(Name=n, Enabled=True) for n in (*(OPEN_IMPORT if kind == "open" else ("MetaHumanCharacter", "HairStrands")), "PythonScriptPlugin", "EditorScriptingUtilities")]))
         text = "[/Script/WindowsTargetPlatform.WindowsTargetSettings]\nDefaultGraphicsRHI=DefaultGraphicsRHI_DX12\n+D3D12TargetedShaderFormats=PCD3D_SM6\n"
         with open(os.path.join(WORKSHOP, "Config/DefaultEngine.ini"), "w", encoding="utf-8", newline="\n") as g:
-            g.write(with_lines(text, RENDERING)[0])
+            g.write(with_lines(text, needs(kind)[1])[0])
         with open(mark, "w", encoding="utf-8") as g:
             g.write(version(have))
         yield project
@@ -830,6 +872,24 @@ def whole(fit):
     return dict(what="the clothes are whole", ok=not bad, says="standing, seen from all round: " + ("; ".join(bad) + " (cm from between the feet: to their left, back, up)" if bad else "no hole and no flap"))
 
 
+def staged(stages, was, now, done, log):
+    """Makes what is not as it was. stages: (name, what makes it, the files it makes). was: the stamps of the last time, kept in the file `done`."""
+    for part, make, makes in stages:
+        if was.get(part) == now[part] and all(map(os.path.exists, makes)):
+            print(f"{part}: as it was" if makes else f"{part}: none")
+            continue
+        if makes:
+            print(f"making the {part}")
+        was.pop(part, None)
+        save(done, was)
+        twice(make, log(part))
+        missing = [f for f in makes if not os.path.exists(f)]
+        if missing:
+            stop(f"that made no {os.path.basename(missing[0])}: see humans/logs/{os.path.basename(log(part))}")
+        was[part] = now[part]
+        save(done, was)
+
+
 def check_meta(o, have, path):
     out, log = os.path.join(HUMANS, o.who), lambda n: os.path.join(HUMANS, "logs", f"{o.who}_{n}.log")
     spec, quality = read_said(have, o.who, path), have.get("quality", "high")
@@ -879,24 +939,77 @@ def check_meta(o, have, path):
         stages = (("body", body, [bare, os.path.join(home, f"MH_{o.who}.uasset")]), ("outfit", outfit, [os.path.join(out, o.who + "_outfit.fbx")] if worn else []),
                   ("accessories", accessories, [os.path.join(out, f"{o.who}_{a}.fbx") for a in spec["person"]["accessories"]]),
                   ("dress", dress, [os.path.join(out, o.who + "_unreal.json"), os.path.join(home, f"BP_{o.who}.uasset")]))
-        for part, make, makes in stages:
-            if was.get(part) == now[part] and all(map(os.path.exists, makes)):
-                print(f"{part}: as it was" if makes else f"{part}: none")
-                continue
-            if makes:
-                print(f"making the {part}")
-            was.pop(part, None)
-            save(done, was)
-            twice(make, log(part))
-            missing = [f for f in makes if not os.path.exists(f)]
-            if missing:
-                stop(f"that made no {os.path.basename(missing[0])}: see humans/logs/{o.who}_{part}.log")
-            was[part] = now[part]
-            save(done, was)
+        staged(stages, was, now, done, log)
     lines, lacking = pieces(have, [p for p in spec["packs"] if p[0] != "system"])
     write_credits(out, o.who, [f"- Face, body and hair: a MetaHuman made with Epic Games' MetaHuman Creator from the preset {spec['preset']}, under the [Unreal Engine licence](https://www.unrealengine.com/eula)", *lines])
     fit = os.path.join(out, o.who + "_fit.json")
     found = [*judged(o.who, spec, quality, load(os.path.join(out, o.who + "_unreal.json")), load(fit) if os.path.exists(fit) else None), credited(lacking)]
+    save(os.path.join(out, "measured.json"), found)
+    save(done, dict(was, checked=now["checked"]))
+    verdict(found)
+    if not all(f["ok"] for f in found):
+        raise SystemExit(1)
+
+
+# --- check, for an open person -----------------------------------------------------------------------------------------------------------
+
+def stamps_open(have, who, spec):
+    """What each stage depends on."""
+    code = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
+    said = lambda *what: json.dumps(what, sort_keys=True).encode()
+    body = stamp(said(spec["body_is"]), *code(ENGINE, "body.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    with open(person_file(who), "rb") as f:
+        marks = re.search(rb"^marks\s*=.*?(?=^\S*\s*=|\Z)", f.read(), re.M | re.S)    # they hold rules, which said.py cannot write down
+    head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion"))), marks[0] if marks else b"", *code(ENGINE, "face.py", "ict.py", "sources.py"))
+    hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py"))
+    dress = stamp(hair.encode(), said(version(have), have.get("quality", "high")), *code(UNREAL, "open_build.py", "import_person.py"))
+    return dict(body=body, head=head, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py", "poses.py")))
+
+
+def judged_open(who, spec, quality, came):
+    """PASS or FAIL for what came out in Unreal. came: <who>_unreal.json."""
+    worn = any(spec["body_is"][k] for k in ("shirt", "trousers", "shoes"))
+    wanted = ["Body", *["Outfit"] * worn, *(k.capitalize() for k, v in spec["open"]["hair"].items() if v and (quality == "high" or k == "hair" and v["style"] != "buzz"))]
+    lacking = [n for n in wanted if n not in came["layers"]]
+    many = sum(x[0] for x in came["triangles"].values())
+    strangers = [f for f in came["files"] if not f.startswith("/Game/Humans/")]
+    return [dict(what="layers", ok=not lacking, says="the blueprint has " + ", ".join(came["layers"]) if not lacking else "the blueprint lacks " + ", ".join(lacking)),
+            dict(what="expressions", ok=came["morphs"] is None or came["morphs"] >= 53, says=f"{came['morphs']} morph targets, at least 53 wanted" if came["morphs"] is not None else "this Unreal cannot count them"),
+            dict(what="triangles", ok=0 < many <= MOST[quality], says=f"{many} at the finest level, without the hair; at most {MOST[quality]}"),
+            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5]))]
+
+
+def check_open(o, have, path, spec):
+    out, log = os.path.join(HUMANS, o.who), lambda n: os.path.join(HUMANS, "logs", f"{o.who}_{n}.log")
+    quality, name = have.get("quality", "high"), lambda x: os.path.join(out, o.who + x)
+    if spec.get("source"):
+        fetch(have, spec["source"])
+    need_packs(have, spec["packs"])
+    need_face(have)
+    done = os.path.join(out, "built.json")
+    was, now = load(done) if os.path.exists(done) else {}, stamps_open(have, o.who, spec)
+    was.pop("checked", None)
+    save(done, was)
+
+    def made(script, stage):
+        return lambda: blender(have, script, log(stage), have["assets"], out, path)
+    staged((("body", made("body.py", "body"), [name("_body.blend")]), ("head", made("face.py", "head"), [name(".fbx"), name("_face.npz")]), ("hair", made("hair.py", "hair"), [name("_hair.json")])), was, now, done, log)
+    with workshop(have, "open") as project:
+        content = os.path.join(WORKSHOP, "Content")
+        home = os.path.join(content, "Humans", o.who)
+
+        def dress():
+            for f in glob.glob(name("_unreal.json")):
+                os.remove(f)
+            shutil.rmtree(home, ignore_errors=True)    # nothing of the last outfit or haircut stays
+            mannequin(have, content)
+            unreal(have, project, "open_build.py", log("dress"), f"HUMAN {o.who} done", {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who, "HUMAN_QUALITY": quality}, draws=True)
+        staged([("dress", dress, [name("_unreal.json"), os.path.join(home, f"BP_{o.who}.uasset")])], was, now, done, log)
+    lines, lacking = open_credits(have, spec)
+    write_credits(out, o.who, lines)
+    print("measuring")
+    blender(have, "measure.py", log("measure"), out, path, str(MOST["high"]))
+    found = [*(f for f in load(os.path.join(out, "measured.json")) if f["what"] != "triangles"), *judged_open(o.who, spec, quality, load(name("_unreal.json"))), credited(lacking)]
     save(os.path.join(out, "measured.json"), found)
     save(done, dict(was, checked=now["checked"]))
     verdict(found)
@@ -913,13 +1026,14 @@ def bring(o):
     out = os.path.join(HUMANS, o.who)
     built, said = os.path.join(out, "built.json"), os.path.join(out, o.who + "_said.json")
     checked = os.path.exists(built) and os.path.exists(said) and load(built).get("checked")
-    if not checked or checked != (stamps_meta if is_meta(path) else stamps)(have, o.who, load(said))["checked"]:
+    kind = "metahuman" if is_meta(path) else "open" if os.path.exists(said) and "open" in load(said) else "old"
+    if not checked or checked != dict(metahuman=stamps_meta, open=stamps_open, old=stamps)[kind](have, o.who, load(said))["checked"]:
         stop(f"{o.who} is not checked as they are now. Run `human.py check {o.who}` first")
     bad = [f["what"] for f in load(os.path.join(out, "measured.json")) if not f["ok"]]
     if bad and not o.anyway:
         stop(f"{o.who} fails {', '.join(bad)}. Fix it, or import with --anyway")
-    if is_meta(path):
-        return bring_meta(o, have, out)
+    if kind != "old":
+        return bring_made(o, have, out, kind)
     mannequin(have, os.path.join(os.path.dirname(have["project"]), "Content"))
     print("importing into", have["project"])
     env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who}
@@ -997,20 +1111,21 @@ def plan(files, source, target, was, who):
     return moves, kept, theirs
 
 
-def bring_meta(o, have, out):
+def bring_made(o, have, out, kind):
+    """Copies a finished person from the workshop into their project, and takes the pictures there."""
     root, ledger = os.path.dirname(have["project"]), os.path.join(HUMANS, "imported.json")
     theirs = str(loose(have["project"]).get("EngineAssociation", ""))
     if re.fullmatch(r"5\.\d+", theirs) and theirs != version(have):
         stop(f"your project is for Unreal {theirs}, and {o.who} was made with {version(have)}. Run init --unreal with the folder of {theirs}, then check {o.who} again")
-    plugins, lines = lacks(have, "metahuman")
+    plugins, lines = lacks(have, kind)
     if (plugins or lines) and not o.anyway:
         print("Your project lacks:", *told(have, plugins, lines), sep="\n  ")
-        stop("a MetaHuman would not look right there. Run `human.py init --project-settings` to add these, or import with --anyway")
+        stop("this person would not look right there. Run `human.py init --project-settings` to add these, or import with --anyway")
     files = [f[len("/Game/"):] + ".uasset" for f in load(os.path.join(out, o.who + "_unreal.json"))["files"]]
     every = load(ledger) if os.path.exists(ledger) else {}
     was, content = every.get(have["project"], {}), os.path.join(root, "Content")
     env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who}
-    with workshop(have):
+    with workshop(have, kind):
         source = os.path.join(WORKSHOP, "Content")
         moves, kept, changed = plan(files, source, content, was, o.who)
         if changed and not o.replace:
@@ -1021,7 +1136,10 @@ def bring_meta(o, have, out):
         except OSError as e:
             stop(f"nothing was changed: {e}. Is the project open in the editor? Close it")
     try:
-        unreal(have, have["project"], "meta_build.py", os.path.join(HUMANS, "logs", o.who + "_whole.log"), f"HUMAN {o.who} whole done", {**env, "HUMAN_STAGE": "whole"}, draws=True, plugins=plugins)    # a commandlet has no level to put anybody in
+        if kind == "metahuman":
+            unreal(have, have["project"], "meta_build.py", os.path.join(HUMANS, "logs", o.who + "_whole.log"), f"HUMAN {o.who} whole done", {**env, "HUMAN_STAGE": "whole"}, draws=True, plugins=plugins)    # a commandlet has no level to put anybody in
+        else:
+            mannequin(have, content)    # their skeleton
     except BaseException:
         undo()
         print("your project is as it was")
