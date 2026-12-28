@@ -10,6 +10,7 @@ BP_<who> has the layers Body, Outfit, Hair, Beard, Brows and the accessories: hi
 Writes <who>_unreal.json: what came out and what it costs.
 """
 import ast
+import hashlib
 import json
 import math
 import os
@@ -27,7 +28,6 @@ sys.path.insert(0, HERE)
 FROM, WHO, QUALITY = os.environ["HUMAN_FROM"].replace("\\", "/"), os.environ["HUMAN_WHO"], os.environ.get("HUMAN_QUALITY", "high")
 HOME, SHARED, BLUEPRINT = f"/Game/Humans/{WHO}", "/Game/Humans/Shared", f"/Game/Humans/{WHO}/BP_{WHO}"
 MANNEQUIN = "/Game/Characters/Mannequins"
-VERSION = "1"    # of the parent materials here: raise it when their graphs change
 HAIRY = dict(hair="Hair", beard="Beard", brows="Brows")    # file: component
 LEVELS = 4
 SHARES = dict(high=(1., .5, .25, .1), light=(.4, .5, .25, .12))[QUALITY]    # of the triangles, at each level; for light people the later ones are shares of the first. Never by leaving a level out: hair is bound to each by its number
@@ -52,7 +52,18 @@ def makers():
     return out
 
 
+def version_of(*paths):
+    """A name for what these scripts make for everybody, another as soon as any of their code changes. It was a number to raise by hand: once nobody did, and people wore skin with scales from an older kit."""
+    codes = []
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            codes.append(ast.dump(ast.parse(f.read())))
+    return hashlib.sha256("".join(codes).encode()).hexdigest()[:8]
+
+
+VERSION = version_of(os.path.join(HERE, "open_build.py"), os.path.join(HERE, "import_person.py"))
 K = makers()
+K["VERSION"] = VERSION
 need, keep, Graph = K["need"], K["keep"], K["Graph"]
 
 
@@ -152,7 +163,7 @@ def profile():
     if not lib.does_asset_exist(path):
         a = tools.create_asset(f"SP_Skin_v{VERSION}", SHARED, unreal.SubsurfaceProfile, unreal.SubsurfaceProfileFactory())
         s = a.get_editor_property("settings")
-        for k, v in dict(enable_burley=False, scatter_radius=.55, subsurface_color=(.40, .34, .29), falloff_color=(1., .60, .46), roughness0=.75, roughness1=1.3, lobe_mix=.85).items():    # the finer way, Burley's, leaves skin grainy
+        for k, v in dict(enable_burley=False, scatter_radius=.50, subsurface_color=(.40, .34, .30), falloff_color=(1., .76, .66), roughness0=.75, roughness1=1.3, lobe_mix=.85).items():    # the finer way, Burley's, leaves skin grainy; with less green and blue in the falloff every shadow on a face turns crimson
             s.set_editor_property(k, unreal.LinearColor(*v, 1) if isinstance(v, tuple) else v)
         a.set_editor_property("settings", s)
         keep(a)
@@ -170,7 +181,7 @@ return lerp(A,B,smoothstep(.25,.75,e-n));"""
 def skin(g):
     c, n, k = (g.picture(x, plain(x.lower()), x.lower()) for x in ("Colour", "Normal", "Masks"))
     v, uv, tint, dye = g.node("VertexColor"), g.node("TextureCoordinate"), g.colour("Tint", (1, 1, 1, 1)), g.colour("ScalpColour", (.05, .03, .02, 1))
-    sheet = g.node("TextureObjectParameter", parameter_name="Pores", texture=shared("T_Pores", lambda: (256, pores())), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    sheet = g.node("TextureObjectParameter", parameter_name="Pores", texture=shared(f"T_Pores_v{VERSION}", lambda: (256, pores())), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
     fine = g.code(PORES, 3, UV=(uv, ""), At=(g.node("WorldPosition"), ""), T=(sheet, ""), Size=(number(g, "PoresSize", 1.1), ""))
     scalp, which = g.picture("Scalp", plain("scalp"), "masks"), g.colour("ScalpWhich", (1, 0, 0, 0))
     grows = g.code("return saturate(dot(S,W.rgb))*A;", 1, S=(scalp, "RGB"), W=(which, ""), A=(number(g, "ScalpDark", .75), ""))
@@ -299,7 +310,7 @@ def wear(said, hair):
                 a.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
                 maps["Scalp"] = keep(a)
                 colours["ScalpColour"] = (*dye(hair.get("hair", {})), 1)
-                numbers["ScalpDark"] = 1.3 if hair.get("hair", {}).get("style") == "buzz" else 1.12    # nothing but short hair there: no skin shows between it
+                numbers["ScalpDark"] = (1.3 if hair.get("hair", {}).get("style") == "buzz" else 1.12) * (1 - .75 * float((hair.get("hair") or {}).get("white") or 0))    # under white hair the skin stays pale: painted dark it stood out as a smudge along the forehead. Buzzed: nothing but short hair there: no skin shows between it
                 colours["ScalpWhich"] = (0, 1, 0, 0) if slot == "back" else (1, 0, 0, 0)
             return worn(slot, parent("M_OpenSkin"), maps, colours, numbers)
         if slot in ("mouth", "teeth", "eye"):

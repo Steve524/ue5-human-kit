@@ -1,5 +1,6 @@
 """What the open route's scripts for Unreal work out by themselves, without an Unreal."""
 import ast
+import hashlib
 import math
 import os
 import random
@@ -18,7 +19,7 @@ def some(file, *names):
         tree = ast.parse(f.read())
     named = lambda x: [x.name] if isinstance(x, ast.FunctionDef) else [t.id for t in x.targets if isinstance(t, ast.Name)] if isinstance(x, ast.Assign) else []
     tree.body = [x for x in tree.body if set(named(x)) & set(names)]
-    out = dict(math=math, random=random)
+    out = dict(math=math, random=random, ast=ast, hashlib=hashlib)
     exec(compile(tree, file, "exec"), out)
     return [out[n] for n in names]
 
@@ -31,6 +32,13 @@ def test_the_face_ends_as_it_began():
         assert eased(keys, 0) == eased(keys, 9) == 0, name
         assert all(0 <= eased(keys, t / 50) <= 1 for t in range(300)), name
     assert eased(((0, 0), (1, 1)), .5) == .5
+
+
+def test_changed_code_makes_new_materials(tmp_path):
+    version_of, = some("open_build.py", "version_of")
+    a, b, c = (tmp_path / n for n in "abc")
+    a.write_text("x = 1\n"), b.write_text("x = 1    # said otherwise\r\n"), c.write_text("x = 2\n")
+    assert version_of(a) == version_of(b) != version_of(c) and version_of(a, c) != version_of(a)
 
 
 def test_pores_repeat_without_a_seam():

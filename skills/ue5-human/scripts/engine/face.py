@@ -408,7 +408,54 @@ def somebody(w, s, R, t, laid_at, like):
     outer = ease(.036, .046, np.abs(V[ROOT[lash], 0]))
     p[lash] = p[ROOT[lash]] + (p[lash] - p[ROOT[lash]]) * (np.where(upper, .80, .55) * (1 - .35 * outer))[:, None]
     p += EYES + (0, 0, 0) - pupils_of(p).mean(0)
-    return gripped(p)
+    return gripped(rested(bitten(p), s, R))
+
+
+def of_the_jaw():
+    """0 what belongs to the skull, 1 to the lower jaw, for every point."""
+    far = np.linalg.norm(E[KIT["names"].index("jawOpen")], axis=1)
+    return np.clip(far / far[of("teeth")].max() * 1.5, 0, 1)
+
+
+JAW = of_the_jaw()
+
+
+def bitten(p):
+    """Teeth set by the lips, which are everybody's own: the upper ones reach a little below the line between them, the lower ones stay behind the lower lip, or in speech only those would show."""
+    teeth, mouth = of("teeth"), points_of("mouth")
+    down = JAW
+    front = teeth[(np.abs(V[teeth, 0]) < .009) & (V[teeth, 1] < -.095)]
+    over, under = front[down[front] < .3], front[down[front] > .6]
+    lip, lower = p[KIT["marks"][62]], p[KIT["marks"][66]]
+    rise = lip[2] - .0030 - p[over, 2].min(), lower[2] - .0030 - p[under, 2].max()
+    ahead = -np.clip(p[over, 1].min() - lip[1] - .0040, 0, .003)
+    face_tri = SKIN_TRI[(SKIN_TRI < FACE).all(1)]
+    off = nearest(V.astype(np.float32), face_tri, V[mouth].astype(np.float32))[2]
+    for own, much in ((teeth, 1), (mouth, ease(.001, .010, off))):
+        k = down[own]
+        p[own] += np.stack([0 * k, 0 * k + ahead, rise[0] * (1 - k) + rise[1] * k], 1) * np.reshape(much, (-1, 1) if np.ndim(much) else ())
+    print("TEETH", f"upper {1000 * rise[0]:+.1f} mm, lower {1000 * rise[1]:+.1f}, {-1000 * ahead:.1f} forward")
+    return p
+
+
+REST = [0., 0.]    # how far each upper lid is let down already, as a share of its blink
+
+
+def rested(p, s, R):
+    """Lids as they are at rest: the upper one covers the top of the iris, the lower one touches it below. More white than that is a stare. By parts of the kit's own blink and squint."""
+    names, pupils = KIT["names"], pupils_of(p)
+    for side, k in enumerate("LR"):
+        ring = KIT["marks"][42:48] if k == "L" else KIT["marks"][36:42]
+        high, low = ring[np.argsort(-V[ring, 2])[:2]], ring[np.argsort(V[ring, 2])[:2]]
+        blink, squint = (s * E[names.index(n + k)] @ R.T for n in ("eyeBlink_", "eyeSquint_"))
+        above, below = p[high, 2].mean() - pupils[side, 2], pupils[side, 2] - p[low, 2].mean()
+        want = np.array((max(0, above - .0029), max(0, below - .0049)))
+        A = np.array(((-blink[high, 2].mean(), -squint[high, 2].mean()), (blink[low, 2].mean(), squint[low, 2].mean())))
+        much = np.clip(np.linalg.lstsq(A, want, rcond=None)[0], 0, (.30, 1.)) if want.any() else np.zeros(2)
+        p = p + much[0] * blink + much[1] * squint
+        REST[side] = float(much[0])
+        print("LIDS", k, f"{1000 * above:.1f} mm above the pupil and {1000 * below:.1f} below, now {1000 * (p[high, 2].mean() - pupils[side, 2]):.1f} and {1000 * (pupils[side, 2] - p[low, 2].mean()):.1f}")
+    return p
 
 
 def like_their_body(at, tris):
@@ -788,7 +835,7 @@ def tile(k, plain, src, size, body_at, hollow):
 
 
 BLOOD, BROWN, COOL = np.array((-.05, -1, -.82), np.float32), np.array((-.62, -1, -1.35), np.float32), np.array((-1, -.45, .10), np.float32)    # what more of each does to red, green and blue, as logarithms
-OLD = float(ease(.55, .90, SPEC["body"]["age"]))    # 0 up to 30 years, 1 from 70
+OLD = float(np.interp(SPEC["body"]["age"], (.50, .62, .75, .90), (0, .32, .65, 1)))    # 0 up to 25 years, 1 from 75
 DICE = LOOK["seed"] % 100003
 
 
@@ -909,9 +956,26 @@ def save_tile(name, sheet, colour, slope, masks):
     paint.save(OUT, f"{WHO}_{name}_masks", m if len(m) <= 2048 else (m[::2, ::2] + m[1::2, ::2] + m[::2, 1::2] + m[1::2, 1::2]) / 4)
 
 
+def years_of_body(at, seen, bare, much):
+    """What the years, and blood under it, do to the skin of a body: a colour to multiply with and a height in metres. at: where in space each place of the sheet is."""
+    q = at[seen]
+    x, y, z = np.abs(q[:, 0]), q[:, 1], q[:, 2]
+    mist = lambda cell, k, octaves=2: noise(q, cell, DICE + 200 + k, octaves) - .5
+    arms, shins, chest = ease(.30, .45, x), ease(.55, .40, z) * (x < .4), ease(1.22, 1.34, z) * ease(.02, -.04, y) * ease(.24, .14, x)
+    tint = ((.20 * mist(.055, 1) + .16 * mist(.014, 2))[:, None] * BLOOD + (.12 * mist(.09, 3))[:, None] * BROWN) * much
+    if OLD > .05:
+        spots = ease(.62, .72, mist(.0058, 4) + .5) * ease(.40, .58, mist(.045, 5) + .5) * np.maximum.reduce([arms, .7 * chest, .45 * shins])
+        vein = ease(.030, .004, np.abs(mist((.022, .022, .040), 6, 3))) * np.maximum(ease(.45, .58, x), .8 * shins)
+        tint += OLD * (spots[:, None] * BROWN * .36 + vein[:, None] * (COOL * .16 + BLOOD * .05) + (.12 * chest + .06 * arms)[:, None] * BLOOD * (1 + 3 * mist(.020, 7))[:, None])
+    height = (mist((.0085, .0085, .0042), 8) * .00055 + mist(.022, 9) * .0011) * OLD + ease(.10, .0, np.abs(np.sin((x + .004 * mist(.03, 10)) / .0075 * np.pi))) * -.00035 * chest * ease(.055, .035, x) * OLD
+    colour, relief = np.ones((*seen.shape, 3), np.float32), np.zeros(seen.shape, np.float32)
+    colour[seen], relief[seen] = np.exp(tint), height
+    return colour * bare + 1 - bare, relief * bare[..., 0]
+
+
 def as_body_left_it(path):
     """The body's picture before this script had its hands on it: kept beside the new one, for the next time."""
-    plain, mark = path.replace("_colour.png", "_plain.png"), path.replace("_colour.png", "_plain.txt")
+    plain, mark = path.replace("_colour.png", ".png").replace(".png", "_plain.png"), path.replace("_colour.png", ".png").replace(".png", "_plain.txt")
     sum_of = lambda f: hashlib.sha256(open(f, "rb").read()).hexdigest()
     if not (os.path.exists(plain) and os.path.exists(mark) and open(mark).read() == sum_of(path)):
         shutil.copyfile(path, plain)
@@ -922,21 +986,26 @@ def as_body_left_it(path):
     return plain, done
 
 
-def toned(skin, tone, P, skins, uv, bare, joints, lacks):
+def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks):
     """The body's picture brought to the face's tone, its own spots and veins kept, with blood in knuckles and elbows. What is painted on it that is no skin
-    stays as it is. bare: 1 skin, 0 not. joints: (where, how wide, how much)."""
+    stays as it is. bare: 1 skin, 0 not. joints: (where, how wide, how much). normal: the picture of its relief, which the years go into too."""
     size = len(skin)
     at, seen = draw((uv.reshape(-1, 2) * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), P[skins].reshape(-1, 3).astype(np.float32))
     bare = (bare * seen)[..., None]
-    slow = blur(np.concatenate([skin * bare, bare], 2).astype(np.float32), size / 2048 * 40)
+    slow = blur(np.concatenate([skin * bare, bare], 2).astype(np.float32), size / 2048 * 26)
     slow = slow[..., :3] / np.maximum(slow[..., 3:], 1e-3)
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
-    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** (.15 * ease(.08, .25, at[..., 2])[..., None]), skin).astype(np.float32)
+    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** (.04 * ease(.08, .25, at[..., 2])[..., None]), skin).astype(np.float32)
     for where, wide, much in joints:
         d = ((at - where.astype(np.float32)) ** 2).sum(2)
         done *= np.exp(np.exp(-d / wide ** 2)[..., None] * BLOOD * much * lacks)
-    done = done * bare + skin * (1 - bare)
-    return spread(done, seen, 16)    # or its old colour shines through at every seam
+    aged, relief = years_of_body(at, seen, bare, lacks)
+    done = done * aged * bare + skin * (1 - bare)
+    if OLD > .05:
+        n = normal * 2 - 1
+        slope = n[..., :2] / np.maximum(n[..., 2:], .3) + paint.slopes(blur(relief, .6), at, seen)
+        normal = np.where(seen[..., None], paint.packed(slope), normal).astype(np.float32)
+    return spread(done, seen, 16), spread(normal, seen, 16)    # or its old colour shines through at every seam
 
 
 # --- Eyes, lashes, mouth ------------------------------------------------------------------------------------------------------------------
@@ -956,13 +1025,13 @@ def paint_eye(size=1024):
     threads = np.clip(threads, -1.4, 1.4)[..., None]
     base = np.array(SPEC["eyes"]["colour"])
     inner = ease(3.4, 2.2, r)[..., None]
-    iris = base * (1 + .45 * threads) * (1 + .5 * ease(2.6, 4.8, r)[..., None]) * (1 - inner * .35) + inner * base * (.6, .35, .1)
-    iris *= (1 - .82 * ease(4.6, 5.7, r))[..., None]
+    iris = base * (1 + .45 * threads) * (1 + .5 * ease(2.6, 5.1, r)[..., None]) * (1 - inner * .35) + inner * base * (.6, .35, .1)
+    iris *= (1 - .86 * ease(4.8, 6.0, r))[..., None]
     white = np.array((.80, .725, .67)) * SPEC["eyes"]["white"] * (1 - .45 * ease(6.5, 12, r))[..., None]
     q = np.stack([x, z, 0 * x], 2).reshape(-1, 3) * .001
     veins = ease(.035, .0, np.abs(noise(q, .0045, 3, 3) - .5)).reshape(size, size) * ease(6.5, 11, r) * noise(q, .006, 4, 1).reshape(size, size)
     white = white * (1 - veins[..., None] * np.array((.10, .42, .42)))
-    rim = ease(5.35, 6.15, r + .12 * threads[..., 0])[..., None]
+    rim = ease(5.65, 6.45, r + .12 * threads[..., 0])[..., None]
     out = (iris * (1 - rim) + white * rim) * (.02 + .98 * ease(1.75, 2.05, r)[..., None])
     paint.save(OUT, WHO + "_eye_colour", spread(paint.to_srgb(out.astype(np.float32)), seen, 12))
 
@@ -998,8 +1067,8 @@ def paint_mouth():
         f = np.nonzero(SLOT == SLOTS.index(name))[0]
         tri = np.concatenate([F[f][:, :3], F[f][F[f][:, 3] >= 0][:, [0, 2, 3]]])
         uv = np.concatenate([UV[f][:, :3], UV[f][F[f][:, 3] >= 0][:, [0, 2, 3]]]).reshape(-1, 2)
-        got, seen = draw((uv * size).astype(np.float32), np.arange(len(uv)).reshape(-1, 3), (size, size), V[tri.reshape(-1)].astype(np.float32))
-        q = got[seen]
+        got, seen = draw((uv * size).astype(np.float32), np.arange(len(uv)).reshape(-1, 3), (size, size), np.concatenate([V, JAW[:, None]], 1)[tri.reshape(-1)].astype(np.float32))
+        q, jaw = got[seen][:, :3], got[seen][:, 3:]
         deep = ease(-.095, -.060, q[:, 1])
         if name == "mouth":
             inside = np.nonzero(seen)[1] > size * .5
@@ -1007,9 +1076,9 @@ def paint_mouth():
             rough, light_ = np.full(len(q), .34), .8
         else:
             edge = ease(.006, .0, np.abs(q[:, 2] + .034))[:, None]    # clearer towards their edge
-            c = np.array((.46, .39, .30)) * (1 - .10 * edge) * (1 + .10 * (noise(q, (.004, .004, .001), 6, 2) - .5))[:, None]
+            c = np.array((.56, .475, .37)) * (1 - .42 * jaw) * (1 - .10 * edge) * (1 + .10 * (noise(q, (.004, .004, .001), 6, 2) - .5))[:, None]
             rough, light_ = np.full(len(q), .26), .5
-        shade = 1 - .75 * deep
+        shade = (1 - .75 * deep) * (1 - .25 * jaw[:, 0])    # the upper ones stand in the shade of the lip, and still they are what one sees of a mouth: the lower ones hold back
         back = lambda v: (lambda a: (a.__setitem__(seen, v), a)[1])(np.zeros((size, size, v.shape[1]), np.float32))
         paint.save(OUT, f"{WHO}_{name}_colour", spread(paint.to_srgb(back(c * (.35 + .65 * shade)[:, None])), seen, 12))
         paint.save(OUT, f"{WHO}_{name}_masks", spread(back(np.stack([rough, np.full(len(q), light_), shade], 1)), seen, 12))
@@ -1088,6 +1157,7 @@ def expressions(p, s, R, still):
     clear = of("wet", "shade")
     for side, name in enumerate(("eyeBlink_L", "eyeBlink_R")):
         i = KIT["names"].index(name)
+        out[i] *= 1 - REST[side]
         was = out[i, :SKIN].copy()
         out[i, :SKIN] = shut(p, out[i], balls(p)[side])
         out[i] += bound(p, out[i, :SKIN] - was) * (np.arange(N) >= SKIN)[:, None] * np.isin(np.arange(N), of("lash", "wet", "shade"))[:, None]
@@ -1194,9 +1264,13 @@ def main():
     joints = [(np.array(b.head_local) / 100, *((.0095, .30) if "_01_" in b.name else (.0085, .34) if "_02_" in b.name else (.0110, .24))) for b in skeleton.data.bones if re.fullmatch(r"(index|middle|ring|pinky|thumb)_0[123]_[lr]", b.name)]
     joints += [(np.array(b.head_local) / 100 + (0, .02, 0), .030, .16) for b in skeleton.data.bones if b.name in ("lowerarm_l", "lowerarm_r")]
     bare = ease(.05, .6, pixels(os.path.join(OUT, WHO + "_skin_masks.png"))[..., 1])    # no light goes into cloth
-    skin = toned(paint.to_light(pixels(was)), jaw * src.gain * TONE["light"], P, skins, skin_uv, bare, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)))
+    path = os.path.join(OUT, WHO + "_skin_normal.png")
+    flat, settled = as_body_left_it(path)
+    skin, relief = toned(paint.to_light(pixels(was)), pixels(flat), jaw * src.gain * TONE["light"], P, skins, skin_uv, bare, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)))
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
     finished()
+    paint.save(OUT, WHO + "_skin_normal", relief)
+    settled()
     tri, b, _ = nearest(P.astype(np.float32), skins.astype(np.int32), p[:SKIN].astype(np.float32))
     beside = sample(blur(skin, 8), (skin_uv[tri] * b[..., None]).sum(1))
     fade = theirs.copy()
@@ -1312,8 +1386,21 @@ def main():
     middle = np.array([q[list(v)].mean(0) for v in band])
     under_it = nearest(P.astype(np.float32), skins.astype(np.int32), middle.astype(np.float32))[0]
 
+    # Which part of the sheet each of the body's triangles lies on: past a seam lies another.
+    corner = np.unique(np.concatenate([skins.reshape(-1, 1), np.round(skin_uv.reshape(-1, 2) * 1e5).astype(int)], 1), axis=0, return_inverse=True)[1].reshape(-1, 3)
+    sheet = ict.apart(np.concatenate([corner, np.full((len(corner), 1), -1)], 1), corner.max() + 1)[corner[:, 0]]
+    exact = {}
+    for k in np.unique(sheet[under_it]):
+        mine = np.nonzero(sheet == k)[0]
+        ends = np.unique([i for v, t in zip(band, under_it) if sheet[t] == k for i in v])
+        t, b, far = nearest(P.astype(np.float32), skins[mine].astype(np.int32), q[ends].astype(np.float32))
+        exact.update({(k, int(i)): u for i, u, d in zip(ends, (skin_uv[mine[t]] * b[..., None]).sum(1), far) if d < .006})
+
     def on_sheet(v, t):
-        """Places on the body's sheet for a triangle beside one of the body's own: the same shape, shrunk until it lies inside that one. Past its edge may lie another part of the sheet."""
+        """Places on the body's sheet for a triangle beside one of the body's own: where its corners lie, or the same shape shrunk until it lies inside that one."""
+        there = [exact.get((sheet[t], int(i))) for i in v]
+        if all(u is not None for u in there) and abs(np.linalg.det([there[1] - there[0], there[2] - there[0]])) > 1e-9:
+            return dict(zip(v, there))
         A, B, C = P[skins[t]]
         shares = np.linalg.lstsq(np.stack([B - A, C - A], 1), (q[list(v)] - A).T, rcond=None)[0].T
         off = shares - shares.mean(0)
