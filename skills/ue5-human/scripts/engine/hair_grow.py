@@ -62,19 +62,23 @@ class Head:
         """The way round the head, 0 in front to pi behind, and the height."""
         return np.stack([np.arctan2(np.abs(q[..., 0] - s.mid), -(q[..., 1] - s.ear_y + .01)), q[..., 2]], -1)
 
-    def edge(s, line):
-        """The same for the edge of an area. What ends at the middle goes a little past it, or a bare seam would be left between the two sides."""
+    def edge(s, line, shared):
+        """The same for the edge of an area. An end that both sides share lies in the middle of the face, wherever that is on an uneven one:
+        it goes a little past the middle, or a bare seam would be left between the two sides."""
         a = s.round(line)
-        a[:, 0] = np.where(a[:, 0] < .06, -.01, np.where(a[:, 0] > np.pi - .06, np.pi + .01, a[:, 0]))
+        for i in (0, -1):
+            if shared[i]:
+                a[i, 0] = -.01 if a[i, 0] < np.pi / 2 else np.pi + .01
         return a
 
     def off(s, q, lines, close):
         """Metres from the edge of an area, inside above 0. lines: its edge for each side; close: how it shuts, as (way round, height) after the edge's end."""
         out = np.empty(len(q))
+        shared = [np.allclose(lines[0][i], lines[1][i]) for i in (0, -1)]
         for side, line in enumerate(lines):
             me = (q[:, 0] >= s.mid) == (side == 0)
             line = smooth(np.asarray(line))
-            out[me] = np.where(inside(s.round(q[me]), np.concatenate([s.edge(line), close])), 1, -1) * along(q[me], line)
+            out[me] = np.where(inside(s.round(q[me]), np.concatenate([s.edge(line, shared), close])), 1, -1) * along(q[me], line)
         return out
 
     def scalp(s, q):
@@ -454,7 +458,7 @@ def hair(head, room, st, opt, g):
     if st.get("ears") == "free" and st["way"] != "knot":    # what would fall on the ears is cut before it reaches them
         ear = np.where(p[:, :1] > head.mid, head.marks["ear"][0][0][None], head.marks["ear"][1][0][None])
         before = ramp(u[:, 1], 3.2, 2) * ramp(u[:, 2], 9, 7) * ramp(u[:, 2], 1.5, 3)
-        L = np.minimum(L, (.35 + .95 * np.linalg.norm(p - ear, axis=1) / cm) * before + 99 * (1 - before))
+        L = np.minimum(L, (.3 + .75 * np.linalg.norm(p - ear, axis=1) / cm) * before + 99 * (1 - before))
     baby = g.random(len(p)) > ramp(edge, -.001, .010) * 1.15    # the edge: short, thin, uneven
     L = np.where(baby & (st["way"] != "stand"), np.minimum(L, g.uniform(.5, 2.4, len(p))), L) * cm
     thin = np.where(baby, .6, 1.)
@@ -470,15 +474,22 @@ def hair(head, room, st, opt, g):
         ring = ring + 0
         X, extra = np.concatenate([X, ring]), g.choice(long, len(ring))
         pick = np.concatenate([pick, extra])
-        return X, dict(tri=tri[pick], w=w[pick], thin=thin[pick], lead=np.arange(len(X)), area=area)
+        return X, dict(tri=tri[pick], w=w[pick], thin=thin[pick], lead=np.arange(len(X)), area=area, joint=(len(long), 17))
     X, lead, deep = led(head, room, st, p, nr, L, side, g)
     X = finish(head, room, st, X, p, L, lead, side, deep, g)
+    if st.get("ears") == "free":    # and what still came down on them is cut off there, above and behind
+        v = head.own(X)
+        on = (np.abs(v[..., 0]) > 7.2) & (np.abs(v[..., 1] - .4) < 2.6) & (v[..., 2] < 4.9) & (u[:, 2] > 5.1)[:, None]
+        X = even(X, first=np.where(on.any(1), np.maximum(np.argmax(on, 1) - 1, 1), X.shape[1] - 1) / (X.shape[1] - 1))
     return X if st["way"] == "fall" else room.trimmed(X), dict(tri=tri, w=w, thin=thin, lead=lead, area=area)
 
 
 def beard(head, room, st, opt, g):
     st = dict(st, lift=st["lift"] * opt["volume"])
-    area = lambda q: head.beard(q, st.get("only"))
+
+    def area(q):
+        d, u = head.beard(q, st.get("only")), head.own(q)
+        return d * (1 + 1.6 * (np.abs(u[:, 0]) < 3.4) * (u[:, 2] > -3.6) * (u[:, 1] < -8) * (st.get("only") is None))    # over the lip it is narrow, yet as thick
 
     def crowd(q):
         u = head.own(q)
@@ -511,7 +522,7 @@ def painted(head, line, picture):
     dark = 1 - sample(picture, (head.uv[tri] * w[..., None]).sum(1)).mean(1).reshape(60, -1)
     dark = np.clip(dark - np.median(dark) - .25 * (dark.max() - np.median(dark)), 0, None) * ramp(np.abs(v), .0115, .008)    # what is clearly darker than the skin round it
     much = dark.sum(1)
-    if (much > .3 * much.max()).mean() < .5 or dark.max() < .06:
+    if (much > .3 * much.max()).mean() < .5 or dark.max() < .12:
         return t * 0
     fit = np.polynomial.Polynomial.fit(t, (dark * v).sum(1) / np.maximum(much, 1e-6), 2, w=np.sqrt(much))
     return np.clip(fit(t), -.007, .005)
@@ -522,6 +533,8 @@ def brows(head, room, st, opt, g, picture=None):
     for i, sign in ((0, 1), (1, -1)):
         line = smooth(head.marks["brow"][i])
         line = even(line[None], 60)[0] + np.array((0, 0, 1)) * painted(head, line, picture)[:, None]
+        t = np.linspace(0, 1, 60)
+        line[:, 2] = np.polynomial.Polynomial.fit(t, line[:, 2], 3)(t)    # one clean arch
         lines.append(line)
         n = st["count"] // 2
         t = g.beta(1.05, 1.25, n)
@@ -591,6 +604,7 @@ def alembic(path, part, X, more, head):
     n, m, _ = X.shape
     cu = bpy.data.hair_curves.new(part)
     cu.add_curves([m] * n)
+    cu.set_types(type="POLY")    # as rounded curves Unreal would look for knots that Blender does not write
     cu.points.foreach_set("position", (np.stack([X[..., 0], -X[..., 2], -X[..., 1]], -1) * 100).astype(np.float32).ravel())
     cu.points.foreach_set("radius", (width(X, more["thin"], part) / 2).astype(np.float32).ravel())
     uv = (head.uv[more["tri"]] * more["w"][..., None]).sum(1) % 1

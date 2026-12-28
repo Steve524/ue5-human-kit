@@ -28,28 +28,28 @@ MARKS = dict(
 # Lengths in centimetres on a head of middle size. way: how it is led (see Flow). top, side: how long it is up there and just over the ears. low: at its lowest edge.
 # lift: how far the outermost hair stands off the skull. hug: how strongly falling hair is drawn to the neck. cut: ends so far below the chin. count: strands. points: of each strand.
 # clump: how much locks draw together at their ends. curl: (radius, one turn's length). stray: share of hairs that go their own way. part: how far to their left the parting lies.
-# ears: "free" keeps the hair off them. ship: whether it held up beside a photograph, close up; "far" means only from some metres away.
+# ears: "free" keeps the hair off them.
 STYLES = dict(
-    side_part=dict(way="across", top=8.5, side=2.6, low=.7, lift=2.0, part=3.6, clump=.55, count=46000, points=26, ears="free", stray=.02),
-    brushed_back=dict(way="back", top=11.5, side=5.0, low=1.0, lift=1.7, clump=.6, count=46000, points=28, ears="free", stray=.015),
-    tied_back=dict(way="knot", top=20, side=20, low=20, lift=.6, tail=25, clump=.45, count=46000, points=44, ears="free", stray=.012),
-    bob=dict(way="fall", top=40, side=40, low=40, lift=1.6, hug=.55, cut=1.0, part=1.2, clump=.5, count=52000, points=40, stray=.006),
-    long_straight=dict(way="fall", top=70, side=70, low=70, lift=1.45, hug=.6, cut=19, part=.6, clump=.5, count=52000, points=52, stray=.006),
-    long_wavy=dict(way="fall", top=72, side=72, low=72, lift=1.5, hug=.45, cut=17, part=1.6, clump=.72, curl=(.85, 7.5), count=52000, points=60, stray=.02),
-    short_curls=dict(way="curl", top=6.2, side=3.4, low=1.4, lift=3.0, clump=.8, curl=(.48, 1.9), count=42000, points=44, ears="free", stray=.03),
-    short_afro=dict(way="out", top=4.6, side=3.6, low=1.2, lift=4.5, clump=.35, curl=(.20, .75), count=56000, points=40, ears="free", stray=.02),
-    buzz_cut=dict(way="stand", top=.55, side=.38, low=.16, lift=2.0, clump=0, count=80000, points=6, ears="free", stray=0),
+    side=dict(way="across", top=8.5, side=2.6, low=.7, lift=2.0, part=3.6, clump=.55, count=46000, points=26, ears="free", stray=.02),
+    back=dict(way="back", top=11.5, side=5.0, low=1.0, lift=1.7, clump=.6, count=46000, points=28, ears="free", stray=.015),
+    tied=dict(way="knot", top=20, side=20, low=20, lift=.6, tail=25, clump=.45, count=46000, points=44, ears="free", stray=.012),
+    bob=dict(way="fall", top=40, side=40, low=40, lift=1.6, hug=.55, cut=.2, part=1.2, clump=.5, count=52000, points=40, stray=.006),
+    long=dict(way="fall", top=70, side=70, low=70, lift=1.45, hug=.6, cut=19, part=.6, clump=.5, count=52000, points=52, stray=.006),
+    wavy=dict(way="fall", top=72, side=72, low=72, lift=1.5, hug=.45, cut=17, part=1.6, clump=.72, curl=(.85, 7.5), count=52000, points=60, stray=.02),
+    curls=dict(way="curl", top=6.2, side=3.4, low=1.4, lift=3.0, clump=.8, curl=(.48, 1.9), count=42000, points=44, ears="free", stray=.03),
+    afro=dict(way="out", top=4.6, side=3.6, low=1.2, lift=4.5, clump=.35, curl=(.20, .75), count=56000, points=40, ears="free", stray=.02),
+    buzz=dict(way="stand", top=.55, side=.38, low=.16, lift=2.0, clump=0, count=80000, points=6, ears="free", stray=0),
 )
 BEARDS = dict(
-    full_beard=dict(way="beard", top=2.6, side=1.1, low=.9, lift=1.5, clump=.5, curl=(.10, 1.5), count=26000, points=16, stray=.03),
-    short_beard=dict(way="beard", top=1.0, side=.6, low=.4, lift=.8, clump=.25, count=26000, points=10, stray=.02),
+    full=dict(way="beard", top=2.6, side=1.1, low=.9, lift=1.5, clump=.5, curl=(.10, 1.5), count=26000, points=16, stray=.03),
+    short=dict(way="beard", top=1.0, side=.6, low=.4, lift=.8, clump=.25, count=26000, points=10, stray=.02),
     stubble=dict(way="beard", top=.16, side=.13, low=.10, lift=.5, clump=0, count=20000, points=4, stray=0),
     moustache=dict(way="beard", top=1.0, side=1.0, low=.6, lift=.7, clump=.35, count=3600, points=10, stray=.02, only="moustache"),
 )
 # high: how far the arch rises over the marked line. thick: at its widest. tail: how thick its outer end still is.
 BROWS = dict(
-    straight=dict(high=0, thick=.85, tail=.35, count=900, length=.85),
-    arched=dict(high=.10, thick=.62, tail=.20, count=750, length=.75),
+    straight=dict(high=0, thick=.95, tail=.40, count=1100, length=.85),
+    arched=dict(high=.10, thick=.82, tail=.30, count=1000, length=.75),
     full=dict(high=.05, thick=1.10, tail=.40, count=1300, length=1.0),
 )
 DYE = dict(melanin=.72, redness=.5, white=0)    # each 0 to 1: how dark, how red, how many of the strands have gone white

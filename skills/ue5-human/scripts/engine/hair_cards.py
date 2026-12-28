@@ -16,7 +16,7 @@ SHEET = (2048, 1024)    # wide, high: tiles side by side, roots at the top
 TILES = 16
 MOST = 19500    # triangles for hair and beard together
 PLAN = dict(    # strips and pieces along each, by how the hair is worn, and tufts: hair that stands up would show nothing to who looks along it
-    fall=(820, 9, 0), knot=(680, 11, 0), across=(1200, 6, 0), back=(1150, 6, 0), curl=(900, 5, 2600), out=(800, 4, 3600), beard=(1000, 2, 0))
+    fall=(820, 9, 0), knot=(1200, 6, 0), across=(1200, 6, 0), back=(1150, 6, 0), curl=(900, 5, 2600), out=(800, 4, 3600), beard=(1000, 2, 0))
 TUFT, ROWS = .015, 8    # metres from a tuft's middle to its edge; tufts one above the other on a tile
 PAINTED = .75    # centimetres: hair shorter than this is only painted on the skin
 unit = grow.unit
@@ -225,12 +225,12 @@ def scalp(out, who, head, grown, want, size=1024):
                 continue
             d = more["area"](q) + (noise(q, .009, 5, 3) - .5) * .006
             deep = {"stand": .92, "beard": .5 if st["top"] > PAINTED else .62}.get(st["way"], .95)
-            much = np.maximum(much, grow.ramp(d, -.003, .010 if part == "hair" else .016) * deep)
+            much = np.maximum(much, grow.ramp(d, .001, .015 if part == "hair" else .018) * deep)
         one = np.zeros((few, few), np.float32)
         one[on] = np.clip(much, 0, 1)
         y, x = np.mgrid[0:size, 0:size]
         one = sample(one, (np.stack([x, y], -1) + .5) / size)[..., 0]
-        sheet[..., t] = np.clip(one * (.80 + .4 * noise2(size, size, 3, 3, 2)), 0, 1)    # hair by hair
+        sheet[..., t] = np.clip(one * (.88 + .24 * noise2(size, size, 3, 3, 2)), 0, 1)
     save(out, who + "_scalp", sheet)
 
 
@@ -251,6 +251,10 @@ def main(out, who, head, room, grown, want, about):
     first, meshes = 0, {}
     for k, (X, more, st) in parts.items():
         g = np.random.default_rng(5)
+        if "joint" in more:    # tied hair turns at the knot, where no strip can follow: one lot of strips over the skull, one for the tail
+            n, j = more["joint"]
+            half = g.random(n) < .6
+            X = np.concatenate([grow.even(X[:n][half][:, :j + 1], 24), grow.even(X[:n][~half][:, j - 1:], 24)])
         many, pieces, tuft = PLAN[st["way"]]
         tiles = (12 if k == "hair" else 4) if len(parts) > 1 else TILES
         if st.get("only"):
@@ -266,6 +270,9 @@ def main(out, who, head, room, grown, want, about):
         order = order[length[order] > .5 * np.median(length)]
         chosen = order[(np.linspace(.25, .97, tiles) * (len(order) - 1)).astype(int)]
         picture(range(first, first + tiles), [(x[at == c], y[at == c], half[c]) for c in chosen], dye(want[k]["melanin"], want[k]["redness"]), want[k]["white"], g, sheet)
+        whole = length > (.22 if st["way"] in ("fall", "knot") else 0) * np.median(length)    # the short hairs at the edge are left to the painted scalp
+        mid, side, face, half, count, length = (a[whole] for a in (mid, side, face, half, count, length))
+        n = len(mid)
         rank = np.argsort(np.argsort(count / half.mean(1))) / n
         wear = np.clip((rank - .1) * tiles + g.normal(0, 2.5, n), 0, tiles - 1).astype(int) + first
         meshes[k] = mesh(k, mid, side, face, half, pieces, wear, g.random(n) < .5, more_)
