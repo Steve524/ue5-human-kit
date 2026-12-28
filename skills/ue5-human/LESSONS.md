@@ -70,10 +70,8 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - `export_geometry` needs a window: in a commandlet the editor crashes. Use the hidden editor.
 
 **Head**
-- A seam between a new head and the old neck: no blending hides it. Lay a neck of our own on the body down into the collar, fill head and neck as one solid (voxel remesh) and bake one texture over both.
-- A second mouth or chin shows through the new one: the body's own was left standing. `gone` in `head.py` must take it.
+- A seam between a new head and the old neck: no blending of colours hides it. Sew the two together into one skin, points shared, and let the head take the body's colour there.
 - Take colour, normal and place from the nearest surface. Baking by rays left black patches.
-- Hair painted with the source's full contrast reads as wood grain.
 
 **Blender scripting**
 - `bmesh.ops.delete` wants a list, not a set, and numbers points anew: collect them first.
@@ -88,7 +86,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Normal maps from Blender need their green channel flipped.
 - No Nanite: it drops the vertex colours that hide covered skin.
 - Slots stand in the order skin, clothes, shoes, head. With shoes in slot 1 people had skin-coloured feet.
-- Skin that looks right in Blender goes pale in a low sun: judge it in Unreal, and use `Tint` on `MI_<who>_skin` and `_head` together.
+- Skin that looks right in Blender goes pale in a low sun: judge it in Unreal.
 
 ## Working
 
@@ -96,5 +94,5 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - A measurement that disagrees with your eyes is a reason to look again, not a verdict. A clean count has been a broken check more than once.
 - Check a reviewer's claim, its direction too, against the picture. "Too narrow" has turned out too wide.
 - One score is noise: the same person was given 7.4 and 8.6 in different rounds. Faults that several reviewers name unasked are the signal.
-- A fault the user had to point out belongs in `measure.py` if a machine can find it. Put the fault into a copy (`tests/faults.py` in the kit's repo) to prove that it does.
+- A fault the user had to point out belongs in `check` if a machine can find it. Put the fault into a copy (`tests/faults.py` in the kit's repo) to prove that it does.
 - After two misses from a description in words, trace or measure the reference instead.

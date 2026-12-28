@@ -1,6 +1,6 @@
 ---
 name: ue5-human
-description: Make or edit photoreal human characters for Unreal Engine 5, as Epic's MetaHumans with a face of their own, dressed in this kit's clothes and accessories, made from one short file without opening the editor. Use when asked for a person, NPC, crowd member or human character for an Unreal project, or to change the face, hair, body, clothes or accessories of one made with this kit.
+description: Make or edit photoreal human characters for Unreal Engine 5, dressed, rigged and with a face of their own, from one short file and without opening the editor. As Epic's MetaHumans, or on an open route that needs no Epic account. Use when asked for a person, NPC, crowd member or human character for an Unreal project, or to change the face, hair, body, clothes or accessories of one made with this kit.
 ---
 
 # UE5 human
@@ -14,7 +14,7 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 | `human.py check <who>` | Builds what changed, in a workshop of its own, and measures it |
 | `human.py import <who>` | Copies the finished person into the project, photographs and films them there |
 
-**The route is settled once.** `settings.json` keeps it, so ask nobody twice. `metahuman` is the default. It needs Unreal 5.6 or newer, an Epic account and MetaHuman Creator Core Data; `init` says where to click if that is missing. If the user cannot or will not use MetaHumans, run `init --route open` and follow [SKETCHFAB.md](SKETCHFAB.md) instead of the steps below.
+**The route is settled once.** `settings.json` keeps it, so ask nobody twice. `metahuman` is the default. It needs Unreal 5.6 or newer, an Epic account and MetaHuman Creator Core Data; `init` says where to click if that is missing. If the user cannot or will not use MetaHumans, run `init --route open` and follow [OPEN.md](OPEN.md) for the steps that differ.
 
 **Quality** is settled once too. `high` keeps the whole body under the clothes, so every layer comes off. `--quality light` is for crowds: far fewer triangles, and the skin that clothes cover is cut away. Buzz cuts and stubble are only painted on there, too pale, and `check` fails them: give a crowd longer hair and no stubble, or use `high`.
 
@@ -48,4 +48,4 @@ In Unreal the person is one blueprint, `/Game/Humans/<who>/BP_<who>`, and body, 
 
 ## Limits
 
-Say these before the user finds them. The face is rigged, but this kit makes no expressions or lip sync yet, and hair does not swing: long ends stand off the back when somebody leans forward. No dresses, sleeveless tops, scarves, belts, watches or backpacks: there is no free one good enough. Judge a MetaHuman in play: in the editor, without play, head and neck do not follow the body. MetaHumans come under Epic's terms: the finished files belong in the user's game, not in a public repository; the person file may be shared.
+Say these before the user finds them; OPEN.md has those of the open route. A MetaHuman's face is rigged, but this kit makes no expressions or lip sync for it yet, and hair does not swing: long ends stand off the back when somebody leans forward. No dresses, sleeveless tops, scarves, belts, watches or backpacks: there is no free one good enough. Judge a MetaHuman in play: in the editor, without play, head and neck do not follow the body. MetaHumans come under Epic's terms: the finished files belong in the user's game, not in a public repository; the person file may be shared.

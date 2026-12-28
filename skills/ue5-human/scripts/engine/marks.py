@@ -1,7 +1,8 @@
 """Draws a source head so that its marks can be read, and shows what the person file makes of it. In seconds: no build.
+A head with eyeballs of its own needs no marks: then it only says so.
 
 blender -b -P marks.py -- <assets folder> <out folder> <person file>
-marks_front.jpg and marks_left.jpg: 0.4 mm to a pixel, with a line every 100 pixels, the file's eyes in green and its cut in yellow.
+marks_front.jpg and marks_left.jpg: 0.4 mm to a pixel, with a line every 100 pixels and the file's eyes in green.
 marks_hair.jpg: front, left and back, hair in red and waste in blue. Prints how bright and how saturated the face and the crown are.
 """
 import math
@@ -61,10 +62,21 @@ def grid(a):
 
 def main():
     _, spec = person.load(FILE)
-    head = spec["head"]
+    marks, folder = spec["marks"], os.path.join(ASSETS, "sources", spec["source"])
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    folder = os.path.join(ASSETS, "sources", spec["source"])
-    o = sources.load(folder, head["turn"])
+    if marks is None:
+        bpy.ops.import_scene.gltf(filepath=os.path.join(folder, "scene.gltf"))
+        bpy.context.view_layer.update()
+        found = [o for o in bpy.data.objects if o.type == "MESH"]
+        for o in found:
+            o.data.transform(o.matrix_world)
+        if sources.own_eyes(found) is not None:
+            print("MARKS none needed: this head has eyes of its own")
+            return
+        print("MARKS needed: its eyes are painted on. Give the file marks = dict(turn=(0, 0, 0), eyes=((420, 380), (580, 380))), read off the pictures")
+        marks = dict(turn=(0, 0, 0), eyes=((420, 380), (580, 380)))
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+    o = sources.load(folder, marks["turn"])
     s = bpy.context.scene
     cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
     s.collection.objects.link(cam)
@@ -83,26 +95,23 @@ def main():
     o.data.materials.append(m)
     o.data.polygons.foreach_set("material_index", np.zeros(len(o.data.polygons), np.int32))
     plain = {}
-    for way, marks in (("front", head["eyes"]), ("left", head["cut"])):
+    for way, spots in (("front", marks["eyes"]), ("left", ())):
         a = plain[way] = shoot(o, None, way)
         a = a.copy()
         grid(a)
-        for x, y in marks:
+        for x, y in spots:
             for dx, dy in ((12, 0), (0, 12)):
                 line(a, (x - dx, y - dy), (x + dx, y + dy), (.1, 1, .2))
-        if way == "left":
-            line(a, *marks, (1, .9, .1), 0)
         save_jpg(os.path.join(OUT, f"marks_{way}.jpg"), a)
     try:
-        fitted = sources.fitted(folder, head)
+        src, S, hairy, waste = sources.marked(folder, marks, spec["face"]["apart"])    # a second copy: its points keep their places, S is where they go
     except SystemExit as why:    # a face still turned away: that is what these pictures are for
         print(f"MARKS {str(why.code).replace("STOP: ", "")}. Set turn first, then eyes. No marks_hair.jpg until then")
         if os.path.exists(os.path.join(OUT, "marks_hair.jpg")):
             os.remove(os.path.join(OUT, "marks_hair.jpg"))
         return
-    src, S, e, hairy, waste, *_ = fitted    # a second copy: its points keep their places, S is where they go
     o.hide_render = True
-    (ax, ay), (bx, by) = head["eyes"]
+    (ax, ay), (bx, by) = marks["eyes"]
     if abs(slope := math.degrees(math.atan2(by - ay, bx - ax))) > 1.5:
         print(f"MARKS the eyes slope: add {-slope:+.0f} to roll, the third number of turn, then read the marks again")
     colour = point_colour(src, d)

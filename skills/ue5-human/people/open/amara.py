@@ -1,4 +1,4 @@
-"""Amara, 42, a structural engineer: dark skin, high cheekbones, brown eyes. Knitted sweater, jeans, slim ankle boots."""
+"""Amara, 42, a structural engineer: dark skin, high cheekbones, brown eyes. Knitted sweater, jeans, black boots."""
 
 skin = "middleage_african_female"
 
@@ -9,4 +9,4 @@ hair = dict(style="buzz", melanin=.98, redness=.35)
 body = dict(gender=0, age=.62, muscle=.5, weight=.5, height=.58, proportions=.6, race=(1, 0, 0))
 shirt, shirt_colour = "knit", (.35, .13, .04)
 trousers, trousers_colour = "straight_jeans", (.03, .04, .065)
-shoes = "ankle_boots_slim"
+shoes = "biker_boots"

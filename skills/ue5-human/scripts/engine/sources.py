@@ -1,4 +1,4 @@
-"""Loads the head of a downloaded person, stands it upright and brings it to its person's place. head.py builds from it, marks.py draws it."""
+"""Loads the head of a downloaded person and stands it upright. face.py takes its skin, marks.py draws it."""
 import json
 import math
 import os
@@ -71,31 +71,38 @@ def load(folder, turn=(0, 0, 0), below=1.36):
     return o
 
 
-def fitted(folder, head):
-    """The source at its person's size and place: the mesh, its points, its edges, which of them are hair and which are waste, and the throat and nape of the cut."""
-    src = load(folder, head["turn"])
-    S, e, tree = places(src).astype(float), edges(src), tree_from(src)
+def own_eyes(found):
+    """The middle of the front of each eyeball, left then right, from meshes that are called so; or None."""
+    at = []
+    for o in found:
+        n = o.name.lower()
+        if any(k in n for k in ("sclera", "eye", "iris")) and not any(k in n for k in ("cornea", "lash", "brow", "lid", "wet", "tear")):
+            q = places(o).astype(float)
+            at.append((np.ptp(q, 0).max(), np.array(((q[:, 0].min() + q[:, 0].max()) / 2, q[:, 1].min(), (q[:, 2].min() + q[:, 2].max()) / 2))))
+    wide = max((w for w, _ in at), default=0)
+    at = [c for w, c in at if w > .7 * wide]
+    if len(at) < 2:
+        return None
+    at.sort(key=lambda c: -c[0])
+    return np.array((at[0], at[-1]))
+
+
+def marked(folder, marks, apart):
+    """A whole figure where its person's eyes are: the mesh, its points there, and which of them are hair and which are waste."""
+    src = load(folder, marks["turn"])
+    S, tree = places(src).astype(float), tree_from(src)
 
     def ahead(px, pz):
         hit = tree.ray_cast(Vector(((px - 500) * STEP, -1, 1.62 + (500 - pz) * STEP)), Vector((0, 1, 0)))[0]
         if hit is None:
             raise SystemExit(f"STOP: the eye at {px, pz} is not on the face: read it off marks_front.jpg again")
         return np.array(hit)
-    a, b = (ahead(*m) for m in head["eyes"])
-    k = 2 * head["apart"] / np.linalg.norm(b - a)
+    a, b = (ahead(*m) for m in marks["eyes"])
+    k = 2 * apart / np.linalg.norm(b - a)
     if not .75 < k < 1.35:    # a whole person 1.80 m tall has their eyes about 63 mm apart
-        raise SystemExit(f"STOP: the eyes are {2000 * head['apart'] / k:.0f} mm apart on somebody 1.80 m tall. Either the eyes are marked wrong, or this is a bust or a sitting person: pick somebody shown from head to toe")
-    mid = (a + b) / 2
-    place = lambda q: (q - mid) * k + EYES
-    throat, nape = (place(np.array((mid[0], (py - 500) * STEP, 1.62 + (500 - pz) * STEP))) for py, pz in head["cut"])
-    S = place(S)
-    print("FIT scale", round(k, 3), "throat", throat.round(3), "nape", nape.round(3), "head", S.min(0).round(3), S.max(0).round(3))
+        raise SystemExit(f"STOP: the eyes are {2000 * apart / k:.0f} mm apart on somebody 1.80 m tall. Mark them again")
+    S = (S - (a + b) / 2) * k + EYES
     c = point_colour(src, os.path.join(folder, "textures"))
     top, sat = c.max(1), (c.max(1) - c.min(1)) / np.maximum(c.max(1), .01)
-    X, Y, Z = S.T
-    from_eye = np.minimum(np.hypot((X - head["apart"]) / .022, (Z - EYES[2]) / .013), np.hypot((X + head["apart"]) / .022, (Z - EYES[2]) / .013))
-    eye = (from_eye < 1) & (Y < -.07)
-    brow = (Y < -.075) & (np.abs(X) < .062) & (Z > EYES[2] + .008) & (Z < EYES[2] + .038)
-    hairy = head["hairy"](top, sat, X, Y, Z) & ~eye & ~brow
-    waste = head["waste"](top, sat, X, Y, Z) if "waste" in head else np.zeros(len(S), bool)
-    return src, S, e, hairy, waste, throat, nape
+    hairy, waste = (marks[k](top, sat, *S.T) if k in marks else np.zeros(len(S), bool) for k in ("hairy", "waste"))
+    return src, S, hairy, waste

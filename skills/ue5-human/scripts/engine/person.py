@@ -1,7 +1,6 @@
 """What a person file may say, the wardrobe it picks from, and what is assumed when it says nothing.
 
 One with `preset` is a MetaHuman. One with `source` (a head from Sketchfab) or `skin` (one of MakeHuman's) has an open head on a MakeHuman body: see people/open.
-One with `source` and `head` is of the old kind, whose head is the source's own, hair and all: see people/irma.py.
 A person file is Python, so its rules can be written as they are thought: plain assignments, with `np` and `EYES` at hand.
 It runs as code. Read one from somebody else before you build it.
 """
@@ -43,13 +42,9 @@ WOMAN = dict(dark=.48, shade=.76, tone=(.95, .86, .82), shoulders=(.166, .230), 
 MAN = dict(dark=.54, shade=.82, tone=(.94, .83, .77), shoulders=(.180, .252), shirt="button_up", trousers="straight_jeans", shoes="ankle_boots")
 BOTH = dict(wrinkles=.4, spots=.3, shape={}, shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.))
 BODY = dict(gender=None, age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, race=(0, 0, 1))
-HEAD = dict(turn=(0, 0, 0), eyes=None, cut=None, hairy=None, hair=None, apart=.0317, low=0, tris=30000, moves=())
 # One of every value a file may give, of its kind. SKILL.md says what they do.
 RULE = lambda c, sat, X, Y, Z: c < .3
 IS_BODY = dict(gender=0., age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, race=(0., 0., 1.))
-IS_HEAD = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), cut=((405., 680.), (660., 640.)), hairy=RULE, hair=((.105, .045, .022), (.150, .075, .040), .10), apart=.0317, low=0., tris=30000, moves=(),
-               waste=RULE, long=True, down=1.50, ears=True, lines=True, drape=True, ends=.010, comb=28, strands=.55, even=True, tail=.008, neck=(.020, .066),
-               gaze=(.105, .060, .030), brows=(.30, .18, .11), gloss=(.40, .12, .10), liner=True, close=((), (), (), 1.6058))
 IS = dict(shirt="tee", trousers="slim_jeans", shoes="sneakers", shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.), button=(.30, .26, .20), plaid=.080, plaid_line=True, stripes=.0042, mud=.5,
           slack=dict(shirt=.05), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
 
@@ -136,25 +131,15 @@ def load(path):
         raise Wrong(f"{path} has both {' and '.join(starts)}: keep preset for a MetaHuman, source for a head from Sketchfab, or skin for one of MakeHuman's")
     if "preset" in said:
         return name, metahuman(path, said)
-    return name, sketchfab(path, said) if "head" in said else opened(path, said)
+    if "head" in said:
+        raise Wrong(f"{path} was written for the first version of this kit, whose heads had painted eyes and solid hair. Put face = dict(seed=1), hair = dict(style='side') and marks = dict(turn=..., eyes=..., hairy=..., waste=...) with the values from head in the place of head: people/open/mila.py shows how")
+    return name, opened(path, said)
 
 
 def need(path, said, *names):
     lacking = [k for k in names if k not in said]
     if lacking:
         raise Wrong(f"{path} still needs {', '.join(lacking)}" + (" (or skin, for one of MakeHuman's; or preset, for a MetaHuman)" if "source" in lacking else ""))
-
-
-def sketchfab(path, said):
-    need(path, said, "source", "head", "body")
-    body = filled(said.pop("body"), IS_BODY, BODY, "body")
-    head = filled(said.pop("head"), IS_HEAD, HEAD, "head")
-    for m in head["moves"]:
-        if not fits(m, ((0., .003, .002), (0., .004, -.002), (.016, .014, .014))):
-            raise Wrong(f"head: the move {m} has to be ((outward, back, up), (x, y, z), (how wide, in x, y and z)), all in metres")
-    source = model(said.pop("source"))
-    out = filled(said, IS, {**BOTH, **(MAN if body["gender"] >= .5 else WOMAN)}, "the person file")
-    return {**dressed(out, body), "source": source, "head": head}
 
 
 def model(source):

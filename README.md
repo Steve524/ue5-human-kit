@@ -27,7 +27,7 @@ You also need:
 - An Epic account. The first person opens your browser once to sign in
 - Python 3.9 or newer
 
-No Epic account, or don't want MetaHumans? The [open route](skills/ue5-human/SKETCHFAB.md) puts free Sketchfab heads on MakeHuman bodies instead. Your project remembers which one you chose.
+No Epic account, or don't want MetaHumans? The [open route](skills/ue5-human/OPEN.md) needs neither: a free head with real eyes and 53 expressions, free skins, and hair grown strand by strand. Your project remembers which one you chose.
 
 Then ask your agent, in your project's folder:
 
