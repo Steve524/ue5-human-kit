@@ -811,33 +811,40 @@ def judged(who, spec, quality, came, fit=None):
     return [dict(what="assembly", ok=True, says=f"Epic's assembly succeeded, quality {quality}"),
             dict(what="layers", ok=not lacking, says="the blueprint has " + ", ".join(["body", "face", *came["layers"], *wanted]) if not lacking else "the blueprint lacks " + ", ".join(lacking)),
             dict(what="triangles", ok=0 < many <= MOST[quality], says=f"{many} at the finest level, without the hair; at most {MOST[quality]}"),
-            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *([fits(fit, quality)] if fit else []), *([whole(fit)] if fit and "eye" in fit else [])]
+            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *(well_worn(fit, quality, True) if fit else [])]
 
 
-def fits(fit, quality):
+MOVES = ("walk", "run")
+HOLE = dict(skin=3, torn=2, inside=3, folded=6)    # square centimetres in one place, from the side where most of it is seen
+MOVING = dict(skin=8, torn=2)    # the same in a step, where one looks up a short sleeve or under a hem for a moment
+# In a step a MetaHuman's helper bones, which the game moves by rules of its own, only go along with the others here. That shows more than there is: with the bones as Unreal had moved them
+# Frank's worst was 13 cm2 and not 21, then 5 and not 10, and Irma's 1 and not 9.
+EPIC, EPIC_POINTS = dict(skin=12, torn=12), 1.6
+
+
+def fits(fit, quality, epic=False):
     skin = "seen" if quality == "light" else "skin"    # there the skin that nobody can see is cut away
-    through, most = {pose: x[skin] + x["clothes"] for pose, x in fit["poses"].items()}, round((under := fit["covered"] + fit.get("covered_clothes", 0)) * .0025)    # skin and clothes under others are both counted
-    worst = max(through, key=through.get)
+    under = fit["covered"] + fit.get("covered_clothes", 0)    # skin, and clothes under others
+    through = {pose: x[skin] + x["clothes"] for pose, x in fit["poses"].items()}
+    most = {pose: round(under * .0025 * (EPIC_POINTS if epic and pose.startswith(MOVES) else 1)) for pose in through}
+    worst = max(through, key=lambda p: through[p] / max(most[p], 1))
     where = ", ".join(fit["poses"][worst]["where"])
-    return dict(what="clothes cover the skin", ok=through[worst] <= most, says=f"points that come through, of {under} under something: " + "; ".join(f"{p} {n}" for p, n in through.items()) + f" (at most {most})" + (f"; in {worst} at {where}" if through[worst] > most else ""))
+    ok = through[worst] <= most[worst]
+    return dict(what="clothes cover the skin", ok=ok, says=f"points that come through, of {under} under something: at most {through[worst]}, in {worst} ({most[worst]} allowed)" + ("" if ok else f", at {where}; " + "; ".join(f"{p} {n}" for p, n in through.items() if n > most[p])))
 
 
-HOLE = dict(skin=3, inside=3, folded=6)    # square centimetres in one place, from the side where most of it is seen
-MOVING = 8    # the same for bare skin in a step, where a leg going up opens a hem for a moment: whole clothes had up to 6, torn ones 11 to 35
-
-
-def whole(fit, moving=()):
-    """Whether the clothes look whole on somebody who stands: points of skin alone do not tell a hole, nor a flap that is folded over itself. moving: more poses, in which bare skin counts."""
-    names, bad = dict(skin="bare skin", inside="the inside of the cloth", folded="a fold over itself in the trousers"), []
-    for pose, most in {**{p: dict(skin=MOVING) for p in moving}, "idle": HOLE}.items():
+def whole(fit, moving=(), most=MOVING):
+    """Whether the clothes look whole on somebody who stands: points of skin alone do not tell a hole, nor a flap that is folded over itself. moving: more poses, in which skin counts."""
+    names, bad = dict(skin="bare skin", torn="skin through the cloth", inside="the inside of the cloth", folded="a fold over itself in the trousers"), []
+    for pose, limits in {**{p: most for p in moving}, "idle": HOLE}.items():
         seen = fit["eye"][pose]
-        bad += [f"{names[k]} in {pose}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in most if seen[k]["cm2"] > most[k]]
+        bad += [f"{names[k]} in {pose}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in limits if k in seen and seen[k]["cm2"] > limits[k]]
     return dict(what="the clothes are whole", ok=not bad, says=("standing and moving" if moving else "standing") + ", seen from all round: " + ("; ".join(bad) + " (cm from between the feet: to their left, back, up)" if bad else "no hole and no flap"))
 
 
-def well_worn(fit):
-    """Both, for an open person, whose clothes have to be whole in every step as well."""
-    return [fits(fit, "high"), whole(fit, [p for p in fit["eye"] if p != "rest"])]
+def well_worn(fit, quality="high", epic=False):
+    """Both, over whole steps of walk and run: holes come and go within two frames."""
+    return [fits(fit, quality, epic), whole(fit, [p for p in fit["eye"] if (p.startswith(MOVES) if epic else p != "rest")], EPIC if epic else MOVING)]
 
 
 def staged(stages, was, now, done, log):

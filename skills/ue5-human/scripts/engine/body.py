@@ -730,6 +730,8 @@ def paint_clothes(name, spec, made, meta):
         calm = np.zeros(seen.shape, np.float32)    # crumpled while the arm hung there: let out and drawn open by a run it looks torn, however smooth the cloth itself is
         calm[seen] = meta.calm(fine[..., 2:5][seen])
         folds *= calm[..., None]
+        if part == "trousers":    # nor a stitched seam: some trousers have next to no room on their sheet there, and it came out as a wide pale stripe
+            fine[..., 10] = np.where(calm < .5, 1, fine[..., 10])
         fine[..., 8] *= calm
         at = np.concatenate([fine[..., :5], folds, fine[..., 8:12], metres], 2)
         files = maps(folder) if folder else {}
@@ -933,6 +935,34 @@ def patch(shirt, called, v, f, uv, near):
     return o
 
 
+def unline(o, body, most=4):
+    """Takes off what a garment has turned in at its openings: cloth that is put outside the skin turned that out again, as a frill. hems() gives it an edge of its own."""
+    skin, gone = tree_of(body), 0
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    for _ in range(most):
+        bm.normal_update()
+        inner = [f for f in bm.faces if any(e.is_boundary for e in f.edges) and f.normal.dot(skin.find_nearest(f.calc_center_median())[1]) < .1]
+        if len(inner) < 10:    # not a ring of them: a face that happens to lie askew
+            break
+        gone += len(inner)
+        bmesh.ops.delete(bm, geom=inner, context="FACES")
+    print("LINING", o.name, gone, "faces taken off")
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def drop_cuff_buttons(shirt):
+    """Those of the sleeves: once the cuff has moved they hang in the air beside the wrist."""
+    bm = bmesh.new()
+    bm.from_mesh(shirt.data)
+    small = [q for q in pieces(bm) if abs(sum(v.co.x for v in q) / len(q)) > .25 and max(max(v.co[i] for v in q) - min(v.co[i] for v in q) for i in range(3)) < .035]
+    print("CUFF BUTTONS", shirt.name, [(len(q), round(sum(v.co.x for v in q) / len(q), 2)) for q in small])
+    bmesh.ops.delete(bm, geom=[v for q in small for v in q], context="VERTS")
+    bm.to_mesh(shirt.data)
+    bm.free()
+
+
 def drop_buttons(shirt, wide=.022):
     """Takes the garment's own buttons off, all loose bits less than `wide` metres: they lie edge on. Says where down the front they were."""
     bm = bmesh.new()
@@ -940,8 +970,8 @@ def drop_buttons(shirt, wide=.022):
     spots, gone = [], []
     for q in pieces(bm):
         size = max(max(v.co[i] for v in q) - min(v.co[i] for v in q) for i in range(3))
+        c = sum((v.co for v in q), Vector()) / len(q)
         if size < wide:
-            c = sum((v.co for v in q), Vector()) / len(q)
             gone += q
             if abs(c.x) < .035 and c.y < 0:
                 spots.append((c.x, c.z))
@@ -1025,6 +1055,13 @@ def plain(o, man):
         far = np.hypot(*(uv - at).T)
         k = paint.step(.110, .050, far) if man else paint.step(.080, .030, far)
         p += (fitted(p, tri, np.nonzero(k)[0], 1, .050 if man else .024) - p) * k[:, None]
+    x, y, z = p.T
+    thighs = (abs(abs(x) - .043) < .010) & (y < -.04) & (z > .78) & (z < .97)    # and in front cloth spans from one to the other: MakeHuman's body has a shelf there, which faces the floor and is black in any light from above
+    at = np.arange(.79, .96, .01)
+    front = np.array([y[thighs & (abs(z - h) < .012)].min() for h in at])
+    front = np.convolve(np.pad(front, 1, mode="edge"), (.25, .5, .25), "valid") + (.002 if man else .003)
+    k = paint.step(.052, .030, abs(x)) * paint.step(.800, .836, z) * paint.step(.950, .890, z) * paint.step(-.050, -.080, y)
+    p[:, 1] += np.minimum(np.interp(z, at, front) - y, 0) * k
     far = np.linalg.norm((p - (0, FORK[0], FORK[1])) / (.035, .070, .030), axis=1)
     k = paint.step(1, .6, far)
     p += (fitted(p, tri, np.nonzero(k)[0], 2, .020) - p) * k[:, None]
@@ -1049,7 +1086,7 @@ def finish_shirt(name, spec, shirt, wide):
 def paint_skin(name, spec, body):
     v, l = triangles(body)
     f, i = v.ravel(), l.ravel()
-    values = np.concatenate([corners(body, "Old")[i], read(body, "Mean")[f], places(body)[f], wear.in_arm(*wear.pulls(body))[f, None]], 1).astype(np.float32)
+    values = np.concatenate([corners(body, "Old")[i], read(body, "Mean")[f], places(body)[f], soft(wear.in_arm(*wear.pulls(body)), np.array([e.vertices for e in body.data.edges]), 12)[f, None]], 1).astype(np.float32)
     at = draw(corners(body, "UVMap")[i] * paint.SIZE, np.arange(len(f)).reshape(-1, 3), (paint.SIZE, paint.SIZE), values)
     paint.skin(OUT, name, at, spec, maps(find(spec["skin"]))["diffuse"])
 
@@ -1135,7 +1172,7 @@ def make(name, spec, humans, targets):
 
     meta = metahuman.Meta(BARE[0], skeleton) if BARE else None    # or the open person's own, as soon as their body is finished
     done, kinds, worn = [], [], {}
-    tucked = bool(spec["shirt"]) and "tucked" in spec["shirt"] and "untucked" not in spec["shirt"]
+    tucked = bool(spec["shirt"] and spec.get("tucked"))
     for o, slot, folder in [(body, "skin", None), *parts]:
         if o is not body:
             o.data.transform(o.matrix_basis)
@@ -1211,6 +1248,10 @@ def make(name, spec, humans, targets):
                 meta.moved_by(o, was)
         elif slot in ("shirt", "trousers"):
             one_layer(o, done[0])
+            if slot == "shirt":    # before the open seams are closed, or they are sewn on
+                drop_cuff_buttons(o)
+                if spec.get("lined"):
+                    unline(o, done[0])
             o["facing"] = inside_out(o, done[0])  # pockets and hoods have layers that look inwards by right
             weld(o, .0006 if folder else .0001)
             sew(o)
@@ -1477,8 +1518,7 @@ def put_on(name, meta, worn):
         bpy.data.objects.remove(meta.skeleton)
         meta.rig.name = meta.rig.data.name = "root"
     body.hide_set(False)
-    tri, seen = triangles(body)[0], np.zeros(len(body.data.vertices), bool)
-    seen[tri[~meta.unseen] if worn else tri] = True
+    tri, seen = triangles(body)[0], ~meta.marked if worn else np.ones(len(body.data.vertices), bool)
     flags = np.zeros((len(seen), 4), np.float32)
     flags[:, 0], flags[:, 3] = ~seen, 1
     body.data.color_attributes["Parts"].data.foreach_set("color", flags.ravel())
@@ -1488,7 +1528,25 @@ def put_on(name, meta, worn):
     body.data.polygons.foreach_set("material_index", [0] * len(body.data.polygons))
     body.data.shade_smooth()
     print("WEAR the body", len(tri), "triangles;", round(float((~seen).mean()), 2), "of its points are hidden while this is worn")
-    return merged(name, [body, worn] if worn else [body], meta.rig)
+    whole = merged(name, [body, worn] if worn else [body], meta.rig)
+    lit_between(whole)
+    return whole
+
+
+def lit_between(o, down=.30):
+    """No skin or cloth about the place between the legs is shaded as if it faced the floor. No light comes from there, and what is a narrow edge on a body, seen from
+    the front, was a black blot."""
+    n, at = np.empty(len(o.data.loops) * 3, np.float32), np.empty(len(o.data.loops), np.int32)
+    o.data.corner_normals.foreach_get("vector", n)
+    o.data.loops.foreach_get("vertex_index", at)
+    n, p = n.reshape(-1, 3).copy(), places(o)[at]
+    much = paint.step(1, .6, np.hypot(p[:, 0] / 11, (p[:, 2] - 100 * FORK[1]) / 12)) * (n[:, 2] < -down)
+    ahead = np.where(p[:, 1:2] < 0, -1., 1.) * (0, 1, 0)    # what faces straight down has no side of its own
+    side = n * (1, 1, 0) + ahead * .3
+    side /= np.linalg.norm(side, axis=1, keepdims=True) + 1e-9
+    lifted = side * math.sqrt(1 - down ** 2) - np.array((0, 0, down))
+    n += (lifted - n) * much[:, None]
+    o.data.normals_split_custom_set(n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-9))
 
 
 def inside_out(o, body):

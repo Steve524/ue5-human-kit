@@ -40,7 +40,7 @@ def moved(o, way, where):
 trousers = lambda z0, z1: {v.index for v in worn.data.vertices if worn.data.color_attributes["Parts"].data[v.index].color[1] > .5 and z0 < v.co.z < z1}
 """
 END = "\nbpy.ops.wm.save_as_mainfile(filepath=f)\n"
-# what the check has to call it: the ways to cause it
+# what the check has to call it: the ways to cause it. For the last one all skin is drawn: what is left out cannot come through
 FAULTS = {
     "none": [""],
     "weights": ["[g.remove(list(range(200))) for g in her.vertex_groups]"],
@@ -49,7 +49,7 @@ FAULTS = {
     "the body is whole": ["cut(her, 'skin', lambda x, y, z: z < 9 and x > 0)"],    # a foot is missing
     "the clothes are whole": ["cut(worn, 'clothes', lambda x, y, z: 78 < z < 88 and abs(x) < 5)",    # torn between the legs
                               "cut(worn, 'clothes', lambda x, y, z: 118 < z < 126 and y < 0 and x > 3)"],    # and on the belly
-    "clothes cover the skin": ["on = trousers(50, 80)\nfor v in worn.data.vertices:\n    if v.index in on:\n        v.co -= v.normal * 3"],
+    "clothes cover the skin": ["for c in her.data.color_attributes['Parts'].data:\n    c.color = (0, *c.color[1:])\non = trousers(50, 80)\nfor v in worn.data.vertices:\n    if v.index in on:\n        v.co -= v.normal * 3"],
 }
 
 

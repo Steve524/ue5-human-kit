@@ -43,7 +43,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Its skin hangs on twist and corrective bones that the game moves, hardly on the limbs' own. Cloth right on the skin needs exactly the weights of the triangle under it, or knees come through.
 - Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
 - Torn open at the armpit or between the legs: one point of the cloth went with a limb and the next with another, 3 cm became 34 in a run. There the weights pass over along 12 cm of the cloth. Where a heavy person's limbs touch, cloth keeps clear of its own limb only, from the first step on, and its faces there have to be narrower than the fold.
-- The check said PASS and the game showed holes between the legs: the poses it counted in were tamer than Unreal's own walk and run. Two moments of each now are in `poses.py`. Look at the very frames that were played.
+- The check said PASS and the game showed holes, twice: the poses it counted in were tamer than Unreal's walk and run, and then only two moments of each. A hole as wide as a hand came and went within two frames. `poses.py` has every third frame of whole steps now. Look at the very frames that were played.
 - Holes at the armpit and a flap at the fly of somebody who just stands: the standing pose was not among those counted. `sight()` now looks from all round as an eye does, for bare skin, the inside of cloth, and trousers folded over themselves. Points of skin alone do not tell a hole.
 - Trousers are two legs only where they go in between them. Pushed apart in front they fold over themselves: a dark pocket at the fly.
 - A pale diamond on a shirt was one face of 0.06 cm2, turned over: it spoils the light on every face it touches. Cloth that was pushed is spread along itself, but only in folds, or the pattern runs in waves.
@@ -62,10 +62,18 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 **Clothes on an open person**
 - Bare skin between the legs in a run, though every point was under cloth: MakeHuman gives one point to one leg and its neighbour to the other, and the skin between them stood out like a web. The body's own weights are evened out before anything is hung on it (`even_pulls`).
 - A tee puffed up beside the neck: the skin there had been given to the collarbone and the shirt had not been told. What changes the body's weights changes the garments' too (`by_collarbone`).
-- A collar stood up on somebody who stands, for the sake of arms held straight up. That pose may lift cloth there by a centimetre at most (`COLLAR`).
+- A collar stood off, and trousers had a shelf over the fly, for the sake of arms held straight up and of somebody who sits: in a fold of the body cloth is pushed out further every turn, and never clears. Those two poses may lift it by a centimetre.
 - A hem in jags: a close shirt hung with its hem behind the waistband. The hem goes outside the outermost cloth, looked for from outside, for a fly and a pocket lie over the rest.
 - A nipple stays after any smoothing over neighbours: the mesh is finest at the tip. The chest is laid on the surface that fits it a hand's breadth round (`plain` in `body.py`). A black blot between the legs was the same: a pocket of tiny faces, inside out, that spoiled the light round it.
 - Dark stripes on trousers, a fox on a sweater: they were in the garment's own photograph. `picture` and `bumps` in `person.py` say how much of it is kept.
+
+- The fitting said no skin came through and the finished sleeve had a tear: skin is left out by its points, so a triangle goes only if all three are marked, and a rim that the fitting had taken for gone was drawn. Fit to exactly what the material draws.
+- Skin seen in a step is not yet a tear: one looks up a short sleeve. `sight()` tells what has come out through the cloth from what is only looked at.
+- A MetaHuman failed in frames that are whole in the game: its helper bones move by Unreal's own rules, and here only go along. The numbers come out about twice too high, so it has a limit of its own (`EPIC`).
+- A black blot between the legs in Unreal, whatever light, shadow or map was switched off: a narrow face that looks at the floor gets no light from the sky. Nothing about there is shaded as if it looked straight down (`lit_between`).
+- A pale stripe at the fly was a painted stitch: some jeans have next to no room on their sheet at the crotch, and it was drawn out wide.
+- A sleeve that ends in a frill has a lining turned in at the hem, which was put outside the skin along with the cloth (`unline`).
+- Flecks of skin on a tight sleeve for a single frame, where Blender saw none: a millimetre of cloth lay over it, and Unreal bends skin and cloth that much unlike Blender. An open person's cloth keeps half a centimetre (`WIDE`), and as only a rim of their skin is drawn, that does not show.
 
 **Head**
 - A seam between a new head and the old neck: no blending of colours hides it. Sew the two together into one skin, points shared, and let the head take the body's colour there.
