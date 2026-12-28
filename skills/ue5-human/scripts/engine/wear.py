@@ -628,7 +628,7 @@ class Dressed:
             if len(ids) and len(faces):
                 here = s.p[ids] if who == "skin" else s.q[ids]
                 fold = np.where(between(here, s.at), 0, FOLD) if over else np.full(len(ids), FOLD)    # when it is let out, a fold between two limbs counts too: it opens in another pose
-                out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (under if who in ((0, 1), (1, 0)) else over), n, q, s.cloth[faces], s.reach, fold)]
+                out[who] = [(ids[i], faces[f], d) for i, f, d in through(p + n * (over if who == "skin" else min(over, OVER) if who == (2, 1) else under), n, q, s.cloth[faces], s.reach, fold)]
         if "skin" in out:    # deeper, it is not the shoe that skin came through, but the sole under what a low shoe leaves bare
             out["skin"] = [h for h in out["skin"] if s.kind[h[1]] != 2 or h[2] < 1.5]
         if out.get("skin"):
@@ -822,7 +822,7 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
             for who, hits in found.items():
                 for i, f, far in hits:
                     high = rest[d.cloth[f], 2].mean()    # what bunches beside the neck when arms go straight up, or folds over the hips of who sits, need not hold cloth off somebody who stands
-                    if (pose == "reach" and cut is not None and high > 140 or pose == "sit" and high > 80) and np.linalg.norm((d.q - rest)[d.cloth[f]], axis=1).max() > 1:
+                    if (pose == "reach" and cut is not None and high > 140 or pose == "sit" and cut is not None and high > 80) and np.linalg.norm((d.q - rest)[d.cloth[f]], axis=1).max() > 1:
                         continue
                     much = min(step, far + .02)    # a single deep one is a ray gone astray: a little each turn
                     need[d.cloth[f]] = np.maximum(need[d.cloth[f]], much)
