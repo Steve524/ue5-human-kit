@@ -300,7 +300,7 @@ def cloth(at, seen, original, bumps, spec, part):
     crumple = noise(h, w, 46, 14, 3)
     crease = np.abs(noise(h, w, 90, 15, 3) - .5)
     soft = {"denim": 1.2, "twill": .8, "flannel": .7, "pique": .55, "fleece": .6, "knit": .3}[kind]
-    height += ((crumple - .5) * .0016 - step(.05, .0, crease) * (.0007)) * soft
+    height += ((crumple - .5) * .0016 - step(.05, .0, crease) * (.0007) * spec.get("creases", 1)) * soft
     # Wear: colour gone from the ridges and knees, dust at the hems, damp and dirt.
     ridge = np.clip(-hollow, 0, 1)
     fade = noise(h, w, 160, 16, 4)

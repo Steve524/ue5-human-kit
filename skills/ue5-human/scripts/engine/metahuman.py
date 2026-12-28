@@ -729,7 +729,9 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
     free[hidden] = False
     gap = between(rest, joints(rig))
     wall = walls(side, gap)
-    wall[(abs(side) == 1) & gap & (abs(normals(rest, d.cloth)[:, 0]) < .8)] = 0    # the trousers' front and back are one sheet, only what goes in between the legs is two: pushed apart it folded over itself
+    sheet = (d.part == 1) & gap & (abs(normals(rest, d.cloth)[:, 0]) < .8)
+    crotch = sheet | (d.part == 1) & gap & (abs(rest[:, 0]) < 3)
+    wall[sheet] = 0    # the trousers' front and back are one sheet, only what goes in between the legs is two: pushed apart it folded over itself
     edges = np.array([x.vertices for x in worn.data.edges])
     brim = tree(rest[d.rim(d.kind < 2)])
     inland = np.array([d.part[i] < 2 and brim.find(v)[2] > 2.5 for i, v in enumerate(rest)], float)    # hems stay as they are
@@ -772,21 +774,24 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
         d.q += push
         n, to = normals(d.q, d.cloth), around(d.q, edges) - d.q    # and in a fold it spreads along itself: a face pushed out alone is drawn out like a rag. Elsewhere that would warp the pattern
         d.q += .5 * (to - n * (to * n).sum(1, keepdims=True)) * spreads[:, None]
+        d.q = soft(d.q, edges, 2, .5, ~crotch)    # pressed flat every time, or it crumples in front
         off = d.q - rest
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
-    over, hem, hidden = d.tree(d.q, d.kind == outer), d.q[d.part == outer], set(hidden.tolist())
-    beside = tree(hem) if over else None
-    for i in np.nonzero(d.part == inner)[0] if over else ():    # last of all what is under stays under
-        q, n, _, far = over.find_nearest(Vector(d.q[i]))
-        out = (Vector(d.q[i]) - q).dot(n)
-        if far >= 2:
-            continue
-        if i not in hidden and d.q[i, 2] < min(x[0].z for x in beside.find_n(q, 30)) + .2:    # past the hem: it is seen, and stays
-            continue
-        if abs(out) > .8 * far and out > -2 * UNDER:
-            d.q[i] -= np.array(n) * (out + 2 * UNDER)
+    hidden = set(hidden.tolist())
+    for pose in ("rest", "idle") if (d.kind == outer).any() else ():    # last of all what is under stays under, lying and standing
+        q_, turned = d.bend(d.q, d.wq, d.moves[pose]), np.tensordot(d.wq, d.moves[pose], 1)[:, :3, :3]
+        over, beside = d.tree(q_, d.kind == outer), tree(q_[d.part == outer])
+        for i in np.nonzero(d.part == inner)[0]:
+            q, n, _, far = over.find_nearest(Vector(q_[i]))
+            out = (Vector(q_[i]) - q).dot(n)
+            if far >= 2:
+                continue
+            if i not in hidden and q_[i, 2] < min(x[0].z for x in beside.find_n(q, 30)) + .2:    # past the hem: it is seen, and stays
+                continue
+            if abs(out) > .8 * far and out > -2 * UNDER:
+                d.q[i] -= np.linalg.solve(turned[i], np.array(n)) * (out + 2 * UNDER)
     for _ in range(20):    # no face is left turned over against the cloth round it: the smallest spoils the light on all its neighbours
         n = np.cross(d.q[d.cloth[:, 1]] - d.q[d.cloth[:, 0]], d.q[d.cloth[:, 2]] - d.q[d.cloth[:, 0]])
         at = np.stack([np.bincount(d.cloth.ravel(), np.repeat(n[:, j], 3), len(d.q)) for j in range(3)], 1)
