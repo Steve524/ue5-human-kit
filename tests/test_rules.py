@@ -166,6 +166,25 @@ def test_hair_is_what_hair_py_can_grow(tmp_path, hair):
         person.load(opened(tmp_path, hair=hair))
 
 
+def test_only_an_older_unreal_gets_body_and_clothes_in_one(tmp_path):
+    for said, one in ((dict(MajorVersion=5, MinorVersion=6), True), (dict(MajorVersion=5, MinorVersion=8), True), (dict(MajorVersion=5, MinorVersion=9), False), (dict(MajorVersion=5, MinorVersion=10), False)):
+        human.save(str(tmp_path / "Engine/Build/Build.version"), said)
+        assert human.in_one(dict(unreal=str(tmp_path))) is one
+    assert human.in_one({}) is False
+
+
+def test_how_much_life_a_skin_gets_has_bounds(tmp_path):
+    assert person.load(opened(tmp_path))[1]["complexion"]["life"] == 1
+    assert person.load(opened(tmp_path, complexion="dict(life=0)"))[1]["complexion"]["life"] == 0
+    with pytest.raises(person.Wrong):
+        person.load(opened(tmp_path, complexion="dict(life=3)"))
+
+
+def test_the_head_is_packed_anew_when_its_file_has_a_new_name():
+    with open(os.path.join(SKILL, "scripts", "engine", "ict.py"), encoding="utf-8") as f:
+        assert f'FILE = "{human.HEAD}"' in f.read()
+
+
 def test_the_finished_people_are_understood():
     files = glob.glob(os.path.join(SKILL, "people", "open", "*.py"))
     assert len(files) >= 4

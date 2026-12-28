@@ -10,10 +10,12 @@ import sys
 
 import numpy as np
 
+FILE = "head_2.npz"    # another number when pack() makes something else: human.py then packs it anew
 SKIN = 11248    # the points of face, back of the head and neck: they come first
 FACE = 9409    # of these the face
 SLOTS = ("face", "back", "mouth", "teeth", "eye", "cornea", "wet", "shade", "lash")
-SHARE = dict(socket=.30, gums=.42, teeth=.55)    # of their triangles that stay
+SHARE = dict(socket=.30, gums=.42, teeth=.38)    # of their triangles that stay
+FRONT = ((17895, 18391), (20079, 20619))    # the teeth one sees, from one canine to the other, above and below: all of theirs
 WISDOM = ((17039, 17230), (19056, 19426), (21272, 21451))
 EYES = ((21451, 22221, 23021), (23021, 23791, 24591))    # left and right: where the shell, the iris and the next part begin
 turned = lambda a: np.stack([a[..., 0], -a[..., 2], a[..., 1]], -1) * .01
@@ -131,7 +133,8 @@ def pack(kit, to):
     rim = np.arange(len(V)) < SKIN
     at = SKIN
     gums = slot == 2
-    for which, share in ((socket, SHARE["socket"]), (gums & ~socket, SHARE["gums"]), (slot == 3, SHARE["teeth"]), *((slot == k, 1) for k in (4, 5, 6, 7, 8))):
+    seen = np.any([inside(a, b) for a, b in FRONT], axis=0)
+    for which, share in ((socket, SHARE["socket"]), (gums & ~socket, SHARE["gums"]), ((slot == 3) & ~seen, SHARE["teeth"]), ((slot == 3) & seen, 1), *((slot == k, 1) for k in (4, 5, 6, 7, 8))):
         f, uv = F[which], UV[which]
         used, back = np.unique(f[f >= 0], return_inverse=True)
         if share < 1:
