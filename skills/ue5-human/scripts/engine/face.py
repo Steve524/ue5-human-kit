@@ -986,9 +986,10 @@ def as_body_left_it(path):
     return plain, done
 
 
-def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks):
+def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks, seam):
     """The body's picture brought to the face's tone, its own spots and veins kept, with blood in knuckles and elbows. What is painted on it that is no skin
-    stays as it is. bare: 1 skin, 0 not. joints: (where, how wide, how much). normal: the picture of its relief, which the years go into too."""
+    stays as it is. bare: 1 skin, 0 not. joints: (where, how wide, how much). normal: the picture of its relief, which the years go into too.
+    seam: points along the edge where the head is sewn on. Towards it spots and grain fade, as they do on the head's side, or one sees where they begin."""
     size = len(skin)
     at, seen = draw((uv.reshape(-1, 2) * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), P[skins].reshape(-1, 3).astype(np.float32))
     bare = (bare * seen)[..., None]
@@ -1001,10 +1002,14 @@ def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks):
         done *= np.exp(np.exp(-d / wide ** 2)[..., None] * BLOOD * much * lacks)
     aged, relief = years_of_body(at, seen, bare, lacks)
     done = done * aged * bare + skin * (1 - bare)
-    if OLD > .05:
-        n = normal * 2 - 1
-        slope = n[..., :2] / np.maximum(n[..., 2:], .3) + paint.slopes(blur(relief, .6), at, seen)
-        normal = np.where(seen[..., None], paint.packed(slope), normal).astype(np.float32)
+    beside = np.zeros((size, size, 1), np.float32)
+    y, x = np.nonzero(seen & (at[..., 2] > seam[:, 2].min() - .06) & (np.abs(at[..., 0]) < .22))
+    beside[y, x, 0] = ease(.050, .006, np.min([np.linalg.norm(at[y, x] - v, axis=1) for v in seam.astype(np.float32)], axis=0))
+    even = blur(np.concatenate([done * bare, bare], 2).astype(np.float32), size / 2048 * 9)
+    done = done * (1 - beside) + even[..., :3] / np.maximum(even[..., 3:], 1e-3) * beside
+    n = normal * 2 - 1
+    slope = (n[..., :2] / np.maximum(n[..., 2:], .3) + paint.slopes(blur(relief, .6), at, seen)) * (1 - .9 * beside)
+    normal = np.where(seen[..., None], paint.packed(slope), normal).astype(np.float32)
     return spread(done, seen, 16), spread(normal, seen, 16)    # or its old colour shines through at every seam
 
 
@@ -1266,7 +1271,7 @@ def main():
     bare = ease(.05, .6, pixels(os.path.join(OUT, WHO + "_skin_masks.png"))[..., 1])    # no light goes into cloth
     path = os.path.join(OUT, WHO + "_skin_normal.png")
     flat, settled = as_body_left_it(path)
-    skin, relief = toned(paint.to_light(pixels(was)), pixels(flat), jaw * src.gain * TONE["light"], P, skins, skin_uv, bare, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)))
+    skin, relief = toned(paint.to_light(pixels(was)), pixels(flat), jaw * src.gain * TONE["light"], P, skins, skin_uv, bare, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)), p[rim])
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
     finished()
     paint.save(OUT, WHO + "_skin_normal", relief)
