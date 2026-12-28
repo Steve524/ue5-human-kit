@@ -631,7 +631,7 @@ class Dressed:
                         seen["skin"].append(f)
                     elif m.dot(down) > .1:
                         seen["inside"].append(f)
-                    elif m.dot(down) < -.35 and s.kind[f - base] == 1:    # behind its front its back, and close behind that the front of the same garment again
+                    elif m.dot(down) < -.35 and s.kind[f - base] == 1 and s.lie[f][2] > 55:    # loose cloth lies in folds on a shin. Behind its front its back, and close behind that the front of the same garment again
                         at, m, g, d = all_.ray_cast(at + down * .02, down, 4.)
                         if g is not None and g >= base and m.dot(down) > .35 and s.kind[g - base] == s.kind[f - base]:
                             _, m, g, _ = all_.ray_cast(at + down * .02, down, 4.)
@@ -699,15 +699,19 @@ def around(a, e):
     return np.stack([np.bincount(e.ravel(), a[e[:, ::-1].ravel(), j], len(a)) for j in range(3)], 1) / count[:, None]
 
 
-def over_it(p, hem, cloth, unit):
-    """Points of a shirt, those about its hem put outside the trousers and the shirt above along with them: a close one drew in its hem behind the waistband, which came out over it in jags."""
-    push, middle = {}, Vector((0, p[hem, 1].mean() if hem.any() else 0, 0))
+def over_it(p, hem, cloth, unit, inner=None):
+    """Points of a shirt, those about its hem put outside the trousers and the shirt above along with them: a close one drew in its hem behind the waistband, which came out over it in jags.
+    Looked for from outside, for a fly and a pocket lie over other cloth. inner: which points are of the hem's inner side."""
+    if not hem.any():
+        return p
+    push, middle = {}, np.array((0, (p[hem, 1].max() + p[hem, 1].min()) / 2, 0))
     for i in np.nonzero(hem)[0]:
-        q, n, _, d = cloth.find_nearest(Vector(p[i]))
-        flat = Vector((n.x, n.y, 0))
-        out = (Vector(p[i]) - q).dot(n)
-        if d < .05 * unit and out < .006 * unit and flat.length > .5 and flat.dot(q - middle) > 0:    # not off the inner side of a waistband that is turned in
-            push[i] = np.array(flat.normalized()) * (.006 * unit - out)
+        away = (p[i] - middle) * (1, 1, 0)
+        away /= max(np.linalg.norm(away), 1e-9)
+        beside, clear = np.array((-away[1], away[0], 0)), (.009 if inner is None or not inner[i] else .007) * unit
+        out = min((.06 * unit - hit[3] for s in (-.009, -.006, -.003, 0, .003, .006, .009) for z in (-.008, -.004, 0, .004) if (hit := cloth.ray_cast(Vector(p[i] + away * .06 * unit + beside * s * unit + (0, 0, z * unit)), Vector(-away), .11 * unit))[3] is not None), key=lambda x: -x, default=None)
+        if out is not None and out > -clear:
+            push[i] = away * (out + clear)
     return p + drawn(p, np.array(list(push)), np.array(list(push.values())), .05 * unit) if push else p
 
 
@@ -739,6 +743,8 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
             of_cloth = normals(d.bend(d.q, d.wq, move), d.cloth)
             for who, hits in d.look(pose, OVER, UNDER).items():
                 for i, f, far in hits:
+                    if pose == "reach" and who == "skin" and "narrow" in rig and d.p[i, 2] > 142:    # an open person's skin is left out under cloth: what bunches beside the neck there need not lift the collar of somebody who stands
+                        continue
                     much = min(step, far + .02)    # a single deep one is a ray gone astray: a little each turn
                     need[d.cloth[f]] = np.maximum(need[d.cloth[f]], much)
                     if pose == "reach":    # there an arm turns so far that its cloth, eased between arm and ribs, does not go along: seen in the pose, and turned back by what that does to the cloth
@@ -772,11 +778,16 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
-    if "narrow" in rig and outer == 0 and (d.kind == 0).any() and (d.kind == 1).any():
+    close = "narrow" in rig and outer == 0 and (d.kind == 0).any() and (d.kind == 1).any()
+
+    def hem():
         low = (d.part == 0) & (rest[:, 2] < 115) & (abs(rest[:, 0]) < 24) & np.array([brim.find(v)[2] < 6 for v in rest])
+        inner = (normals(d.q, d.cloth)[:, :2] * (d.q[:, :2] - (0, d.at["pelvis"].y))).sum(1) < 0
         at = d.q.copy()
         at[d.part != 0] += 1e4    # only the shirt goes along
-        d.q[d.part == 0] = over_it(at, low, d.tree(d.q, d.kind == 1), 100.)[d.part == 0]
+        d.q[d.part == 0] = over_it(at, low, d.tree(d.q, d.kind == 1), 100., inner)[d.part == 0]
+    if close:
+        hem()
     hidden, deep = set(hidden.tolist()), .6 if "narrow" in rig else 2 * UNDER    # there faces are larger, and stick out between points that are under
     for pose in ("rest", "idle") if (d.kind == outer).any() else ():    # last of all what is under stays under, lying and standing
         q_, turned = d.bend(d.q, d.wq, d.moves[pose]), np.tensordot(d.wq, d.moves[pose], 1)[:, :3, :3]
@@ -799,6 +810,8 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
         if not len(wrong):
             break
         d.q[wrong] += .7 * (around(d.q, edges) - d.q)[wrong]
+    if close:
+        hem()
     worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
     worn.data.update()
 

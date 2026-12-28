@@ -811,14 +811,15 @@ def fits(fit, quality):
 
 
 HOLE = dict(skin=3, inside=3, folded=6)    # square centimetres in one place, from the side where most of it is seen
+MOVING = 8    # the same for bare skin in a step, where a leg going up opens a hem for a moment: whole clothes had up to 6, torn ones 11 to 35
 
 
 def whole(fit, moving=()):
     """Whether the clothes look whole on somebody who stands: points of skin alone do not tell a hole, nor a flap that is folded over itself. moving: more poses, in which bare skin counts."""
     names, bad = dict(skin="bare skin", inside="the inside of the cloth", folded="a fold over itself in the trousers"), []
-    for pose, kinds in {**{p: ["skin"] for p in moving}, "idle": HOLE}.items():
+    for pose, most in {**{p: dict(skin=MOVING) for p in moving}, "idle": HOLE}.items():
         seen = fit["eye"][pose]
-        bad += [f"{names[k]} in {pose}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in kinds if seen[k]["cm2"] > HOLE[k]]
+        bad += [f"{names[k]} in {pose}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in most if seen[k]["cm2"] > most[k]]
     return dict(what="the clothes are whole", ok=not bad, says=("standing and moving" if moving else "standing") + ", seen from all round: " + ("; ".join(bad) + " (cm from between the feet: to their left, back, up)" if bad else "no hole and no flap"))
 
 

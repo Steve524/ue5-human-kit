@@ -767,7 +767,7 @@ def toned(skin, tone, P, skins, uv, bare):
     slow = blur(np.concatenate([skin * bare, bare], 2).astype(np.float32), size / 2048 * 40)
     slow = slow[..., :3] / np.maximum(slow[..., 3:], 1e-3)
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
-    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** .15, skin).astype(np.float32)
+    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** (.15 * ease(.08, .25, at[..., 2])[..., None]), skin).astype(np.float32)
     done = done * bare + skin * (1 - bare)
     return spread(done, seen, 16)    # or its old colour shines through at every seam
 

@@ -1015,7 +1015,8 @@ def plain_chest(o, man):
         a = np.stack([np.ones(len(d)), d[:, 0], d[:, 2]], 1)
         out[i, 1] += np.linalg.solve((a * k[:, None]).T @ a, (a * k[:, None]).T @ d[:, 1])[0]
     k = paint.step(.110, .050, far) if man else paint.step(.080, .030, far)
-    o.data.vertices.foreach_set("co", (p + (out - p) * k[:, None]).astype(np.float32).ravel())
+    p += (out - p) * k[:, None]
+    o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
     o.data.update()
 
 
@@ -1074,8 +1075,12 @@ def make(name, spec, humans, targets):
         folder = find(path)
         o = humans.add_mhclo_asset(sorted(glob.glob(os.path.join(folder, "*.mhclo")))[0], body, asset_type="Clothes", subdiv_levels=0)
         parts.append((o, slot, folder))
+    shod, shoes = np.zeros(len(body.data.vertices), bool), spec["shoes"] and os.path.basename(spec["shoes"]).split("_", 1)[1]
     for m in list(body.modifiers):    # with which the clothes would take away the skin under them
         if m.type == "MASK" and m.name != "Hide helpers":
+            g = body.vertex_groups.get(m.vertex_group)
+            if g and BARE and shoes and shoes in g.name:    # there MakeHuman's body only shows the clothes the way to the MetaHuman's, and its feet would lead cuffs astray
+                shod |= [any(x.group == g.index and x.weight > .5 for x in v.groups) for v in body.data.vertices]
             body.modifiers.remove(m)
     # Freeze the shape keys and drop the helper geometry.
     flesh = np.zeros(len(body.data.vertices), bool)
@@ -1165,7 +1170,7 @@ def make(name, spec, humans, targets):
             bm = bmesh.new()
             bm.from_mesh(o.data)
             bm.verts.ensure_lookup_table()
-            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(~flesh)[0]], context="VERTS")
+            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(~flesh | shod)[0]], context="VERTS")
             bm.to_mesh(o.data)
             bm.free()
             old = corners(o, "UVMap")
