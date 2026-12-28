@@ -24,7 +24,7 @@ UNDER = .1    # and one layer over another
 NEAR = 6.5    # and how far round a place that is let out the cloth goes along
 FOLD = 2.    # with other skin or cloth this near before it, skin is in a fold (an armpit, the back of a bent knee), where nobody sees it
 SOLE = .005    # metres from the foot down to the ground: a foot's own sole is on the floor, so a shoe's goes that much below
-FIT = ("rest", "walk", "run", "sit", "reach")    # reach: arms up
+FIT = ("rest", "stride", "stride_on", "run", "run_on", "sit", "reach")    # reach: arms up
 
 
 def bring(path):
@@ -649,7 +649,7 @@ def keep_knees(rig, whole, above=12., below=9.):
     print("META points held at the knees:", int(held.sum()))
 
 
-def let_out(rig, body, worn, turns=14, step=.5, most=4.):
+def let_out(rig, body, worn, turns=18, step=.5, most=4.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
     rest = d.q.copy()
@@ -658,8 +658,13 @@ def let_out(rig, body, worn, turns=14, step=.5, most=4.):
     hidden = np.concatenate([d.under[1, 0], d.under[0, 1]])    # a waistband under a shirt, or the tail in the trousers
     free = np.ones(len(d.q), bool)
     free[hidden] = False
-    wall = walls(side, between(rest, joints(rig)))
+    gap = between(rest, joints(rig))
+    wall = walls(side, gap)
+    edges = np.array([x.vertices for x in worn.data.edges])
     for turn in range(turns):
+        if turn == turns - 8:    # in a fold, pushed from both sides, it stands up in points
+            for part, much in ((1, 8), (0, 3)):
+                d.q = soft(d.q, edges, much, .5, ~(gap & (d.part == part)))
         need, toward, lie = np.zeros(len(d.q)), np.zeros_like(d.q), normals(d.q, d.cloth)
         for pose, move in d.moves.items():
             turned = np.tensordot(d.wq, move, 1)[:, :3, :3]

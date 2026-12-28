@@ -805,7 +805,8 @@ def tidy(done, kinds, tucked, whole):
     if shirt and trousers and not tucked:  # nothing of the trousers is left a hand's width above the shirt's hem
         p, s = places(trousers), places(shirt)
         hem, turn = hemline(s)
-        gone = p[:, 2] > hem[turn(p)] + .045
+        left = .09 if whole else .045    # a raised thigh lifts the shirt of a heavy man, and one looks in past the waistband
+        gone = p[:, 2] > hem[turn(p)] + left
         bm = bmesh.new()
         bm.from_mesh(trousers.data)
         bm.verts.ensure_lookup_table()
@@ -816,7 +817,7 @@ def tidy(done, kinds, tucked, whole):
         for i in np.nonzero(p[:, 2] > hem[turn(p)] - .01)[0]:  # and what is left there lies under the shirt
             q, n, _, d = over.find_nearest(Vector(p[i]))
             out = (Vector(p[i]) - q).dot(n)
-            deep = .015 if p[i, 2] > hem[turn(p[i:i + 1])[0]] + .045 else .005  # the ragged top edge well under
+            deep = .015 if p[i, 2] > hem[turn(p[i:i + 1])[0]] + left else .005  # the ragged top edge well under
             if d < .03 and out > -deep:
                 p[i] -= np.array(n) * (out + deep)
         trousers.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
