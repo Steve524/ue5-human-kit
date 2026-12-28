@@ -106,7 +106,7 @@ def test_nearest_place():
 
 
 # --- Person files -------------------------------------------------------------------------------------------------------------------------
-GOOD = dict(source="'" + "a1" * 16 + "'", head="dict(eyes=((1, 2), (3, 4)), cut=((1, 2), (3, 4)), hairy=lambda c, sat, X, Y, Z: c < .3, hair=((.1,) * 3, (.2,) * 3, .1))", body="dict(gender=0)")
+GOOD = dict(source="'" + "a1" * 16 + "'", face="dict(seed=3)", body="dict(gender=0)")
 
 
 def written(folder, name="ann", **more):
@@ -124,9 +124,8 @@ def test_every_garment_is_complete(tmp_path):
             assert {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
-@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(skin="'fair'"), dict(head=GOOD["head"][:-1] + ", tail=True)"), dict(head=GOOD["head"][:-1] + ", gloss=True)"), dict(head=GOOD["head"][:-1] + ", comb=.5)"),
-                                    dict(head=GOOD["head"][:-1] + ", waste=3)"), dict(mud="'lots'"), dict(shirt_colour="'red'"), dict(shirt_colour="(1, 2)"), dict(body="dict(gender=0, race='asian')"), dict(body="dict(gender='woman')"), dict(body="None"), dict(slack="dict(shirt='loose')"), dict(shape="{'x': 'big'}"),
-                                    dict(shirt_colour="('r', 'g', 'b')"), dict(head=GOOD["head"][:-1] + ", moves=[1, 2])"), dict(head=GOOD["head"][:-1] + ", moves=[((0, 0), (0, 0, 0), (1, 1, 1))])")))
+@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(skin="'fair'"), dict(marks="dict(eyes=((1, 2), (3, 4)), waste=3)"),
+                                    dict(mud="'lots'"), dict(shirt_colour="'red'"), dict(shirt_colour="(1, 2)"), dict(body="dict(gender=0, race='asian')"), dict(body="dict(gender='woman')"), dict(body="None"), dict(slack="dict(shirt='loose')"), dict(shape="{'x': 'big'}"), dict(shirt_colour="('r', 'g', 'b')")))
 def test_a_wrong_file_is_refused_in_one_sentence(tmp_path, change):
     with pytest.raises(person.Wrong) as e:
         person.load(written(tmp_path, **change))
@@ -138,17 +137,17 @@ OPEN = dict(source=GOOD["source"], face="dict(seed=3)", body="dict(gender=1)")
 
 
 def opened(folder, **more):
-    return written(folder, **{**dict(source=None, head=None), **OPEN, **more})
+    return written(folder, **{**dict(source=None), **OPEN, **more})
 
 
-def test_an_open_head_is_told_from_the_old_kind(tmp_path):
+def test_an_open_person_is_read(tmp_path):
     _, spec = person.load(opened(tmp_path, eyes="dict(colour=(.1, .1, .1))", hair="dict(style='side', beard='full')"))
     assert spec["face"]["seed"] == 3 and spec["face"]["apart"] == .0322 and spec["marks"] is None and "head" not in spec
     assert "beard" in spec["hair"]
     _, spec = person.load(opened(tmp_path, source=None, skin="'old_african_female'", body="dict(gender=0)"))
     assert spec["skin"] == "system/skins/old_african_female" and "source" not in spec and spec["face"]["apart"] == .0312
-    _, spec = person.load(written(tmp_path))
-    assert "head" in spec and "face" not in spec
+    with pytest.raises(person.Wrong, match="first version"):
+        person.load(written(tmp_path, face=None, head="dict(turn=(0, 0, 0))"))
 
 
 @pytest.mark.parametrize("change", (dict(face="dict()"), dict(face=None), dict(face="dict(seed=-1)"), dict(face="dict(seed=1, own=2)"), dict(face="dict(seed=1, nose_width=40)"), dict(face="dict(seed=1, nose=1)"), dict(face="dict(seed=1, apart=.06)"),
@@ -181,7 +180,7 @@ KIT = dict(glasses=dict(pack="glasses01", piece="g", where="nose"), sunglasses=d
 
 
 def meta(folder, **more):
-    return written(folder, **{**dict(source=None, head=None), **META, **more})
+    return written(folder, **{**dict(source=None), **META, **more})
 
 
 def test_a_metahuman_goes_to_blender_and_to_unreal_as_each_needs_it(tmp_path):
@@ -240,7 +239,7 @@ def test_the_route_is_metahuman_unless_they_have_people_of_the_old_kind(tmp_path
     assert human.route({}) == "metahuman" and human.route(dict(route="open")) == "open"
     written(tmp_path, "old")
     assert human.route({}) == "open" and human.route(dict(route="metahuman")) == "metahuman"
-    written(tmp_path, "new", source=None, head=None, **META)
+    written(tmp_path, "new", source=None, **META)
     assert human.route({}) == "metahuman" and human.is_meta(str(tmp_path / "new.py")) and not human.is_meta(str(tmp_path / "old.py"))
 
 
@@ -410,14 +409,11 @@ def test_a_hole_in_the_clothes_fails():
         assert not found["ok"] and "[21, -8, 127]" in found["says"]
 
 
-def test_the_template_and_the_example_are_understood(tmp_path):
-    path = tmp_path / "ann.py"
-    path.write_text(human.META.format(who="ann", preset="Ada", grooms="G", person="P", looks="L"), encoding="utf-8")
-    assert person.load(str(path))[1]["preset"] == "Ada"
-    path.write_text(human.TEMPLATE.format(who="ann", uid="a1" * 16, name="n", author="a", licence="CC0"), encoding="utf-8")
-    person.load(str(path))
-    for f in glob.glob(os.path.join(SKILL, "people", "**", "*.py"), recursive=True):
-        person.load(f)
+def test_what_new_writes_is_understood(tmp_path):
+    for n, skin in enumerate(('skin = "old_asian_male"', 'source = "' + "a1" * 16 + '"')):
+        path = tmp_path / f"ann{n}.py"
+        path.write_text(human.OPEN.format(who="ann", skin=skin), encoding="utf-8")
+        assert person.load(str(path))[1]["face"]["seed"] == 1 and not re.search(r"[A-Za-z]:[\\/]|/Users/", path.read_text(encoding="utf-8"))
 
 
 # --- What comes from outside --------------------------------------------------------------------------------------------------------------
@@ -451,10 +447,11 @@ def test_a_licence_that_forbids_a_changed_copy_is_refused(tmp_path, monkeypatch,
 
 @pytest.mark.parametrize("licence, author, fine", (("CC-BY", "Ann", True), ("CC BY 4.0", "Ann", True), ("CC_by", "Ann", True), ("CC0", "", True), ("CC-BY", "", False), ("CC-BY", "unknown", False), ("CC-BY-NC", "Ann", False), ("CC BY-ND", "Ann", False), ("AGPL3", "Ann", False), ("", "Ann", False)))
 def test_credits_pass_only_free_pieces_with_a_maker(tmp_path, licence, author, fine):
-    os.makedirs(tmp_path / "sources" / "s"), os.makedirs(tmp_path / "packs" / "p" / "packs")
+    os.makedirs(tmp_path / "sources" / "s"), os.makedirs(tmp_path / "packs" / "p" / "packs"), os.makedirs(tmp_path / "ict")
+    (tmp_path / "ict" / "CREDITS.md").write_text("# Credits\n* Kit Maker\n"), (tmp_path / "ict" / "LICENSE").write_text("MIT License")
     (tmp_path / "sources" / "s" / "source.json").write_text(json.dumps(dict(name="N", author="Head Maker", licence="CC Attribution", url="http://u")))
     (tmp_path / "packs" / "p" / "packs" / "p.json").write_text(json.dumps(dict(x_shirt=dict(author=author, license=licence, source="http://s"))))
-    lines, lacking = human.credits(dict(assets=str(tmp_path)), "s", [("p", "x_shirt"), ("p", "y_shoes")])
+    lines, lacking = human.open_credits(dict(assets=str(tmp_path)), dict(source="s", packs=[("p", "x_shirt"), ("p", "y_shoes")]))
     assert "Head Maker" in "".join(lines) and "p/y_shoes" in lacking and ("p/x_shirt" not in lacking) == fine and (author in "".join(lines) or not fine)
 
 

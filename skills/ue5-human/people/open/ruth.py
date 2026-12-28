@@ -9,4 +9,4 @@ hair = dict(style="bob", melanin=.35, redness=.2, white=.85)
 body = dict(gender=0, age=.86, muscle=.4, weight=.58, height=.46, proportions=.45, race=(0, 0, 1))
 shirt, shirt_colour = "sweater", (.16, .22, .24)
 trousers, trousers_colour = "twill", (.05, .05, .055)
-shoes = "flats"
+shoes = "ballet_flats"

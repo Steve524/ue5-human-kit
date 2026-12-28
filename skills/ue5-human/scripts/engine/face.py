@@ -85,22 +85,6 @@ def pictures_of(folder, material):
     return out
 
 
-def own_eyes(found):
-    """The middle of the front of each eyeball, left then right, from meshes that are called so; or None."""
-    at = []
-    for o in found:
-        n = o.name.lower()
-        if any(k in n for k in ("sclera", "eye", "iris")) and not any(k in n for k in ("cornea", "lash", "brow", "lid", "wet", "tear")):
-            q = places(o).astype(float)
-            at.append((np.ptp(q, 0).max(), np.array(((q[:, 0].min() + q[:, 0].max()) / 2, q[:, 1].min(), (q[:, 2].min() + q[:, 2].max()) / 2))))
-    wide = max((w for w, _ in at), default=0)
-    at = [c for w, c in at if w > .7 * wide]
-    if len(at) < 2:
-        return None
-    at.sort(key=lambda c: -c[0])
-    return np.array((at[0], at[-1]))
-
-
 def from_sketchfab(folder, marks):
     if marks:    # a whole figure, stood upright by its marks
         src = sources.load(folder, marks["turn"])
@@ -137,7 +121,7 @@ def from_sketchfab(folder, marks):
     for o in found:
         o.parent = None
         o.matrix_world = Matrix()
-    pupils = own_eyes(found)
+    pupils = sources.own_eyes(found)
     if pupils is None:
         raise SystemExit("STOP: this source has no eyes of its own to go by. Give the file marks: turn, and eyes read off marks_front.jpg")
     src = max(found, key=lambda o: np.prod(np.ptp(places(o), axis=0)))
