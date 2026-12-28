@@ -54,6 +54,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
 - Torn open at the armpit or between the legs: one point of the cloth went with a limb and the next with another, 3 cm became 34 in a run. There the weights pass over along 12 cm of the cloth. Where a heavy person's limbs touch, cloth keeps clear of its own limb only, from the first step on, and its faces there have to be narrower than the fold.
 - The check said PASS and the game showed holes between the legs: the poses it counted in were tamer than Unreal's own walk and run. Two moments of each now are in `poses.py`. Look at the very frames that were played.
+- Where the legs part is where the skin runs across the middle, not the lowest skin at the middle: on people whose thighs touch that lies 5 cm lower, and cloth pushed off both thighs at once stays where it is.
 - Cloth that is let out for skin nobody sees, inside a bent knee, shows as a lump once the leg is straight.
 - Collars in strips and a shirt back under the skin: not the shirt's fault. Stood as the mannequin, the body had a hump, because `spine_05` lies 7 cm higher in the mannequin. The back goes there by its two ends, not joint by joint. Draw the body itself after every step before you mend the clothes.
 - Cloth that is outside the skin is inside again once it has been subdivided. Lift the fine mesh too: cloth that starts inside stays inside.

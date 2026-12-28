@@ -127,13 +127,21 @@ def in_leg(w, names):
     return np.sign(np.round(left - right, 3))
 
 
-def limbs(p, skin, w=None, names=None):
+def parting(p, tri):
+    """How high the legs of a body part: the lowest place where its skin runs across the middle. Thighs that touch there lie at the middle too, but each is a skin of its own."""
+    x, tall = p[tri, 0], p[:, 2].max()
+    low, high = np.full(len(p), np.inf), np.full(len(p), -np.inf)
+    np.minimum.at(low, tri, x.min(1, keepdims=True))
+    np.maximum.at(high, tri, x.max(1, keepdims=True))
+    across = (low < -.002 * tall) & (high > .002 * tall) & (abs(p[:, 0]) < .006 * tall) & (p[:, 2] > .35 * tall)
+    return float(p[across, 2].min())
+
+
+def limbs(p, split, w=None, names=None):
     """Which skin a point of cloth belongs to, as regions() names them: 1 the left leg, -1 the right, below where the two part, and 2 an arm. Else 0. Where limbs touch, the
     nearest skin is often another limb's, and thighs press over the middle, so what the cloth goes with counts first (w: its weights), and then where it lies."""
-    tall = skin[:, 2].max()
-    middle = (abs(skin[:, 0]) < .004 * tall) & (skin[:, 2] > .35 * tall)
     side = np.sign(p[:, 0]) if w is None else np.where(in_leg(w, names), in_leg(w, names), np.sign(p[:, 0]))
-    out = np.where(p[:, 2] < skin[middle, 2].min(), side, 0).astype(int)
+    out = np.where(p[:, 2] < split, side, 0).astype(int)
     return out if w is None else np.where((out == 0) & (in_arm(w, names) > .5), 2, out)
 
 
@@ -216,6 +224,8 @@ class Meta:
         p = np.einsum("vb,bij,vj->vi", s.w, s.moved, np.c_[s.rest, np.ones(len(s.rest))])[:, :3]
         s.flesh.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         s.flesh.data.update()
+        s.split = parting(p, triangles(s.flesh)[0])
+        print("META legs part at", round(s.split, 3), "m")
         s.parts = regions(p, triangles(s.flesh)[0], s.w, s.names)
         s.clear = trees(p, s.parts)
         s.body.hide_set(True)
@@ -259,7 +269,7 @@ class Meta:
 
     def limb(s, o):
         """limbs(), for a garment or a body as it stands here."""
-        return limbs(places(o), places(s.flesh), *pulls(o))
+        return limbs(places(o), s.split, *pulls(o))
 
     def follow(s, o):
         """Where a garment comes to on this body: every point goes as what is near it on MakeHuman's went, on its own limb."""
@@ -361,7 +371,7 @@ class Meta:
     def own(s, p, w, names):
         """The bones that points beside this skin go with. Right on it: exactly those of the skin there, or it comes through where a limb bends. Further out a mean of
         what is near. It asks its own limb only: see limbs()."""
-        side = limbs(p, places(s.flesh), w, names)
+        side = limbs(p, s.split, w, names)
         out = s.beside(p, side)
         left, right = legs(w, names)    # trousers hang lower between the legs than the body ends there: that part goes with both, or it is torn in two
         share = np.where(side == 1, right, left) / np.maximum(left + right, 1e-6)
@@ -525,6 +535,7 @@ class Dressed:
         s.part, s.kind = part, part[s.cloth[:, 0]]
         s.p, s.q = places(body).astype(float), places(worn).astype(float)
         s.wp, s.wq = s.pulls(body), s.pulls(worn)
+        s.split = parting(s.p, s.skin)
         s.stood = {k: s.bend(s.p, s.wp, m) for k, m in s.moves.items()}
         s.ways = {k: normals(p, s.skin) for k, p in s.stood.items()}
         # Who lies under something: cloth before them, or already behind.
@@ -653,7 +664,7 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
     rest = d.q.copy()
-    side, clear = limbs(d.q, d.p, d.wq, d.names), trees(d.p, regions(d.p, d.skin, d.wp, d.names))
+    side, clear = limbs(d.q, d.split, d.wq, d.names), trees(d.p, regions(d.p, d.skin, d.wp, d.names))
     ways = np.array([clear[k].find_nearest(Vector(v))[1] for v, k in zip(d.q, side)])
     hidden = np.concatenate([d.under[1, 0], d.under[0, 1]])    # a waistband under a shirt, or the tail in the trousers
     free = np.ones(len(d.q), bool)
