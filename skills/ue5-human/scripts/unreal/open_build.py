@@ -572,7 +572,7 @@ def main():
             meshes[n.capitalize()] = m
     step("meshes")
     layers = {k: (unreal.SkeletalMeshComponent, dict(skeletal_mesh_asset=m)) for k, m in meshes.items()}
-    parts = [p for p in HAIRY if there(f"{WHO}_{p}.abc") and (QUALITY == "high" or there(f"{WHO}_{p}_cards.fbx"))]    # light brows are those of the skin's picture: a few strands would cost as much as a head of them
+    parts = [p for p in HAIRY if there(f"{WHO}_{p}.abc") and (QUALITY == "high" or p == "brows" or there(f"{WHO}_{p}_cards.fbx"))]    # brows are a few strands at any quality; a shaved head is its scalp
     for p in parts:
         groom = grown(p, hair.get(p, hair.get("hair", {})))
         layers[HAIRY[p]] = (unreal.GroomComponent, dict(groom_asset=groom, binding_asset=bound(groom, meshes["Body"]), cast_shadow=p != "brows"))    # so few hairs throw no shadow, only grain
