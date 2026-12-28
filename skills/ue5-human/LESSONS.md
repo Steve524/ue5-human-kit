@@ -49,6 +49,26 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Loose jeans creased all over like crushed paper: cloth that resists being pushed together as much as being pulled buckles everywhere. It keeps a fiftieth (`SQUEEZE` in `cloth.py`). Tune cloth on loose clothes; tight ones hide it.
 - A thick sole stood under the floor, because the ankle's height is the mannequin's: the shoe is pressed flat from 4.5 cm down.
 
+**Clothes on a MetaHuman**
+- Its skin hangs on twist and corrective bones that the game moves, hardly on the limbs' own. Cloth right on the skin needs exactly the weights of the triangle under it, or knees come through.
+- Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
+- Torn open at the armpit or between the legs: one point of the cloth went with a limb and the next with another, 3 cm became 34 in a run. There the weights pass over along 12 cm of the cloth. Where a heavy person's limbs touch, cloth keeps clear of its own limb only, from the first step on, and its faces there have to be narrower than the fold.
+- The check said PASS and the game showed holes between the legs: the poses it counted in were tamer than Unreal's own walk and run. Two moments of each now are in `poses.py`. Look at the very frames that were played.
+- Holes at the armpit and a flap at the fly of somebody who just stands: the standing pose was not among those counted. `sight()` now looks from all round as an eye does, for bare skin, the inside of cloth, and trousers folded over themselves. Points of skin alone do not tell a hole.
+- Trousers are two legs only where they go in between them. Pushed apart in front they fold over themselves: a dark pocket at the fly.
+- A pale diamond on a shirt was one face of 0.06 cm2, turned over: it spoils the light on every face it touches. Cloth that was pushed is spread along itself, but only in folds, or the pattern runs in waves.
+- Lines like worms on the cloth were drawn: a crease along the level lines of a noise. A ridge under the chest is cloth that clings to the ribs; real cloth spans them, so it is ironed.
+- A swirl behind the armpit of somebody who runs, like torn cloth, was in the normal map and not in the mesh: the fine cloth had crumpled where the arm hung, and the swing drew that picture open. Folds are not painted into an armpit or between the legs (`calm`). Look at shape and picture apart before you move a point.
+- Where the legs part is where the skin runs across the middle, not the lowest skin at the middle: on people whose thighs touch that lies 5 cm lower, and cloth pushed off both thighs at once stays where it is.
+- Cloth that is let out for skin nobody sees, inside a bent knee, shows as a lump once the leg is straight.
+- Collars in strips and a shirt back under the skin: not the shirt's fault. Stood as the mannequin, the body had a hump, because `spine_05` lies 7 cm higher in the mannequin. The back goes there by its two ends, not joint by joint. Draw the body itself after every step before you mend the clothes.
+- Cloth that is outside the skin is inside again once it has been subdivided. Lift the fine mesh too: cloth that starts inside stays inside.
+- A shirt that puffs out round the hips as if over a cushion hung over a waistband that is cut away later. It hangs over the body padded with what stays, in one closed surface: a hem catches on any loose edge there.
+- Its feet are larger: a shoe is made over them like on a last, and the cuffs give way to the shoe, never the shoe to the cuffs.
+- Skin at the knee from afar: Unreal thins cloth as it rests, where a knee is flat, and takes away the points it bends by. Its settings for what is important do nothing. `bLockColorBounaries` works: points whose neighbour has another vertex colour stay, so the front of the knees is marked in blue. Only that: with elbows, shoulders and thighs held as well, too few points were left for the rest, and far more skin came through.
+- Boots under trousers come through at the calf: what stands inside the leg is cut away.
+- `export_geometry` needs a window: in a commandlet the editor crashes. Use the hidden editor.
+
 **Head**
 - A seam between a new head and the old neck: no blending hides it. Lay a neck of our own on the body down into the collar, fill head and neck as one solid (voxel remesh) and bake one texture over both.
 - A second mouth or chin shows through the new one: the body's own was left standing. `gone` in `head.py` must take it.
