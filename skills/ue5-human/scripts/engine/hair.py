@@ -27,17 +27,17 @@ MARKS = dict(
 
 # Lengths in centimetres on a head of middle size. way: how it is led (see Flow). top, side: how long it is up there and just over the ears. low: at its lowest edge.
 # lift: how far the outermost hair stands off the skull. hug: how strongly falling hair is drawn to the neck. cut: ends so far below the chin. count: strands. points: of each strand.
-# clump: how much locks draw together at their ends. curl: (radius, one turn's length). stray: share of hairs that go their own way. part: how far to their left the parting lies.
+# clump: how much locks draw together at their ends. sway: how far locks go their own way, sideways. tuck: how much the ends turn in. frame: how much shorter it is round the face. curl: (radius, one turn's length). stray: share of hairs that go their own way. part: how far to their left the parting lies.
 # ears: "free" keeps the hair off them.
 STYLES = dict(
     side=dict(way="across", top=8.5, side=2.6, low=.7, lift=2.0, part=3.6, clump=.55, count=46000, points=26, ears="free", stray=.02),
     back=dict(way="back", top=11.5, side=5.0, low=1.0, lift=1.7, clump=.6, count=46000, points=28, ears="free", stray=.015),
-    tied=dict(way="knot", top=20, side=20, low=20, lift=.6, tail=25, clump=.45, count=46000, points=44, ears="free", stray=.012),
-    bob=dict(way="fall", top=40, side=40, low=40, lift=1.6, hug=.55, cut=.2, part=1.2, clump=.5, count=52000, points=40, stray=.006),
-    long=dict(way="fall", top=70, side=70, low=70, lift=1.45, hug=.6, cut=19, part=.6, clump=.5, count=52000, points=52, stray=.006),
-    wavy=dict(way="fall", top=72, side=72, low=72, lift=1.5, hug=.45, cut=17, part=1.6, clump=.72, curl=(.85, 7.5), count=52000, points=60, stray=.02),
-    curls=dict(way="curl", top=6.2, side=3.4, low=1.4, lift=3.0, clump=.8, curl=(.48, 1.9), count=42000, points=44, ears="free", stray=.03),
-    afro=dict(way="out", top=4.6, side=3.6, low=1.2, lift=4.5, clump=.35, curl=(.20, .75), count=56000, points=40, ears="free", stray=.02),
+    tied=dict(way="knot", top=20, side=20, low=20, lift=.6, tail=25, clump=.5, sway=.55, count=46000, points=48, ears="free", stray=.03),
+    bob=dict(way="fall", top=40, side=40, low=40, lift=1.35, hug=.55, cut=.2, part=1.2, clump=.55, sway=1., tuck=1., frame=1.6, count=56000, points=44, stray=.035),
+    long=dict(way="fall", top=70, side=70, low=70, lift=1.25, hug=.6, cut=19, part=.6, clump=.6, sway=1.1, tuck=.25, frame=7, count=56000, points=56, stray=.035),
+    wavy=dict(way="fall", top=72, side=72, low=72, lift=1.5, hug=.45, cut=17, part=1.6, clump=.72, sway=1.2, tuck=.3, frame=6, curl=(.85, 7.5), count=56000, points=60, stray=.035),
+    curls=dict(way="curl", top=6.2, side=3.4, low=1.4, lift=3.0, clump=.85, sway=.35, curl=(.48, 1.9), count=42000, points=44, ears="free", stray=.03),
+    afro=dict(way="out", top=4.6, side=3.6, low=1.2, lift=4.5, clump=.35, sway=.4, curl=(.20, .75), count=56000, points=40, ears="free", stray=.02),
     buzz=dict(way="stand", top=.55, side=.38, low=.16, lift=2.0, clump=0, count=80000, points=6, ears="free", stray=0),
 )
 BEARDS = dict(
@@ -48,9 +48,9 @@ BEARDS = dict(
 )
 # high: how far the arch rises over the marked line. thick: at its widest. tail: how thick its outer end still is.
 BROWS = dict(
-    straight=dict(high=0, thick=.95, tail=.40, count=1100, length=.85),
-    arched=dict(high=.10, thick=.82, tail=.30, count=1000, length=.75),
-    full=dict(high=.05, thick=1.10, tail=.40, count=1300, length=1.0),
+    straight=dict(high=0, thick=.95, tail=.40, count=1900, length=.85),
+    arched=dict(high=.10, thick=.88, tail=.30, count=1800, length=.75),
+    full=dict(high=.05, thick=1.15, tail=.42, count=2500, length=1.0),
 )
 DYE = dict(melanin=.72, redness=.5, white=0)    # each 0 to 1: how dark, how red, how many of the strands have gone white
 OPTIONS = dict(length=1, volume=1, part=None, recede=None)    # length and volume: times the style's own. part: centimetres to their left. recede: 0 to 1, how far the temples have gone back
@@ -65,13 +65,15 @@ def wanted(hair, man=False):
     out = {}
     for part, said, table in (("hair", top, STYLES), ("beard", hair.get("beard"), BEARDS), ("brows", hair.get("brows", "straight" if man else "arched"), BROWS)):
         said = dict(style=said) if isinstance(said, str) else said
+        if said is not None and not isinstance(said, dict):
+            raise ValueError(f"{part} = {said!r} has to be the name of a style, a dict, or None. Styles: {', '.join(table)}")
         if said is None or said.get("style") is None and part == "hair":
             if said and set(said) - set(DYE) - {"style"}:
                 raise ValueError(f"{part} has {', '.join(sorted(set(said) - set(DYE) - {'style'}))} but no style")
             out[part] = None
             continue
-        if not isinstance(said, dict) or said.get("style") not in table:
-            raise ValueError(f"{part}: {said.get('style') if isinstance(said, dict) else said!r} is no style here. Choose from: {', '.join(table)}")
+        if said.get("style") not in table:
+            raise ValueError(f"{part}: {said.get('style')} is no style here. Choose from: {', '.join(table)}")
         known = {**DYE, **(OPTIONS if part == "hair" else dict(length=1, volume=1))}
         for k, v in said.items():
             if k != "style" and k not in known:

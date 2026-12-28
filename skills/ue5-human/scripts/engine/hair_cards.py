@@ -243,7 +243,7 @@ def main(out, who, head, room, grown, want, about):
     for k in grown:
         about[k]["cards"] = 0
         colour = dye(want[k]["melanin"], want[k]["redness"])
-        about[k]["scalp_colour"] = [round(float(c), 4) for c in .45 * (colour * (1 - want[k]["white"]) + .5 * want[k]["white"])]    # linear light, to paint the scalp with
+        about[k]["scalp_colour"] = [round(float(c), 4) for c in .28 * (colour * (1 - want[k]["white"]) + .5 * want[k]["white"])]    # linear light, to paint the scalp with
     if not parts:
         return
     room.map = room.skin

@@ -175,7 +175,7 @@ def skin(g):
     fine = g.code(PORES, 3, UV=(uv, ""), At=(g.node("WorldPosition"), ""), T=(sheet, ""), Size=(number(g, "PoresSize", 1.1), ""))
     scalp, which = g.picture("Scalp", plain("scalp"), "masks"), g.colour("ScalpWhich", (1, 0, 0, 0))
     grows = g.code("return saturate(dot(S,W.rgb))*A;", 1, S=(scalp, "RGB"), W=(which, ""), A=(number(g, "ScalpDark", .75), ""))
-    g.out(g.code("return lerp(C*T*lerp(1,.86+.14*P.b,D),H,G*(.72+.28*P.b));", 3, C=(c, "RGB"), T=(tint, ""), P=(fine, ""), D=(number(g, "PoresDark", .6), ""), H=(dye, ""), G=(grows, "")), "BASE_COLOR")
+    g.out(g.code("return lerp(C*T*lerp(1,.86+.14*P.b,D),H,min(G*(.72+.28*P.b),1));", 3, C=(c, "RGB"), T=(tint, ""), P=(fine, ""), D=(number(g, "PoresDark", .6), ""), H=(dye, ""), G=(grows, "")), "BASE_COLOR")
     g.out(g.code("return normalize(float3(N.xy/max(N.z,.2)+(P.rg-.5)*2*D,1));", 3, N=(n, "RGB"), P=(fine, ""), D=(number(g, "PoresDeep", .5), "")), "NORMAL")
     g.out(g.code("return saturate(K.r*R+(1-P.b)*.10+G*.2);", 1, K=(k, "RGB"), R=(number(g, "Rough", 1.), ""), P=(fine, ""), G=(grows, "")), "ROUGHNESS")
     g.out(g.code("return S*K.b*(.55+.45*P.b)*(1-.6*G);", 1, S=(number(g, "Shine", .42), ""), K=(k, "RGB"), P=(fine, ""), G=(grows, "")), "SPECULAR")
@@ -222,12 +222,14 @@ def tresses(g):
     """Hair: every strand a little lighter or darker than the next, some of them white, darker at the root."""
     a, own = g.node("HairAttributes"), g.node("HairColor")
     melanin, redness, white = number(g, "Melanin", .6), number(g, "Redness", .5), number(g, "White", 0.)
-    g.link(g.code("return saturate(M+(S-.5)*V);", 1, M=(melanin, ""), S=(a, "Seed"), V=(number(g, "Uneven", .22), "")), "", own, "Melanin")
+    # neighbours have a tone in common, or a head of hair looks like one sheet: soft noise over the place each strand grows from
+    lock = g.code("float2 p=U*float2(70,70),i=floor(p),f=frac(p);f=f*f*(3-2*f);\n#define H(q) frac(sin(dot(q,float2(127.1,311.7)))*43758.5453)\nreturn lerp(lerp(H(i),H(i+float2(1,0)),f.x),lerp(H(i+float2(0,1)),H(i+1),f.x),f.y)-.5;", 1, U=(a, "Root UV"))
+    g.link(g.code("return saturate(M+(S-.5)*V+K*V*1.1);", 1, M=(melanin, ""), S=(a, "Seed"), V=(number(g, "Uneven", .22), ""), K=(lock, "")), "", own, "Melanin")
     g.link(g.code("return saturate(R*(.8+.4*frac(S*7.3)));", 1, R=(redness, ""), S=(a, "Seed")), "", own, "Redness")
-    g.out(g.code("return lerp(C*lerp(.72,1,smoothstep(0,.25,L)),float3(.30,.28,.26),step(frac(S*13.7+.31),W));", 3, C=(own, ""), S=(a, "Seed"), W=(white, ""), L=(a, "U")), "BASE_COLOR")
-    g.out(g.code("return R+(S-.5)*.08;", 1, R=(number(g, "Rough", .38), ""), S=(a, "Seed")), "ROUGHNESS")
-    g.out(number(g, "Shine", .5), "SPECULAR")
-    g.out(number(g, "Scatter", .6), "METALLIC")    # in hair this pin is how much light goes from strand to strand
+    g.out(g.code("return lerp(C*lerp(.55,1,smoothstep(0,.35,L)),float3(.25,.235,.22),step(frac(S*13.7+.31),W));", 3, C=(own, ""), S=(a, "Seed"), W=(white, ""), L=(a, "U")), "BASE_COLOR")
+    g.out(g.code("return R+(S-.5)*.08;", 1, R=(number(g, "Rough", .42), ""), S=(a, "Seed")), "ROUGHNESS")
+    g.out(number(g, "Shine", .3), "SPECULAR")
+    g.out(number(g, "Scatter", .3), "METALLIC")    # in hair this pin is how much light goes from strand to strand
 
 
 def locks(g):
@@ -298,7 +300,7 @@ def wear(said, hair):
                 a.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
                 maps["Scalp"] = keep(a)
                 colours["ScalpColour"] = (*dye(hair.get("hair", {})), 1)
-                numbers["ScalpDark"] = 1.3 if hair.get("hair", {}).get("style") == "buzz" else .75    # nothing but short hair there: no skin shows between it
+                numbers["ScalpDark"] = 1.3 if hair.get("hair", {}).get("style") == "buzz" else 1.12    # nothing but short hair there: no skin shows between it
                 colours["ScalpWhich"] = (0, 1, 0, 0) if slot == "back" else (1, 0, 0, 0)
             return worn(slot, parent("M_OpenSkin"), maps, colours, numbers)
         if slot in ("mouth", "teeth", "eye"):
@@ -384,7 +386,7 @@ def tones(said):
     """The person file's melanin as Blender shows it. Unreal lets less light through many hairs, and with the same number brown comes out nearly black; black stays black."""
     out = {k.capitalize(): float(said.get(k, v)) for k, v in dict(melanin=.6, redness=.5, white=0).items()}
     m = out["Melanin"]
-    return dict(out, Melanin=1 - max(1 - m, .0001) ** (THROUGH + (1 - THROUGH) * m ** 4))
+    return dict(out, Redness=out["Redness"] ** min(1, .7 + .6 * max(m - .55, 0)), Melanin=1 - max(1 - m, .0001) ** (THROUGH + (1 - THROUGH) * m ** 4))    # and red a little olive
 
 
 def strand_material(part, said):
@@ -420,7 +422,7 @@ def grown(part, said):
     for g in groom.get_editor_property("hair_groups_rendering"):
         g.import_text(f'(MaterialSlotName="{part}")')    # Python knows no such property, but this does
         s = g.get_editor_property("geometry_settings")
-        for k, v in dict(hair_width_override=True, hair_width=HAIR_WIDTH[part], hair_root_scale=1., hair_tip_scale=.3).items():
+        for k, v in dict(hair_width_override=False, hair_root_scale=1., hair_tip_scale=1.).items():
             s.set_editor_property(k, v)
         g.set_editor_property("geometry_settings", s)
         s = g.get_editor_property("advanced_settings")

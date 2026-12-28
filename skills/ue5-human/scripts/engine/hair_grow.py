@@ -53,6 +53,10 @@ class Head:
         s.up = np.array((s.P[CHIN][2], lobe[2], top[2], s.marks["brow"][0][3][2], hair[0][0][2], crown))
         s.of = np.array((-7.6, -2.1, 3.5, 6.15, 10.6, CROWN))
 
+        u = s.own(s.P[:11248])
+        flap = (np.abs(u[:, 1]) < 2.6) & (np.abs(u[:, 2] - .8) < 3.6)
+        s.ears = [np.abs(u[flap & (u[:, 0] * side > 0), 0]).max() for side in (1, -1)]    # how far the left and the right one stand off
+
     def own(s, q):
         """Places in the middling head's centimetres: x from the middle to their left, y back from the ears, z by the head's own heights."""
         z = np.interp(q[..., 2], s.up, s.of)
@@ -123,12 +127,18 @@ def along(q, line):
 
 class Room:
     """How far every place near the head is from what hair rests on, below 0 inside it, and which way leads out."""
-    def __init__(s, head, worn, floor):
+    def __init__(s, head, worn, floor, over_ears=False):
+        P_ = head.P
+        if over_ears:    # hair lays them flat, and is not held off by them
+            u = head.own(head.P)
+            flap = ramp(np.abs(u[:, 0]), 7.2, 7.7) * (np.abs(u[:, 1]) < 3.4) * (np.abs(u[:, 2] - .8) < 4)
+            P_ = head.P.copy()
+            P_[:, 0] -= flap * np.sign(u[:, 0]) * np.maximum(np.abs(u[:, 0]) - 7.6, 0) * .85 * head.cm
         s.lo = np.array((head.mid - .27, head.ear_y - .27, floor - .02))
         s.n = np.ceil((np.array((head.mid + .27, head.ear_y + .27, head.up[-1] + .09)) - s.lo) / CELL).astype(int) + 1
         at = np.stack(np.meshgrid(*(np.arange(k) for k in s.n), indexing="ij"), -1).reshape(-1, 3) * CELL + s.lo
         d, s.skin = np.full(len(at), 9.), None
-        for P, T, cloth in [(head.P, head.T, False)] + sorted(worn, key=lambda w: w[2]):
+        for P, T, cloth in [(P_, head.T, False)] + sorted(worn, key=lambda w: w[2]):
             if cloth and s.skin is None:
                 s.skin = s.sheet(d)
             N, _ = turns(P, T)
@@ -231,7 +241,7 @@ def locks(p, many, side, g):
 class Flow:
     """Which way hair wants to go, for each way of wearing it. Told where a point is (u, in the head's own centimetres), how far it has grown and which way is out."""
     def __init__(s, st, p, side):
-        s.st, s.p, s.side, s.keen = st, p, side, 0    # p: the roots, in the head's own centimetres
+        s.st, s.p, s.side, s.keen, s.inner, s.ear = st, p, side, 0, 0, 9.1    # p: the roots, in the head's own centimetres
         s.front = np.arctan2(np.abs(p[:, 0]), -(p[:, 1] + 1)) < 1.62    # of falling hair, what comes down before the shoulder
 
     def across(s, u, n, far):
@@ -245,11 +255,13 @@ class Flow:
     def fall(s, u, n, far):
         flat = np.clip(n[:, 2], 0, 1)
         o = np.stack([s.side * 1.25 * flat, .22 * flat, -1.1 + .3 * flat], 1)
-        face = ramp(u[:, 1], -4.6, -6.6) * ramp(u[:, 2], 12.5, 9.5) * ramp(u[:, 2], -8, -5)    # off the face, to its sides
-        o[:, 1] += 2 * face
-        o[:, 0] += s.side * .6 * face
-        ear = ramp(u[:, 2], 11.5, 8) * ramp(u[:, 2], 0, 2.5) * ramp(u[:, 1], -4, -1.5) * ramp(u[:, 1], 5, 2)    # out over the ears in good time
-        o[:, 0] += s.side * np.clip((np.interp(u[:, 2], (2, 11), (9.8, 8.7)) - np.abs(u[:, 0])) * .3, 0, .5) * ear
+        low = ramp(u[:, 2], 12.5, 9) * ramp(u[:, 2], -10, -7)
+        face = np.maximum(ramp(u[:, 1], -6.4, -8.6), ramp(u[:, 1], -4.5, -6) * ramp(np.abs(u[:, 0]), 6.6, 5.4)) * low    # beside the face, not over the eyes
+        o[:, 1] += 1.5 * face
+        o[:, 0] += s.side * .9 * face
+        beside = ramp(u[:, 2], 11, 8.5) * ramp(u[:, 2], -4, -1) * ramp(u[:, 1], -6.5, -4) * ramp(u[:, 1], 7, 4)    # one smooth line past temple and ear, so that it does not wrap round either
+        line = s.ear - s.inner + np.interp(u[:, 2], (-4, 0, 4, 10), (-.6, .15, .4, -.1))
+        o[:, 0] += s.side * np.clip((line - np.abs(u[:, 0])) * .35, -.35, .45) * beside
         neck = ramp(u[:, 2], 1.5, -6)    # a little in, under the ears
         o[:, 0] += np.clip((s.side * (6.9 + s.keen) - u[:, 0]) * .16, -.42, .42) * neck * (np.abs(u[:, 0]) > 5) * s.st["hug"] * 1.6
         if s.st["cut"] > 8:    # then in two streams: before the shoulders, and down the back
@@ -260,6 +272,9 @@ class Flow:
             o[:, 1] += np.clip((y - u[:, 1]) * .2, -.9, .9) * below * ramp(u[:, 2], -24, -16)
         else:
             o[:, 1] += np.clip((6.2 - u[:, 1]) * .1, -.35, 0) * neck
+            under = s.st["tuck"] * ramp(u[:, 2], -2.5, -7)    # the ends turn in
+            o[:, 0] -= s.side * .55 * under * ramp(np.abs(u[:, 0]), 5, 6.5)
+            o[:, 1] -= .5 * under * ramp(u[:, 1], 4.5, 6.5)
         return o
 
     def curl(s, u, n, far):
@@ -290,6 +305,8 @@ def led(head, room, st, p, nr, L, side, g):
     flow.keen = g.normal(0, .9, n)
     top = ramp(own[:, 2], 5, 10.5)
     deep = g.random(n) ** .6
+    flow.inner = 1.1 * (1 - deep)
+    flow.ear = np.where(side > 0, *(head.ears[i].clip(8.7, 10.2) for i in (0, 1)))    # how far theirs stand off, left and right
     lift = st["lift"] * cm * (1 if st["way"] in ("fall", "curl", "out", "beard") else .25 + .75 * top) * np.minimum(1, L / cm / 2.5) * (.12 + .88 * deep)
     lead = locks(p, max(150, n // 90), side, g)
     flow.front = flow.front[lead]
@@ -300,14 +317,19 @@ def led(head, room, st, p, nr, L, side, g):
     stiff = np.exp(-ds / (.018 if L.max() > .1 else .012))[:, None]
     q, X, gone = p + nr * .0002, [p], np.zeros(n)
     dist, out = np.zeros(n), nr.copy()
-    d = unit(nr * .8 + unit(way(own, nr, gone)))
+    d = unit(nr * (1.5 if st["way"] == "fall" else .8) + unit(way(own, nr, gone)))
     hug = st.get("hug", .6)
     loose = st["way"] in ("curl", "out", "stand", "beard")
     for _ in range(steps - 1):
         o = unit(way(head.own(q), out, gone / cm)) + lean
-        want = .0004 + lift * (1 - np.exp(-gone / (2.2 * cm)))
+        if st["way"] == "fall":    # a narrow parting, and from there up so slowly that both sides make one round head
+            want = .0004 + lift * (1 - .25 * np.exp(-gone / (.4 * cm)) - .75 * np.exp(-gone / (4.5 * cm)))
+        else:
+            want = .0004 + lift * (1 - .3 * np.exp(-gone / (.8 * cm)) - .7 * np.exp(-gone / ((3.4 if st.get("part") else 2.4) * cm)))
         if st["way"] == "fall":
-            want = want * (1 - .42 * np.clip(out[:, 2], 0, 1))    # round, not square: flatter on top than at the sides
+            u = head.own(q)    # round, not square: highest over the crown, flat before it and over the ears
+            over = np.clip(1 - ((u[:, 0] - st["part"]) / 7) ** 2, 0, 1)
+            want = want * (.62 + over * (.10 + .30 * np.exp(-((u[:, 1] - 1.5) / 5) ** 2)) * ramp(u[:, 2], 9, 13))
         if st["way"] in ("across", "back"):
             want = want * (.38 + .62 * np.clip(out[:, 2], 0, 1))    # flatter on the sides than on top
         if not loose:
@@ -375,6 +397,7 @@ def tied(head, room, st, p, nr, side, g):
     wide = np.interp(t, (0, .06, .3, .75, 1), (.75, 1.2, 2.5, 2.3, 1.1)) * cm
     many = 90
     lock = g.integers(0, many, n)
+    lock_first = np.array([np.argmax(lock == k) for k in range(many)])
     r, a = np.sqrt(g.random(many)), g.uniform(0, 2 * np.pi, many)
     at = np.stack([np.cos(a) * r, np.sin(a) * r], 1)[lock] * .8 + g.normal(0, .15, (n, 2))
     turn = g.normal(0, .25, many)[lock][:, None] * t[None]
@@ -384,7 +407,14 @@ def tied(head, room, st, p, nr, side, g):
     hang += (np.sin(t[None] * g.uniform(3, 7, many)[lock][:, None] + a[lock][:, None]) * t * .007)[..., None] * one[None]
     m = st["points"]
     head_part = even(X, 18, there / (X.shape[1] - 1))
-    tail_part = even(hang, m - 17, 1 - .42 * g.random(n) ** .9 * (.5 + g.random(many)[lock]))
+    tail_part = even(hang, m - 17, (1 - .30 * g.random(n) ** .7 * (.4 + g.random(n))) * g.uniform(.72, 1, many)[lock])
+    # over the skull it lies in combed locks, and the tail is of single ones too
+    own_side, own_lead = side[keep], locks(X[:, 0], n // 90, side[keep], g)
+    woven_ = woven(room, head_part, dict(st, sway=.5), X[:, 0], own_lead, own_side, g)
+    gone = np.linspace(0, 1, 18)[None, :, None]
+    head_part = room.out(head_part + (woven_ - head_part) * ramp(gone, 0, .2) * ramp(gone, 1, .75), .0006 * np.minimum(1, np.arange(18)[None] / 4))
+    loose = woven(room, tail_part, dict(st, sway=1.5), tail_part[:, 4], lock_first[lock], np.ones(n), g)
+    tail_part = tail_part + (loose - tail_part) * ramp(np.linspace(0, 1, m - 17)[None, :, None], .04, .3)
     whole = np.concatenate([head_part[:, :-1], tail_part], 1)
     for _ in range(2):    # round where they meet
         whole[:, 15:21] = whole[:, 15:21] * .5 + (whole[:, 14:20] + whole[:, 16:22]) * .25
@@ -398,8 +428,47 @@ def tied(head, room, st, p, nr, side, g):
     return whole, keep, ring
 
 
-def finish(head, room, st, X, p, L, lead, side, deep, g):
-    """Curls, locks, small unrest and the cut."""
+def woven(room, X, st, p, lead, side, g):
+    """Locks of three sizes: large ones, those within them, and the few hairs that stick together. Each lot goes its own way, higher or lower, so that they part and cross."""
+    n, m, _ = X.shape
+    s = np.linspace(0, 1, m)[None] * np.linalg.norm(np.diff(X, axis=1), axis=2).sum(1)[:, None]
+    t = np.linspace(0, 1, m)[None, :, None]
+    long = np.minimum(s[:, -1], .30)    # of short hair everything here is small
+    _, out = room.at(X)
+    T = unit(np.gradient(X, axis=1))
+    wide = unit(np.cross(T, out))
+    own = g.random(n) < .12    # these leave their lock
+    for many, far, deep_, pull in ((n // 900, .0050, .0030, .25), (n // 150, .0034, .0024, .75), (n // 22, .0014, .0010, .9)):
+        to = lead if "curl" in st and many == n // 150 else locks(p, max(many, 12), side, g)    # hairs of one curl stay together
+        turn = lambda lo, hi: g.uniform(lo, hi, n)[to][:, None]
+        grown_ = ramp(s / np.maximum(long[:, None], .02), .05, .9) * (long[:, None] / .2) ** .7
+        bend = np.sin(s / turn(.045, .13) * 3 + turn(0, 6.28)) - np.sin(turn(0, 6.28)) * .3
+        loose = np.where(own, 1.7, 1.)[:, None]
+        X = X + (wide * bend[..., None] * turn(.3, 1.5)[..., None] * far + out * turn(-1, 1.2)[..., None] * deep_) * (grown_ * loose * st.get("sway", .8))[..., None]
+        lead_ = X[to]
+        apart = np.linalg.norm(lead_ - X, axis=2, keepdims=True)
+        draw = st["clump"] * pull * turn(.35, 1.25)[..., None] * ramp(t, .05, .95) ** .8 * ramp(apart, .035, .016)
+        X = X + (lead_ - X) * np.where(own[:, None, None], draw * .15, np.clip(draw, 0, .92))
+    return X
+
+
+def loosened(head, room, X, st, p, thin, g):
+    """Loose hairs over the whole, most of them at the crown: shorter, thinner and off the rest."""
+    n, m, _ = X.shape
+    t = np.linspace(0, 1, m)[None, :, None]
+    wild = np.nonzero(g.random(n) < st["stray"] * (1 + 1.5 * (head.own(p)[:, 2] > 11)))[0]
+    if len(wild):
+        Y = even(X[wild], m, g.uniform(.25, .95, len(wild)))
+        _, out = room.at(Y)
+        far = np.linalg.norm(np.diff(Y, axis=1), axis=2).sum(1)[:, None, None]
+        off = unit(out + g.normal(0, .7, (len(wild), 1, 3))) * g.gamma(1.5, .04, (len(wild), 1, 1)) * np.minimum(far, .12) * t ** 1.4
+        X[wild] = Y + off + g.normal(0, .012, (len(wild), 1, 3)) * far.clip(0, .12) * np.sin(t * g.uniform(3, 9, (len(wild), 1, 1))) * 3
+        thin[wild] *= .6
+    return X
+
+
+def finish(head, room, st, X, p, lead, side, thin, g):
+    """Curls, locks, small unrest, the cut and the loose hairs. Those get thinner in `thin`."""
     n, m, _ = X.shape
     cm = head.cm
     s = np.linspace(0, 1, m)[None] * np.linalg.norm(np.diff(X, axis=1), axis=2).sum(1)[:, None]
@@ -415,21 +484,27 @@ def finish(head, room, st, X, p, L, lead, side, deep, g):
         X = X + (np.cos(phase) * size)[..., None] * a + (np.sin(phase) * size)[..., None] * b
         X[:, 0] = p
     if st["clump"]:
-        to = X[lead]
-        far = np.linalg.norm(to - X, axis=2, keepdims=True)
-        pull = st["clump"] * g.uniform(.45, 1.25, n)[lead][:, None, None] * ramp(t, .08, 1.) ** .8 * ramp(far, .05, .025)
-        X = X + (to - X) * np.clip(pull, 0, .94)
+        X = woven(room, X, st, p, lead, side, g)
     rough = g.normal(0, 1, (n, 1, 3)) * np.sin(t * g.uniform(2, 7, (n, 1, 1)) + g.uniform(0, 6.3, (n, 1, 1))) * np.minimum(s[..., None] * .03, .0011)
-    wild = (g.random(n) < st["stray"])[:, None, None]
-    X = X + (rough + wild * unit(g.normal(0, 1, (n, 1, 3))) * t ** 1.5 * np.minimum(.16 * s[..., None], .012)) * ramp(t, 0, .2)
+    X = X + rough * ramp(t, 0, .2)
+    if st["way"] == "fall":    # what lies outside goes over the ear, however far that stands off
+        v, ear = head.own(X), np.where(side > 0, *head.ears)[:, None]
+        there = (np.abs(v[..., 2] - .9) < 3.2) & (np.abs(v[..., 1] - .2) < 3)
+        lacks = np.maximum((ear + .05 + .4 * g.random((n, 1)) - np.abs(v[..., 0])) * there, 0).max(1)    # the whole hair moves by what it lacks there, less and less away from the ear
+        round_ = np.exp(-((v[..., 2] - 1.5) / 5) ** 2 * np.where(v[..., 2] > 1.5, .8, .5))
+        X[..., 0] += (side * np.minimum(lacks, 1.6) * (g.random(n) < .75))[:, None] * round_ * cm
     if "cut" in st:
         level = head.P[CHIN][2] - st["cut"] * cm
         curve = (X[:, :, 0] - head.mid) ** 2 * (.9 if st["cut"] > 8 else .15)    # long hair is cut in a bow, a bob nearly straight
-        line = level + curve.clip(0, .03) + (g.normal(0, .0035, n) + g.normal(0, .006, n)[lead] - np.abs(g.normal(0, .03, n)) * (st["cut"] > 8))[:, None]
+        uneven = g.normal(0, .003, n) + g.normal(0, .0065, n)[lead] + .035 * (g.random(n) < .22) * g.random(n) - np.abs(g.normal(0, .025, n)) * (st["cut"] > 8)
+        u = head.own(p)
+        uneven += st["frame"] * cm * ramp(u[:, 1], -3.5, -7.5) * g.uniform(.3, 1.2, n)[lead]
+        line = level + curve.clip(0, .03) + uneven[:, None]
         if st["cut"] <= 8:    # what grows at the nape is cut shorter, so that it does not stand out over the collar
             line = line + (.024 * ramp(head.own(p)[:, 2], 1.5, -3) * (head.own(p)[:, 1] > 1))[:, None]
         under = X[:, :, 2] < line
         X = even(X, m, np.where(under.any(1), np.maximum(np.argmax(under, 1), 1), m - 1) / (m - 1))
+    X = loosened(head, room, X, st, p, thin, g)
     s = np.linspace(0, 1, m)[None]
     return room.out(X, np.minimum(.0011, s * .02) + .0004 * s)
 
@@ -446,11 +521,13 @@ def hair(head, room, st, opt, g):
     def parted(q):
         """Centimetres to their left of the parting, which runs from the hairline to the crown."""
         u = head.own(q)
-        return u[:, 0] - part * np.interp(u[:, 1], (-9, 1, 5), (1, .8, .25))
+        line = np.stack([u[:, 1] * 0, u[:, 1], u[:, 1] * 0], 1)    # nobody draws it with a ruler
+        return u[:, 0] - part * np.interp(u[:, 1], (-9, 1, 5), (1, .8, .25)) - (noise(line, 2.6, seed, 2) - .5) * 1.1
+    seed = int(g.integers(1, 9999))
     split_ = part or st["way"] == "fall"
-    crowd = (lambda q: .6 + .4 * np.exp(-(parted(q) / .5) ** 2)) if split_ else None    # a parting shows its skin: more hairs there
+    crowd = (lambda q: .42 + .58 * np.exp(-(parted(q) / .8) ** 2)) if split_ else None    # a parting shows its skin: more hairs there
     p, tri, edge, nr, w = roots(head, area, st["count"], g, crowd=crowd)
-    side = np.where((parted(p) if split_ else head.own(p)[:, 0]) + g.normal(0, .25, len(p)) > 0, 1., -1.)
+    side = np.where((parted(p) if split_ else head.own(p)[:, 0]) + g.normal(0, .34, len(p)) > 0, 1., -1.)
     u = head.own(p)
     L = np.interp(u[:, 2], (-4.5, 0, 3.8, 7, 10.5), (st["low"], (st["low"] + st["side"]) / 2, st["side"], st["side"] * 1.15 if st["top"] > st["side"] * 1.6 else st["side"], st["top"])) * opt["length"]
     if st["way"] in ("curl", "out"):    # short at the edge, so that it does not stand out over the face
@@ -470,13 +547,16 @@ def hair(head, room, st, opt, g):
         fine = np.nonzero(baby)[0]
         lying = dict(st, way="back", lift=.25, points=st["points"])
         Y, lead, deep = led(head, room, lying, p[fine], nr[fine], L[fine], side[fine], g)
+        slim = np.ones(len(X))
+        X = loosened(head, room, X, st, p[long], slim, g)
+        thin[long] *= slim
         X = room.out(np.concatenate([X, Y]), .0004 * np.minimum(1, np.arange(st["points"])[None] / 3))
         pick = np.concatenate([long, fine])
         X, extra = np.concatenate([X, ring]), g.choice(long, len(ring))
         pick = np.concatenate([pick, extra])
         return X, dict(tri=tri[pick], w=w[pick], thin=thin[pick], lead=np.arange(len(X)), area=area, joint=(len(long), 17))
     X, lead, deep = led(head, room, st, p, nr, L, side, g)
-    X = finish(head, room, st, X, p, L, lead, side, deep, g)
+    X = finish(head, room, st, X, p, lead, side, thin, g)
     if st.get("ears") == "free":    # and what still came down on them is cut off there, above and behind
         v = head.own(X)
         on = (np.abs(v[..., 0]) > 7.2) & (np.abs(v[..., 1] - .4) < 2.6) & (v[..., 2] < 4.9) & (u[:, 2] > 5.1)[:, None]
@@ -507,8 +587,9 @@ def beard(head, room, st, opt, g):
     if st.get("only") or lip.any():    # over the lips it is trimmed
         L = np.where(lip, np.minimum(L, .0025 + 1.6 * np.abs(head.off(p, head.marks["mouth"], np.zeros((0, 2)))) + .006 * (np.abs(u[:, 0]) > 1.6)), L)
     X, lead, deep = led(head, room, st, p, nr, L, side, g)
-    X = room.trimmed(finish(head, room, st, X, p, L, lead, side, deep, g))
-    return X, dict(tri=tri, w=w, thin=np.where(edge < .004, .8, 1.15), lead=lead, area=area)
+    thin = np.where(edge < .004, .75, 1.)
+    X = room.trimmed(finish(head, room, st, X, p, lead, side, thin, g))
+    return X, dict(tri=tri, w=w, thin=thin, lead=lead, area=area)
 
 
 def painted(head, line, picture):
@@ -537,10 +618,10 @@ def brows(head, room, st, opt, g, picture=None):
         line[:, 2] = np.polynomial.Polynomial.fit(t, line[:, 2], 3)(t)    # one clean arch
         lines.append(line)
         n = st["count"] // 2
-        t = g.beta(1.05, 1.25, n)
+        t = g.beta(.95, 1.3, n)
         arch = st["high"] * np.exp(-((t - .64) / .2) ** 2) * cm
         v = np.clip(g.normal(0, .42, n), -1, 1)
-        thick = st["thick"] * opt["volume"] * np.interp(t, (0, .12, .45, .7, 1), (.62, .95, 1, .8, st["tail"])) * cm / 2
+        thick = st["thick"] * opt["volume"] * np.interp(t, (0, .07, .4, .7, 1), (.72, 1, 1, .78, st["tail"])) * cm / 2
         at = lambda t: np.stack([np.interp(t, np.linspace(0, 1, 60), line[:, j]) for j in range(3)], 1)
         c, along_ = at(t), unit(at(np.minimum(t + .03, 1)) - at(np.maximum(t - .03, 0)))
         tri, w, _ = nearest(head.P.astype(np.float32), head.T, (c + np.array((0, 0, 1)) * (v * thick + arch)[:, None]).astype(np.float32))
@@ -550,7 +631,7 @@ def brows(head, room, st, opt, g, picture=None):
         across *= np.sign(across[:, 2:])
         # they stand up by the nose, lie outward along the arch, and the upper ones lean down to the lower ones
         rise = np.interp(t, (0, .10, .3, .7, 1), (1.5, 1.0, .5, .12, -.05)) - v * np.interp(t, (0, .2, .5, 1), (.05, .3, .55, .35))
-        d = unit(along_ + across * rise[:, None] + g.normal(0, .10, (n, 3)))
+        d = unit(along_ + across * rise[:, None] + g.normal(0, .12, (n, 3)) + across * (g.normal(0, .34, n) * np.interp(t, (0, .35, 1), (1, .55, .3)))[:, None])    # no two the same way, least of all by the nose
         L = st["length"] * opt["length"] * g.uniform(.55, 1.1, n) * np.interp(t, (0, .2, .8, 1), (.8, 1, .85, .6)) * cm
         s = np.linspace(0, 1, 7)[None, :, None]
         bend = along_ * .45 - across * v[:, None] * .15
@@ -591,7 +672,7 @@ def worn(out, who, head, floor):
     return got
 
 
-WIDE = dict(hair=.0085, beard=.0105, brows=.0095)    # centimetres across a strand
+WIDE = dict(hair=.011, beard=.010, brows=.0065)    # centimetres across a strand
 
 
 def width(X, thin, part):
@@ -634,7 +715,7 @@ def main(given):
     style = STYLES[want["hair"]["style"]] if want["hair"] else {}
     deep = {"fall": style.get("cut", 0) + 10, "knot": style.get("tail", 0) + 4}.get(style.get("way"), 12)
     floor = head.P[CHIN][2] - deep * head.cm * (want["hair"]["length"] if want["hair"] else 1)
-    room = Room(head, worn(out, who, head, floor), floor)
+    room = Room(head, worn(out, who, head, floor), floor, style.get("way") == "fall")
     print(f"MAP {time.time() - began:.1f} s, a head of {head.cm * 100:.3f}")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     grown, about = {}, {}

@@ -29,7 +29,7 @@ def test_bald_with_a_beard():
 
 
 @pytest.mark.parametrize("said, says", [(dict(style="mullet"), "no style here"), (dict(style="bob", melanin=2), "between 0 and 1"), (dict(style="bob", colour=1), "does not know colour"),
-                                        (dict(style="side", beard="bob"), "no style here"), (dict(style="bob", length=5), "between .3 and 2"), ("bob", "has to be a dict"), (dict(part=2), "no style")])
+                                        (dict(style="side", beard="bob"), "no style here"), (dict(style="bob", length=5), "between .3 and 2"), ("bob", "has to be a dict"), (dict(style="side", beard=4), "name of a style"), (dict(style="side", brows=["full"]), "name of a style"), (dict(part=2), "no style")])
 def test_wrong(said, says):
     with pytest.raises(ValueError, match=says):
         hair.wanted(said)
