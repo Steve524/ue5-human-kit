@@ -203,7 +203,7 @@ def test_the_route_is_metahuman_unless_they_have_people_of_the_old_kind(tmp_path
 
 
 def test_init_remembers_and_does_not_ask(tmp_path, monkeypatch):
-    for k, v in dict(HUMANS=str(tmp_path), SETTINGS=str(tmp_path / "settings.json"), find_blender=lambda said: __file__, find_unreal=lambda said: str(tmp_path), editor=lambda u: u, presets=lambda have: ["Ada"], lacks=lambda have: ([], {})).items():
+    for k, v in dict(HUMANS=str(tmp_path), SETTINGS=str(tmp_path / "settings.json"), find_blender=lambda said: __file__, find_unreal=lambda said: str(tmp_path), editor=lambda u: u, presets=lambda have: ["Ada"], lacks=lambda have, kind=None: ([], {})).items():
         monkeypatch.setattr(human, k, v)
     monkeypatch.chdir(tmp_path)
     os.makedirs(tmp_path / "assets" / "blender" / "extensions" / "x" / "mpfb"), (tmp_path / "assets" / "skeleton.fbx").write_text("")
@@ -335,7 +335,7 @@ def test_a_refused_import_changes_nothing_in_the_project(tmp_path, monkeypatch, 
     os.makedirs(game / "Content" / "Humans" / "ann"), os.makedirs(humans / "ann"), os.makedirs(tmp_path / "Engine" / "Build")
     (tmp_path / "Engine" / "Build" / "Build.version").write_text(json.dumps(dict(MajorVersion=5, MinorVersion=9)))
     (game / "Game.uproject").write_text("{}"), (game / "Content" / "Humans" / "ann" / "BP_ann.uasset").write_text("mine")
-    for k, v in dict(HUMANS=str(humans), SETTINGS=str(humans / "settings.json"), WORKSHOP=str(humans / "workshop"), lacks=lambda have: (["LiveLink"], {}) if why == "lacking" else ([], {}), stamps_meta=lambda *a: dict(checked="new" if why == "unchecked" else "old"), unreal=lambda *a, **k: pytest.fail("Unreal was started")).items():
+    for k, v in dict(HUMANS=str(humans), SETTINGS=str(humans / "settings.json"), WORKSHOP=str(humans / "workshop"), lacks=lambda have, kind=None: (["LiveLink"], {}) if why == "lacking" else ([], {}), stamps_meta=lambda *a: dict(checked="new" if why == "unchecked" else "old"), unreal=lambda *a, **k: pytest.fail("Unreal was started")).items():
         monkeypatch.setattr(human, k, v)
     meta(humans)
     for name, what in {"settings.json": dict(project=str(game / "Game.uproject"), unreal=str(tmp_path)), "ann/ann_said.json": {}, "ann/built.json": dict(checked="old"), "ann/measured.json": [dict(what="layers", ok=why != "failed")], "ann/ann_unreal.json": dict(files=["/Game/Humans/ann/BP_ann"])}.items():
