@@ -30,14 +30,15 @@ MANNEQUIN = "/Game/Characters/Mannequins"
 VERSION = "1"    # of the parent materials here: raise it when their graphs change
 HAIRY = dict(hair="Hair", beard="Beard", brows="Brows")    # file: component
 LEVELS = 4
-SHARES = (1., .5, .25, .1)    # of the triangles, at each level
+SHARES = dict(high=(1., .5, .25, .1), light=(.4, .5, .25, .12))[QUALITY]    # of the triangles, at each level; for light people the later ones are shares of the first. Never by leaving a level out: hair is bound to each by its number
 SIZES = (1., .45, .2, .08)    # of the screen's height, where each level begins
 # Strands: (share of them, how much thicker) at the levels before cards take over
 STRANDS = ((1., 1.), (.5, 1.5))
-THROUGH = .42    # see tones()
+THROUGH = dict(strands=.42, cards=1.)    # see tones()
 HAIR_WIDTH = dict(hair=.011, beard=.010, brows=.008)    # centimetres. A real one has .007; these stand for more than there are
 
 tools, lib, mel = unreal.AssetToolsHelpers.get_asset_tools(), unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
+SCRIPTS = hasattr(unreal.BlueprintEditorLibrary, "create_node_from_reference") and not os.environ.get("HUMAN_WHOLE")    # from 5.9 on Python can write a blueprint's graph
 edit = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
 
 
@@ -212,16 +213,17 @@ def tresses(g, cards=False):
     a, own = g.node("HairAttributes"), g.node("HairColor")
     melanin, redness, white = number(g, "Melanin", .6), number(g, "Redness", .5), number(g, "White", 0.)
     if cards:
+        g.out(g.node("Constant3Vector", constant=unreal.LinearColor(0, 1, 0, 1)), "NORMAL")    # for hair this pin is the way a strand runs: down the picture
         c = g.picture("Colour", plain("colour"), "colour")
         seed = g.code("return saturate(dot(C,float3(.3,.6,.1))*1.6);", 1, C=(c, "RGB"))    # the picture's light and dark strands
         need(mel.connect_material_property(c, "A", unreal.MaterialProperty.MP_OPACITY_MASK), "no link to the cards' picture")
-        along = g.node("Constant", r=.5)
+        along, depth = g.node("Constant", r=.5), g.code("return lerp(.35,1,S);", 1, S=(seed, ""))
         s, l = (seed, ""), (along, "")
     else:
-        s, l = (a, "Seed"), (a, "U")
+        s, l, depth = (a, "Seed"), (a, "U"), g.node("Constant", r=1.)
     g.link(g.code("return saturate(M+(S-.5)*V);", 1, M=(melanin, ""), S=s, V=(number(g, "Uneven", .22), "")), "", own, "Melanin")
     g.link(g.code("return saturate(R*(.8+.4*frac(S*7.3)));", 1, R=(redness, ""), S=s), "", own, "Redness")
-    g.out(g.code("float w=step(frac(S*13.7+.31),W); return lerp(C*lerp(.72,1,smoothstep(0,.25,L)),float3(.62,.60,.57),w);", 3, C=(own, ""), S=s, W=(white, ""), L=l), "BASE_COLOR")
+    g.out(g.code("float w=step(frac(S*13.7+.31),W); return lerp(C*lerp(.72,1,smoothstep(0,.25,L)),float3(.62,.60,.57),w)*P;", 3, C=(own, ""), S=s, W=(white, ""), L=l, P=(depth, "")), "BASE_COLOR")
     g.out(g.code("return R+(S-.5)*.08;", 1, R=(number(g, "Rough", .38), ""), S=s), "ROUGHNESS")
     g.out(number(g, "Shine", .5), "SPECULAR")
     g.out(number(g, "Scatter", .6), "METALLIC")    # in hair this pin is how much light goes from strand to strand
@@ -235,7 +237,7 @@ PARENTS = dict(
     M_OpenShade=(shade, dict(two_sided=True, blend_mode=BLEND.BLEND_TRANSLUCENT, shading_model=SHADING.MSM_UNLIT)),
     M_OpenLash=(lash, dict(blend_mode=BLEND.BLEND_TRANSLUCENT, two_sided=True, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)),
     M_OpenHair=(tresses, dict(shading_model=SHADING.MSM_HAIR, used_with_hair_strands=True)),
-    M_OpenCards=(lambda g: tresses(g, True), dict(shading_model=SHADING.MSM_HAIR, blend_mode=BLEND.BLEND_MASKED, two_sided=True, used_with_hair_cards=True)))
+    M_OpenCards=(lambda g: tresses(g, True), dict(shading_model=SHADING.MSM_HAIR, blend_mode=BLEND.BLEND_MASKED, two_sided=True, used_with_hair_strands=True)))
 
 
 def parent(name):
@@ -319,7 +321,7 @@ def cloth(said):
 
 def levels(morphs):
     """How meshes get coarser with distance. Faces go on moving at every level, and points that body.py marked by colour stay, or knees come through."""
-    name = "LOD_Body" if morphs else "LOD_Worn"
+    name = ("LOD_Body" if morphs else "LOD_Worn") + "_" + QUALITY
     path = f"{SHARED}/{name}_v{VERSION}"
     if not lib.does_asset_exist(path):
         how = unreal.DataAssetFactory()
@@ -353,18 +355,20 @@ def mesh(name, wears, morphs):
     for x in slots:
         x.set_editor_property("material_interface", wears(re.sub(r"[._]\d+$", "", str(x.material_slot_name))))
     quietly = unreal.PropertyAccessChangeNotifyMode.NEVER    # told of each change, Unreal builds the whole mesh again every time
-    for k, v in dict(materials=slots, lod_settings=levels(morphs), **({"physics_asset": body} if body else {}), **({"min_lod": unreal.PerPlatformInt(1)} if QUALITY == "light" else {})).items():
+    for k, v in dict(materials=slots, lod_settings=levels(morphs), **({"physics_asset": body} if body else {})).items():
         m.set_editor_property(k, v, quietly)
-    need(edit.regenerate_lod(m, LEVELS, True, False), f"Unreal made no lower levels of {name}")
+    if QUALITY == "light" and hasattr(edit, "set_lod_properties"):    # those settings leave the first level alone
+        edit.set_lod_properties(m, 0, {"ReductionSettings": f"(NumOfTrianglesPercentage={SHARES[0]},MaxBonesPerVertex=8,bLockColorBounaries=True,bRemapMorphTargets={morphs})"})
+    need(edit.regenerate_lod(m, LEVELS, True, QUALITY == "light"), f"Unreal made no lower levels of {name}")
     return keep(m)
 
 
 # --- hair --------------------------------------------------------------------------------------------------------------------------------
 
-def tones(said):
-    """The person file's melanin as Blender shows it. Unreal lets less light through many hairs, and with the same number they come out nearly black."""
+def tones(said, kind="strands"):
+    """The person file's melanin as Blender shows it. Unreal lets less light through many hairs, and with the same number they come out nearly black; cards do not shade each other so."""
     out = {k.capitalize(): float(said.get(k, v)) for k, v in dict(melanin=.6, redness=.5, white=0).items()}
-    return dict(out, Melanin=1 - max(1 - out["Melanin"], .0001) ** THROUGH)
+    return dict(out, Melanin=1 - max(1 - out["Melanin"], .0001) ** THROUGH[kind])
 
 
 def strand_material(part, said):
@@ -387,7 +391,7 @@ def grown(part, said):
     sheet = there(f"{name}_cards.fbx")
     kinds, override = unreal.GroomGeometryType, unreal.GroomOverrideType
     if sheet:
-        flat = cards(name, tones(said))
+        flat = cards(name, tones(said, "cards"))
     slots = [(part, strands)] + ([(part + "_cards", flat[1])] if sheet else [])
     listed = []
     for slot, m in slots:
@@ -498,7 +502,7 @@ def together(layers):
         c.set_editor_property("name", n)
         c.set_editor_property("sync_option", unreal.SyncOption.DRIVE if not out else unreal.SyncOption.PASSIVE)
         out.append(c)
-    return dict(components_to_sync=out, num_lo_ds=LEVELS, min_lod=0 if QUALITY == "high" else 1)
+    return dict(components_to_sync=out, num_lo_ds=LEVELS)
 
 
 def follow(bp, leader, others):
@@ -506,8 +510,6 @@ def follow(bp, leader, others):
     write = unreal.BlueprintEditorLibrary
     if not others:
         return
-    if not hasattr(write, "create_node_from_reference"):
-        raise RuntimeError("this Unreal is older than 5.9, whose Python cannot write a blueprint's graph")
     write.compile_blueprint(bp)    # its parts are known to the graph from here on
     graph = need(write.find_graph(bp, "UserConstructionScript"), "the blueprint has no construction script")
     entry = next(n for n in unreal.ObjectIterator(unreal.K2Node_FunctionEntry) if n.get_outer() == graph)
@@ -533,7 +535,7 @@ def costs(meshes, grooms):
 
 def cleared():
     """Takes the last build of this person away: a mesh that is imported over another is built five times as slowly, and hair stays bound to the old one."""
-    for name in (f"BP_{WHO}", *(f"{WHO}_{p}{x}" for p in HAIRY for x in ("_Binding", "", "_cards")), WHO, f"{WHO}_outfit"):
+    for name in (f"BP_{WHO}", *(f"{WHO}_{p}{x}" for p in HAIRY for x in ("_Binding", "", "_cards")), WHO, f"{WHO}_outfit", f"{WHO}_whole"):
         if lib.does_asset_exist(f"{HOME}/{name}"):
             lib.delete_asset(f"{HOME}/{name}")
 
@@ -547,11 +549,18 @@ def main():
         with open(f"{FROM}/{WHO}_hair.json", encoding="utf-8") as f:
             hair = json.load(f)
     wears = wear(said["body_is"], hair)
-    meshes = dict(Body=mesh(WHO, wears, True))
-    if there(f"{WHO}_outfit.fbx"):
+    dressed = there(f"{WHO}_outfit.fbx")
+    whole = dressed and not SCRIPTS    # nothing could make the clothes follow the body there: they come in one mesh with it, as slots that can be hidden
+    if whole:
+        need(there(f"{WHO}_whole.fbx"), f"this Unreal is older than 5.9 and needs {WHO}_whole.fbx, body and clothes in one")
+        say("this Unreal is older than 5.9: the clothes are slots of Body. Hide them with Show Material Section")
+    meshes = dict(Body=mesh(f"{WHO}_whole" if whole else WHO, wears, True))
+    if dressed and not whole:
         meshes["Outfit"] = mesh(f"{WHO}_outfit", wears, False)
     accessories = said.get("person", said).get("accessories")
-    if accessories:
+    if accessories and not SCRIPTS:
+        say("this Unreal is older than 5.9: no accessories")
+    elif accessories:
         import meta_accessories
         for n, m in meta_accessories.bring(WHO, dict(accessories=accessories), FROM, need(lib.load_asset(MANNEQUIN + "/Meshes/SK_Mannequin"), "no mannequin")).items():
             meshes[n.capitalize()] = m
