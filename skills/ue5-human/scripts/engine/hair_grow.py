@@ -2,6 +2,7 @@
 import json
 import os
 import time
+import zlib
 
 import bpy
 import numpy as np
@@ -293,7 +294,7 @@ def led(head, room, st, p, nr, L, side, g):
     lead = locks(p, max(150, n // 90), side, g)
     flow.front = flow.front[lead]
     flow.keen = flow.keen * .4 + flow.keen[lead]
-    lean = unit(g.normal(0, 1, (n, 3)))[lead] * .16 + g.normal(0, .05, (n, 3))
+    lean = unit(g.normal(0, 1, (n, 3)))[lead] * (.07 if st["way"] == "fall" else .16) + g.normal(0, .05, (n, 3))
     steps = max(m, int(np.ceil(np.percentile(L, 98) / .006))) if L.max() > .1 else m
     ds = L / (steps - 1)
     stiff = np.exp(-ds / (.018 if L.max() > .1 else .012))[:, None]
@@ -383,7 +384,7 @@ def tied(head, room, st, p, nr, side, g):
     hang += (np.sin(t[None] * g.uniform(3, 7, many)[lock][:, None] + a[lock][:, None]) * t * .007)[..., None] * one[None]
     m = st["points"]
     head_part = even(X, 18, there / (X.shape[1] - 1))
-    tail_part = even(hang, m - 17, 1 - .38 * g.random(n) ** 1.6 * (.5 + g.random(many)[lock]))
+    tail_part = even(hang, m - 17, 1 - .42 * g.random(n) ** .9 * (.5 + g.random(many)[lock]))
     whole = np.concatenate([head_part[:, :-1], tail_part], 1)
     for _ in range(2):    # round where they meet
         whole[:, 15:21] = whole[:, 15:21] * .5 + (whole[:, 14:20] + whole[:, 16:22]) * .25
@@ -471,7 +472,6 @@ def hair(head, room, st, opt, g):
         Y, lead, deep = led(head, room, lying, p[fine], nr[fine], L[fine], side[fine], g)
         X = room.out(np.concatenate([X, Y]), .0004 * np.minimum(1, np.arange(st["points"])[None] / 3))
         pick = np.concatenate([long, fine])
-        ring = ring + 0
         X, extra = np.concatenate([X, ring]), g.choice(long, len(ring))
         pick = np.concatenate([pick, extra])
         return X, dict(tri=tri[pick], w=w[pick], thin=thin[pick], lead=np.arange(len(X)), area=area, joint=(len(long), 17))
@@ -646,13 +646,15 @@ def main(given):
             continue
         face = os.path.join(out, who + "_face_colour.png")
         more = dict(picture=load(face)[..., :3]) if part == "brows" and os.path.exists(face) else {}
-        X, more = grow(head, room, table[want[part]["style"]], want[part], np.random.default_rng(11 + i), **more)
+        X, more = grow(head, room, table[want[part]["style"]], want[part], np.random.default_rng((zlib.crc32(who.encode()), i)), **more)    # no two people have the same locks
         if not np.isfinite(X).all():
             raise SystemExit(f"STOP: {part} has strands that lead nowhere")
+        room.map = room.all if table[want[part]["style"]].get("way") in ("fall", "knot") else room.skin    # between neck and collar is not inside
+        deep = (room.at(X[:, 2:])[0] < -.001).mean()
         alembic(os.path.join(out, f"{who}_{part}.abc"), part, X, more, head)
         grown[part] = (X, more, table[want[part]["style"]])
         about[part] = {**{k: want[part][k] for k in ("style", "melanin", "redness", "white")}, "strands": len(X), "points": int(X.shape[1])}
-        print(f"GROWN {part} {want[part]['style']} {len(X)} strands, after {time.time() - began:.1f} s")
+        print(f"GROWN {part} {want[part]['style']} {len(X)} strands, {deep:.2%} of them inside skin or clothes, after {time.time() - began:.1f} s")
     import hair_cards    # which uses this file
     hair_cards.main(out, who, head, room, grown, want, about)
     with open(os.path.join(out, who + "_hair.json"), "w", encoding="utf-8") as f:
