@@ -28,7 +28,6 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 | A pale strip or scrap at a man's nape | The source's light collar is read as grey hair. Put the nape of `cut` higher, just inside the hair, and catch the rest with `waste` |
 | A torn tuft on the crown | It is in the source's shape, and nothing here mends it. Pick another source |
 | A beard | Let `hairy` take what is dark below the nose: `\| (Z < EYES[2] - .055)`, with a limit darker than the lips. Leave light stubble to the skin |
-| A sweater gives a man a bust | `knit`, `sweater` and `fisherman` are cut for women. Put him in `button_up`, `flannel` or `polo` |
 | The eyes look aside | `gaze=(r, g, b)` paints them anew, looking ahead, in that colour |
 | The source's collar, straps or earrings remain | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
 | Ragged scraps where long hair ends | `down=1.50`, so that it ends above the shoulders. Lower needs `drape=True` and `waste` for the source's clothes |
@@ -36,20 +35,17 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 | Teeth in the smile | Pick a source with a closed mouth. `close` can shut an open one, but its four curves have to be measured |
 | An older person looks thirty | `lines=True`, `age` past .7, paler `hair`, and `moves` that let cheeks and jaw hang: lines alone or shape alone are not enough |
 | Everybody has the same strong body | Give each their own `muscle`, `weight` and `shoulders`; `muscle` near 1 on every woman looks mannish |
-| A man past fifty has a bust under his shirt | `age` .74 rather than .84, `muscle` .60 |
 
 ## In the engine, if you change it
 
 **Cloth and body**
 - Cloth jitters on an uneven mesh: smooth the movement, not the result.
-- Skin pokes through cloth in a stride: hide what cloth always covers (`tidy`, vertex colour red above .97) and give skin just under cloth the cloth's own weights.
 - A fold from upper arm to ribs: never move the arm's own weights to the spine.
-- One looks through the waist: a low waistband ended below a short hem, and the skin behind it was hidden. `tidy` shows the skin there; `measure.py` looks for such holes.
 - Skin in wedges under a shirt's hem: deleting a point deletes its triangles, and large ones reached below the hem. Only points with no neighbour that stays may go.
 - Loose jeans creased all over like crushed paper: cloth that resists being pushed together as much as being pulled buckles everywhere. It keeps a fiftieth (`SQUEEZE` in `cloth.py`). Tune cloth on loose clothes; tight ones hide it.
 - A thick sole stood under the floor, because the ankle's height is the mannequin's: the shoe is pressed flat from 4.5 cm down.
 
-**Clothes on a MetaHuman**
+**Clothes on anybody** (`wear.py`: a MetaHuman's body and an open person's own are dressed alike)
 - Its skin hangs on twist and corrective bones that the game moves, hardly on the limbs' own. Cloth right on the skin needs exactly the weights of the triangle under it, or knees come through.
 - Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
 - Torn open at the armpit or between the legs: one point of the cloth went with a limb and the next with another, 3 cm became 34 in a run. There the weights pass over along 12 cm of the cloth. Where a heavy person's limbs touch, cloth keeps clear of its own limb only, from the first step on, and its faces there have to be narrower than the fold.
@@ -68,6 +64,14 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Skin at the knee from afar: Unreal thins cloth as it rests, where a knee is flat, and takes away the points it bends by. Its settings for what is important do nothing. `bLockColorBounaries` works: points whose neighbour has another vertex colour stay, so the front of the knees is marked in blue. Only that: with elbows, shoulders and thighs held as well, too few points were left for the rest, and far more skin came through.
 - Boots under trousers come through at the calf: what stands inside the leg is cut away.
 - `export_geometry` needs a window: in a commandlet the editor crashes. Use the hidden editor.
+
+**Clothes on an open person**
+- Bare skin between the legs in a run, though every point was under cloth: MakeHuman gives one point to one leg and its neighbour to the other, and the skin between them stood out like a web. The body's own weights are evened out before anything is hung on it (`even_pulls`).
+- A tee puffed up beside the neck: the skin there had been given to the collarbone and the shirt had not been told. What changes the body's weights changes the garments' too (`by_collarbone`).
+- A collar stood up on somebody who stands, for the sake of arms held straight up. That pose may lift cloth there by a centimetre at most (`COLLAR`).
+- A hem in jags: a close shirt hung with its hem behind the waistband. The hem goes outside the outermost cloth, looked for from outside, for a fly and a pocket lie over the rest.
+- A nipple stays after any smoothing over neighbours: the mesh is finest at the tip. The chest is laid on the surface that fits it a hand's breadth round (`plain` in `body.py`). A black blot between the legs was the same: a pocket of tiny faces, inside out, that spoiled the light round it.
+- Dark stripes on trousers, a fox on a sweater: they were in the garment's own photograph. `picture` and `bumps` in `person.py` say how much of it is kept.
 
 **Head**
 - A seam between a new head and the old neck: no blending of colours hides it. Sew the two together into one skin, points shared, and let the head take the body's colour there.

@@ -804,10 +804,10 @@ def judged(who, spec, quality, came, fit=None):
 
 def fits(fit, quality):
     skin = "seen" if quality == "light" else "skin"    # there the skin that nobody can see is cut away
-    through, most = {pose: x[skin] + x["clothes"] for pose, x in fit["poses"].items()}, round(fit["covered"] * .0025)
+    through, most = {pose: x[skin] + x["clothes"] for pose, x in fit["poses"].items()}, round((under := fit["covered"] + fit.get("covered_clothes", 0)) * .0025)    # skin and clothes under others are both counted
     worst = max(through, key=through.get)
     where = ", ".join(fit["poses"][worst]["where"])
-    return dict(what="clothes cover the skin", ok=through[worst] <= most, says=f"points that come through, of {fit['covered']}: " + "; ".join(f"{p} {n}" for p, n in through.items()) + f" (at most {most})" + (f"; in {worst} at {where}" if through[worst] > most else ""))
+    return dict(what="clothes cover the skin", ok=through[worst] <= most, says=f"points that come through, of {under} under something: " + "; ".join(f"{p} {n}" for p, n in through.items()) + f" (at most {most})" + (f"; in {worst} at {where}" if through[worst] > most else ""))
 
 
 HOLE = dict(skin=3, inside=3, folded=6)    # square centimetres in one place, from the side where most of it is seen

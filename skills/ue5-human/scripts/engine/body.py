@@ -1000,24 +1000,39 @@ def even_pulls(o, turns=10):
     hold(o, w)
 
 
-def plain_chest(o, man):
-    """No nipples, on the skin or through a shirt: a woman's chest as a plain top holds it, and a man's flat, for MakeHuman's comes to a point."""
+def fitted(p, tri, ids, axis, wide):
+    """Where points come to, moved along one axis (1 back, 2 up) on to the plane that fits what lies round them. Not the mean of their neighbours: MakeHuman's mesh is finest where it
+    has a tip or a pocket, so there that changes nothing."""
+    area, out = np.zeros(len(p)), p.copy()
+    np.add.at(area, tri, np.linalg.norm(np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]]), axis=1)[:, None])
+    near = np.nonzero(np.linalg.norm(p - p[ids].mean(0), axis=1) < .30)[0]
+    flat = [k for k in range(3) if k != axis]
+    for i in ids:
+        d = p[near] - p[i]
+        k = area[near] * np.exp(-(d ** 2).sum(1) / wide ** 2)
+        a = np.c_[np.ones(len(d)), d[:, flat]]
+        out[i, axis] += np.linalg.solve((a * k[:, None]).T @ a, (a * k[:, None]).T @ d[:, axis])[0]
+    return out
+
+
+def plain(o, man):
+    """No nipples, on the skin or through a shirt: a woman's chest as a plain top holds it, and a man's flat, for MakeHuman's comes to a point. And nothing between the legs."""
     uv, v = np.zeros((len(o.data.vertices), 2)), np.empty(len(o.data.loops), np.int32)
     o.data.loops.foreach_get("vertex_index", v)
     uv[v] = corners(o, "Old")
-    far, p, wide = np.min([np.hypot(*(uv - at).T) for at in paint.NIPPLES], 0), places(o), .050 if man else .024
-    tri, area = triangles(o)[0], np.zeros(len(p))
-    np.add.at(area, tri, np.linalg.norm(np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]]), axis=1)[:, None])
-    front, out = np.nonzero(far < .20)[0], p.copy()
-    for i in np.nonzero(far < .115)[0]:    # laid on the plane that fits what is round it, not on the mean of its neighbours: the mesh is so fine at the tip that that stays
-        d = p[front] - p[i]
-        k = area[front] * np.exp(-(d ** 2).sum(1) / wide ** 2) * (d[:, 0] * p[i, 0] > -p[i, 0] ** 2)
-        a = np.stack([np.ones(len(d)), d[:, 0], d[:, 2]], 1)
-        out[i, 1] += np.linalg.solve((a * k[:, None]).T @ a, (a * k[:, None]).T @ d[:, 1])[0]
-    k = paint.step(.110, .050, far) if man else paint.step(.080, .030, far)
-    p += (out - p) * k[:, None]
+    p, tri = places(o).astype(float), triangles(o)[0]
+    for at in paint.NIPPLES:
+        far = np.hypot(*(uv - at).T)
+        k = paint.step(.110, .050, far) if man else paint.step(.080, .030, far)
+        p += (fitted(p, tri, np.nonzero(k)[0], 1, .050 if man else .024) - p) * k[:, None]
+    far = np.linalg.norm((p - (0, FORK[0], FORK[1])) / (.035, .070, .030), axis=1)
+    k = paint.step(1, .6, far)
+    p += (fitted(p, tri, np.nonzero(k)[0], 2, .020) - p) * k[:, None]
     o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
     o.data.update()
+
+
+FORK = -.050, .846    # how far back and how high it is between the legs, in metres
 
 
 def finish_shirt(name, spec, shirt, wide):
@@ -1185,7 +1200,7 @@ def make(name, spec, humans, targets):
                 meta.shift(o)
             else:    # its shape is finished before anything is hung on it
                 even_pulls(o)
-                plain_chest(o, b["gender"] >= .5)
+                plain(o, b["gender"] >= .5)
                 was, (edge, half) = places(o), spec["shoulders"]
                 settle_shoulders(name, o, (edge, half - .010), skeleton, narrow)    # that is measured over a shirt
                 bare = o.copy()

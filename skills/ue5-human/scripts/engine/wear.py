@@ -20,6 +20,7 @@ DEEP = 4.    # and this far from there, if no look past the cloth reaches it, it
 UNDER = .1    # and one layer over another
 NEAR = 6.5    # and how far round a place that is let out the cloth goes along
 FOLD = 2.    # with other skin or cloth this near before it, skin is in a fold (an armpit, the back of a bent knee), where nobody sees it
+COLLAR = 1.5    # and as far as it may be let out at the shoulders of an open person
 SOLE = .005    # metres from the foot down to the ground: a foot's own sole is on the floor, so a shoe's goes that much below
 FIT = ("rest", "idle", "stride", "stride_on", "run", "run_on", "sit", "reach")    # reach: arms up
 
@@ -743,8 +744,6 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
             of_cloth = normals(d.bend(d.q, d.wq, move), d.cloth)
             for who, hits in d.look(pose, OVER, UNDER).items():
                 for i, f, far in hits:
-                    if pose == "reach" and who == "skin" and "narrow" in rig and d.p[i, 2] > 142:    # an open person's skin is left out under cloth: what bunches beside the neck there need not lift the collar of somebody who stands
-                        continue
                     much = min(step, far + .02)    # a single deep one is a ray gone astray: a little each turn
                     need[d.cloth[f]] = np.maximum(need[d.cloth[f]], much)
                     if pose == "reach":    # there an arm turns so far that its cloth, eased between arm and ribs, does not go along: seen in the pose, and turned back by what that does to the cloth
@@ -776,6 +775,8 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
         d.q = soft(d.q, edges, 2, .5, ~crotch)    # pressed flat every time, or it crumples in front
         off = d.q - rest
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
+        if "narrow" in rig:
+            far = np.where((d.part == 0) & (rest[:, 2] > 142), COLLAR, far)    # what bunches beside the neck when arms go straight up need not lift the collar of somebody who stands
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
     close = "narrow" in rig and outer == 0 and (d.kind == 0).any() and (d.kind == 1).any()
