@@ -1505,6 +1505,7 @@ def main():
         paint.save(OUT, name + "_hidden", meta.hide)
         with open(os.path.join(OUT, name + "_fit.json"), "w") as f:
             json.dump(meta.fit, f, indent=1)
+        print("META eye, standing:", {k: v["cm2"] for k, v in meta.fit["eye"]["idle"].items()})
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, name + "_body.blend"), copy=True)
 
 
