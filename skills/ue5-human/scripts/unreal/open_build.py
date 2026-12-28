@@ -153,7 +153,7 @@ def profile():
     if not lib.does_asset_exist(path):
         a = tools.create_asset(f"SP_Skin_v{VERSION}", SHARED, unreal.SubsurfaceProfile, unreal.SubsurfaceProfileFactory())
         s = a.get_editor_property("settings")
-        for k, v in dict(enable_burley=False, scatter_radius=.55, subsurface_color=(.48, .36, .28), falloff_color=(1., .42, .28), roughness0=.75, roughness1=1.3, lobe_mix=.85).items():    # the finer way, Burley's, leaves skin grainy
+        for k, v in dict(enable_burley=False, scatter_radius=.55, subsurface_color=(.40, .34, .29), falloff_color=(1., .60, .46), roughness0=.75, roughness1=1.3, lobe_mix=.85).items():    # the finer way, Burley's, leaves skin grainy
             s.set_editor_property(k, unreal.LinearColor(*v, 1) if isinstance(v, tuple) else v)
         a.set_editor_property("settings", s)
         keep(a)
@@ -572,7 +572,7 @@ def main():
     parts = [p for p in HAIRY if there(f"{WHO}_{p}.abc")]
     for p in parts:
         groom = grown(p, hair.get(p, hair.get("hair", {})))
-        layers[HAIRY[p]] = (unreal.GroomComponent, dict(groom_asset=groom, binding_asset=bound(groom, meshes["Body"])))
+        layers[HAIRY[p]] = (unreal.GroomComponent, dict(groom_asset=groom, binding_asset=bound(groom, meshes["Body"]), cast_shadow=p != "brows"))    # so few hairs throw no shadow, only grain
     step("hair")
     assembled(layers)
     step("blueprint")
