@@ -1004,7 +1004,7 @@ def paint_mouth():
             rough, light_ = np.full(len(q), .34), .8
         else:
             edge = ease(.006, .0, np.abs(q[:, 2] + .034))[:, None]    # clearer towards their edge
-            c = np.array((.62, .545, .44)) * (1 - .10 * edge) * (1 + .10 * (noise(q, (.004, .004, .001), 6, 2) - .5))[:, None]
+            c = np.array((.46, .39, .30)) * (1 - .10 * edge) * (1 + .10 * (noise(q, (.004, .004, .001), 6, 2) - .5))[:, None]
             rough, light_ = np.full(len(q), .26), .5
         shade = 1 - .75 * deep
         back = lambda v: (lambda a: (a.__setitem__(seen, v), a)[1])(np.zeros((size, size, v.shape[1]), np.float32))
@@ -1053,7 +1053,7 @@ def shut(p, move, eye):
     before = slit()[1].max()
     for _ in range(3):
         at, gap = slit()
-        more = lambda x: np.interp(x, at, np.maximum(0, gap + .0008)) * ease(at[0] - .0015, at[0] + .0035, x) * ease(at[-1] + .0015, at[-1] - .0035, x)    # the corners stay where they are
+        more = lambda x: np.interp(x, at, np.maximum(0, gap + .0012)) * ease(at[0] - .0020, at[0] + .0004, x) * ease(at[-1] + .0020, at[-1] - .0004, x)    # the corners stay where they are
         move[:SKIN, 2] -= more(p[:SKIN, 0] + move[:SKIN, 0]) * share * near
         move[upper, 2] -= more(p[upper, 0] + move[upper, 0])
     bulge = max(0, c[1] - p[own][:, 1].min() - r)    # the front of the eye bulges: a lid slides over it, not through it, at every moment
@@ -1066,6 +1066,14 @@ def shut(p, move, eye):
         push = np.where(near & (share > .05) & (off > .8 * r) & (d[:, 1] < -.4 * r), np.maximum(0, least - off), 0) / part
         most = max(most, push.max())
         move[:SKIN] += (d / off[:, None]) * np.maximum(push, soft(push, NET, 2))[:, None]
+    # The lower lid comes up and forward to meet it, or one looks down into the slit between them.
+    edge = np.linalg.norm(V[:SKIN, None] - V[lower][None], axis=2)
+    meet = ease(.0055, .0008, edge.min(1)) * (V[:SKIN, 2] < MARK[42:48, 2].mean()) * (share < .3)
+    q = p + move
+    i, x = np.argsort(q[upper, 0]), q[:SKIN, 0]
+    ahead = np.clip(np.interp(x, q[upper, 0][i], q[upper, 1][i]) + .0002 - q[lower[edge.argmin(1)], 1], -.0016, 0)
+    ends = ease(at[0] - .0020, at[0] + .0015, x) * ease(at[-1] + .0020, at[-1] - .0015, x)
+    move[:SKIN] += np.stack([0 * x, ahead, 0 * x + .0007], 1) * soft(meet * ends, NET, 1)[:, None]
     print("BLINK", f"left open by {1000 * before:.2f} mm, now {1000 * slit()[1].max():.2f}; pushed out of the eye by {1000 * most:.2f}")
     return move[:SKIN]
 
