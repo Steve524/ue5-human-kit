@@ -145,7 +145,19 @@ def regions(p, tri, w, names):
     return {None: tri[~head], 0: tri[~head & (arm < .7).all(1)], 2: tri[(arm > .3).all(1)], 1: leg(1), -1: leg(-1)}
 
 
-def eased(w, names, p, e, reach=.09, jump=.3):
+def between(p, at, unit=1.):
+    """Which points of a garment lie about the armpits or between the legs. There it goes in between two limbs: a face as wide as the gap cannot keep clear of both."""
+    middles = [np.array(at["upperarm" + t]) - (0, 0, 9 * unit) for t in ("_l", "_r")] + [np.array((0, at["thigh_l"].y, at["thigh_l"].z - 18 * unit))]
+    return np.min([np.linalg.norm(p - q, axis=1) / wide for q, wide in zip(middles, (12 * unit, 12 * unit, 15 * unit))], 0) < 1
+
+
+def walls(side, gap):
+    """What moves together when cloth is pushed. In a fold each limb's cloth by itself, for the two walls go opposite ways; but over the shoulder sleeve and back are one,
+    or there is a step. The legs are always two."""
+    return np.where((side == 2) & ~gap, 0, side)
+
+
+def eased(w, names, p, e, reach=.12, jump=.3):
     """Where one point of the cloth goes with a limb and the next with another, the edge between them was torn open: from 3 to 34 cm between the thighs, in a run. There the
     cloth passes from one to the other little by little, along itself, for `reach` metres to either side. Everywhere else it keeps the weights of its skin."""
     limb = np.stack([*legs(w, names), in_arm(w, names)], 1)
@@ -226,10 +238,7 @@ class Meta:
         s.near = {k: tree(p[side == k]) for k in s.moves}
 
     def pits(s, p):
-        """Which points of a garment lie about the armpits or between the legs. There it goes in between two limbs: a face as wide as the gap cannot keep clear of both."""
-        at = joints(s.skeleton, .01)
-        places_ = [np.array(at["upperarm" + t]) - (0, 0, .09) for t in ("_l", "_r")] + [np.array((0, at["thigh_l"].y, at["thigh_l"].z - .15))]
-        return np.min([np.linalg.norm(p - q, axis=1) / wide for q, wide in zip(places_, (.12, .12, .11))], 0) < 1
+        return between(p, joints(s.skeleton, .01), .01)
 
     def finer(s, o, long=.018):
         """Splits what is wide there, before it is hung."""
@@ -301,6 +310,7 @@ class Meta:
     def outside(s, o):
         """Puts cloth outside the skin before it is hung, or it stays inside: what lies too deep, and the cloth round it along with it."""
         out, side = places(o), s.limb(o)
+        wall = walls(side, s.pits(out))
         for _ in range(3):
             deep = {}
             for i, v in enumerate(out):
@@ -310,8 +320,8 @@ class Meta:
             if not deep:
                 break
             ids, push = np.array(list(deep)), np.array(list(deep.values()))
-            for k in set(side):
-                mine, theirs = np.array([x == k for x in side]), np.array([side[i] == k for i in ids])
+            for k in np.unique(wall):
+                mine, theirs = wall == k, wall[ids] == k
                 if theirs.any():
                     out[mine] += drawn(out[mine], (np.cumsum(mine) - 1)[ids[theirs]], push[theirs], .06)
         put(o, out)
@@ -636,7 +646,7 @@ def keep_knees(rig, whole, above=12., below=9.):
     print("META points held at the knees:", int(held.sum()))
 
 
-def let_out(rig, body, worn, turns=5, step=.5, most=2.):
+def let_out(rig, body, worn, turns=14, step=.5, most=4.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
     rest = d.q.copy()
@@ -645,14 +655,22 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
     hidden = np.concatenate([d.under[1, 0], d.under[0, 1]])    # a waistband under a shirt, or the tail in the trousers
     free = np.ones(len(d.q), bool)
     free[hidden] = False
+    wall = walls(side, between(rest, joints(rig)))
     for turn in range(turns):
-        need, toward, ways_of = np.zeros(len(d.q)), np.zeros_like(d.q), normals(d.q, d.cloth)
-        for pose in d.moves:
+        need, toward, lie = np.zeros(len(d.q)), np.zeros_like(d.q), normals(d.q, d.cloth)
+        for pose, move in d.moves.items():
+            turned = np.tensordot(d.wq, move, 1)[:, :3, :3]
+            of_cloth = normals(d.bend(d.q, d.wq, move), d.cloth)
             for who, hits in d.look(pose, OVER, UNDER).items():
                 for i, f, far in hits:
                     much = min(step, far + .02)    # a single deep one is a ray gone astray: a little each turn
                     need[d.cloth[f]] = np.maximum(need[d.cloth[f]], much)
-                    toward[d.cloth[f]] += much * (d.ways["rest"][i] if who == "skin" else ways_of[i])    # the way out of what came through: in a fold the skin nearest to the cloth is often the other wall
+                    if pose == "reach":    # there an arm turns so far that its cloth, eased between arm and ribs, does not go along: seen in the pose, and turned back by what that does to the cloth
+                        way = np.linalg.solve(turned[d.cloth[f]], np.tile(d.ways[pose][i] if who == "skin" else of_cloth[i], (3, 1))[..., None])[..., 0]
+                        way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-6)
+                    else:
+                        way = d.ways["rest"][i] if who == "skin" else lie[i]
+                    toward[d.cloth[f]] += much * way    # the way out of what came through: in a fold the skin nearest to the cloth is often the other wall
         boots = d.tree(d.q, d.kind == 2)
         for i in np.setdiff1d(np.nonzero(d.part < 2)[0], hidden):    # and no hem dips under between two points of the skin, or of a shoe
             for t in (clear[side[i]], boots if d.part[i] == 1 and d.q[i, 2] < 25 else None):
@@ -665,8 +683,8 @@ def let_out(rig, body, worn, turns=5, step=.5, most=2.):
         size = np.linalg.norm(toward, axis=1, keepdims=True)
         size[d.part == 2] = 0    # but a shoe swells
         push = np.where(size > 1e-6, toward / np.maximum(size, 1e-6), ways) * need[:, None]
-        for part, k in [(part, k) for part in range(3) for k in np.unique(side)]:
-            these = np.nonzero((d.part == part) & free & (side == k))[0]
+        for part, k in [(part, k) for part in range(3) for k in np.unique(wall)]:
+            these = np.nonzero((d.part == part) & free & (wall == k))[0]
             much = np.nonzero(need[these])[0]
             if len(much):
                 push[these] = drawn(rest[these], much, push[these][much], NEAR)
