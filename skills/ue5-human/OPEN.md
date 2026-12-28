@@ -9,7 +9,7 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
 1. **Settle who it is,** as in SKILL.md.
 
 2. **Choose the skin, and start the file.** Either
-   - `human.py new <who> --skin <name>`: one of MakeHuman's 18, by age, descent and sex. Always there, nothing to credit; softer than a good scan from very close. Or
+   - `human.py new <who> --skin <name>`: one of MakeHuman's 18, by age, descent and sex. Always there, nothing to credit; softer than a good scan from very close. The old Asian man's and the old Caucasian woman's are ruddy: `red` below 0 in `complexion` cools them. Or
    - `human.py new <who> <Sketchfab address>`: only the skin of that head is used, so its hair and eyes do not matter much. Search `https://api.sketchfab.com/v3/search?type=models&downloadable=true&license=by&q=realistic+head` (no token needed). Take an adult with a closed mouth, even light and a face at least 1500 pixels wide in the texture, best bald or with the hair off the face, with a colour picture. Any licence but CC BY and CC0 is refused; read the description too, some forbid there what the licence field allows. Never a real person's scan or likeness, never game rips.
 
    Downloading needs the user's own Sketchfab token in a file outside any repo (`init --token-file`), or they download the glTF by hand and you pass `--zip`. Never print the token.
@@ -30,4 +30,4 @@ The mesh of `BP_<who>` carries 53 morph targets with ARKit's names, left and rig
 
 ## Limits
 
-Close up a MetaHuman still looks better. Hair does not swing. No accessories on this route yet, and no dresses or sleeveless tops. Before Unreal 5.9 the clothes come in one mesh with the body, as slots that can be hidden.
+Close up a MetaHuman still looks better. At `light` the hair is made of cards, which look right from about 3 metres: nearer, long hair ends in a hard edge. Hair does not swing. No accessories on this route yet, and no dresses or sleeveless tops. Before Unreal 5.9 the clothes come in one mesh with the body, as slots that can be hidden.
