@@ -162,14 +162,15 @@ def underwear(place, arm, man):
     """How far inside plain underwear each spot of the skin is, in metres, and how broad its hem is there: boxers, or briefs and a top with straps. By height: everybody has the
     mannequin's joints. arm: how far it is of an arm."""
     x, z = abs(place[..., 0]), place[..., 2]
-    wide, off = np.where(z < 1.22, .021, .007), (.5 - arm) * .1
+    wide, off = np.where(z < 1.22, .021, .007), (.4 - arm) * .1
     if man:
         return np.minimum(np.minimum(BOXERS[1] - z, z - BOXERS[0]), off), wide
     briefs = np.minimum(np.minimum(BRIEFS[1] - z, (z - BRIEFS[0] - .75 * x) / 1.25), off)
     tall = NECK[1] - NECK[0]    # a scoop, and up from it the straps
     neck = np.where(z < NECK[1], (np.hypot(x / STRAP[0], (z - NECK[1]) / tall) - 1) * (STRAP[0] + tall) / 2, x - STRAP[0])
-    sleeve = STRAP[1] + .100 * np.clip((1.430 - z) / .09, 0, 1.3) ** 2 - x
-    return np.maximum(briefs, np.min([z - TOP, neck, sleeve, off + step(1.370, 1.395, z)], 0)), wide
+    under = ARMHOLE - z    # down to there the armhole widens; below it only the arm itself is left out
+    sleeve = STRAP[1] + .058 * np.clip(1 - (z - ARMHOLE) / .10, 0, 1) ** 2 - x + .8 * np.maximum(under, 0)
+    return np.maximum(briefs, np.min([z - TOP, neck, sleeve, off + step(-.004, -.012, under)], 0)), wide
 
 
 def jersey(d, wide, knit, broad):
@@ -181,7 +182,7 @@ def jersey(d, wide, knit, broad):
 
 
 BOXERS, BRIEFS, TOP = (.73, 1.01), (.815, .995), 1.165    # from where to where, in metres above the floor
-NECK, STRAP = (1.345, 1.455), (.098, .126)    # how low the neck is cut and where the straps begin; their inner and outer edge
+NECK, STRAP, ARMHOLE = (1.345, 1.455), (.076, .104), 1.325    # how low the neck is cut and where the straps begin; their inner and outer edge
 
 
 def skin(out, name, at, spec, original):

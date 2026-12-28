@@ -844,6 +844,9 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
         off = d.q - rest
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
+    if cut is not None:    # the end of a sleeve goes as the sleeve does: let out point by point it flared like a frill
+        sleeve = (d.part == 0) & (in_arm(d.wq, d.names) > .5) & np.array([brim.find(v)[2] < 4 for v in rest])
+        d.q = rest + soft(d.q - rest, edges, 12, .5, ~sleeve)
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
     close = "narrow" in rig and outer == 0 and (d.kind == 0).any() and (d.kind == 1).any()
 

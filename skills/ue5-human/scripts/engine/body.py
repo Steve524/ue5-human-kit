@@ -730,6 +730,8 @@ def paint_clothes(name, spec, made, meta):
         calm = np.zeros(seen.shape, np.float32)    # crumpled while the arm hung there: let out and drawn open by a run it looks torn, however smooth the cloth itself is
         calm[seen] = meta.calm(fine[..., 2:5][seen])
         folds *= calm[..., None]
+        if part == "trousers":    # nor a stitched seam: some trousers have next to no room on their sheet there, and it came out as a wide pale stripe
+            fine[..., 10] = np.where(calm < .5, 1, fine[..., 10])
         fine[..., 8] *= calm
         at = np.concatenate([fine[..., :5], folds, fine[..., 8:12], metres], 2)
         files = maps(folder) if folder else {}
@@ -933,6 +935,23 @@ def patch(shirt, called, v, f, uv, near):
     return o
 
 
+def unline(o, body, most=4):
+    """Takes off what a garment has turned in at its openings: cloth that is put outside the skin turned that out again, as a frill. hems() gives it an edge of its own."""
+    skin, gone = tree_of(body), 0
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    for _ in range(most):
+        bm.normal_update()
+        inner = [f for f in bm.faces if any(e.is_boundary for e in f.edges) and f.normal.dot(skin.find_nearest(f.calc_center_median())[1]) < .1]
+        if len(inner) < 10:    # not a ring of them: a face that happens to lie askew
+            break
+        gone += len(inner)
+        bmesh.ops.delete(bm, geom=inner, context="FACES")
+    print("LINING", o.name, gone, "faces taken off")
+    bm.to_mesh(o.data)
+    bm.free()
+
+
 def drop_cuff_buttons(shirt):
     """Those of the sleeves: once the cuff has moved they hang in the air beside the wrist."""
     bm = bmesh.new()
@@ -1067,7 +1086,7 @@ def finish_shirt(name, spec, shirt, wide):
 def paint_skin(name, spec, body):
     v, l = triangles(body)
     f, i = v.ravel(), l.ravel()
-    values = np.concatenate([corners(body, "Old")[i], read(body, "Mean")[f], places(body)[f], wear.in_arm(*wear.pulls(body))[f, None]], 1).astype(np.float32)
+    values = np.concatenate([corners(body, "Old")[i], read(body, "Mean")[f], places(body)[f], soft(wear.in_arm(*wear.pulls(body)), np.array([e.vertices for e in body.data.edges]), 12)[f, None]], 1).astype(np.float32)
     at = draw(corners(body, "UVMap")[i] * paint.SIZE, np.arange(len(f)).reshape(-1, 3), (paint.SIZE, paint.SIZE), values)
     paint.skin(OUT, name, at, spec, maps(find(spec["skin"]))["diffuse"])
 
@@ -1231,6 +1250,8 @@ def make(name, spec, humans, targets):
             one_layer(o, done[0])
             if slot == "shirt":    # before the open seams are closed, or they are sewn on
                 drop_cuff_buttons(o)
+                if spec.get("lined"):
+                    unline(o, done[0])
             o["facing"] = inside_out(o, done[0])  # pockets and hoods have layers that look inwards by right
             weld(o, .0006 if folder else .0001)
             sew(o)
@@ -1507,7 +1528,25 @@ def put_on(name, meta, worn):
     body.data.polygons.foreach_set("material_index", [0] * len(body.data.polygons))
     body.data.shade_smooth()
     print("WEAR the body", len(tri), "triangles;", round(float((~seen).mean()), 2), "of its points are hidden while this is worn")
-    return merged(name, [body, worn] if worn else [body], meta.rig)
+    whole = merged(name, [body, worn] if worn else [body], meta.rig)
+    lit_between(whole)
+    return whole
+
+
+def lit_between(o, down=.30):
+    """No skin or cloth about the place between the legs is shaded as if it faced the floor. No light comes from there, and what is a narrow edge on a body, seen from
+    the front, was a black blot."""
+    n, at = np.empty(len(o.data.loops) * 3, np.float32), np.empty(len(o.data.loops), np.int32)
+    o.data.corner_normals.foreach_get("vector", n)
+    o.data.loops.foreach_get("vertex_index", at)
+    n, p = n.reshape(-1, 3).copy(), places(o)[at]
+    much = paint.step(1, .6, np.hypot(p[:, 0] / 11, (p[:, 2] - 100 * FORK[1]) / 12)) * (n[:, 2] < -down)
+    ahead = np.where(p[:, 1:2] < 0, -1., 1.) * (0, 1, 0)    # what faces straight down has no side of its own
+    side = n * (1, 1, 0) + ahead * .3
+    side /= np.linalg.norm(side, axis=1, keepdims=True) + 1e-9
+    lifted = side * math.sqrt(1 - down ** 2) - np.array((0, 0, down))
+    n += (lifted - n) * much[:, None]
+    o.data.normals_split_custom_set(n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-9))
 
 
 def inside_out(o, body):
