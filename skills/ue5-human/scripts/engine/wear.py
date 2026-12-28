@@ -24,6 +24,7 @@ UNDER = .1    # and one layer over another
 NEAR = 6.5    # and how far round a place that is let out the cloth goes along
 FOLD = 2.    # with other skin or cloth this near before it, skin is in a fold (an armpit, the back of a bent knee), where nobody sees it
 SOLE = .005    # metres from the foot down to the ground: a foot's own sole is on the floor, so a shoe's goes that much below
+KNOWN = ("walk6", "walk18", "run6", "run48")    # both ends of the longest step in walk and run
 FIT = ("rest", *poses.GAME, "sit", "reach")    # reach: arms up
 
 
@@ -512,7 +513,7 @@ class Dressed:
     """A MetaHuman and what it wears, in centimetres, to be looked at in any pose: what lies under what, and what comes out through it."""
 
     def __init__(s, rig, body, worn, moves=None, reach=3., edge=EDGE):
-        s.few, s.flesh = {}, {}
+        s.few, s.flesh, s.guess = {}, {}, "narrow" not in rig and moves is None    # a MetaHuman's helper bones, which here only go along with the others
         s.names, s.reach, s.at = [b.name for b in rig.data.bones], reach, joints(rig)
         s.moves = {p: bent(rig, s.names, p) for p in (FIT if moves is None else ("rest",))}
         s.moves.update({k: np.stack([m.get(n, np.eye(4)) for n in s.names]) for k, m in (moves or {}).items()})
@@ -561,6 +562,10 @@ class Dressed:
             if g in s.names:
                 out[:, s.names.index(g)] = w[:, j]
         return out
+
+    def guessed(s, pose):
+        """Steps with a knee bent so far that where a MetaHuman's legs are is a guess: it said that skin came out which did not, and trousers got a lump above the knee."""
+        return s.guess and pose.startswith(("walk", "run")) and pose not in KNOWN
 
     def turned(s, w, move):
         """What a pose does to each point, as 4x4 matrices. Of some hundred bones a dozen at most hold a point."""
@@ -613,6 +618,8 @@ class Dressed:
         m = normals(q, s.cloth)
         out = {}
         for who, ids in s.under.items():
+            if who == "skin" and s.guessed(pose):
+                ids = ids[s.p[ids, 2] > s.at["thigh_l"].z - 12]
             if who == "skin":
                 ids = ids[~s.gone[ids]] if pose not in ("rest", "idle") else ids
             p, n = (s.stood[pose][ids], s.ways[pose][ids]) if who == "skin" else (q[ids], m[ids])
@@ -652,6 +659,8 @@ class Dressed:
         ways = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
         ways /= np.linalg.norm(ways, axis=1, keepdims=True) + 1e-12
         counts = s.plain if pose in ("rest", "idle") else s.plain * (s.lie[:, 2] > 40)
+        if s.guessed(pose):
+            counts = np.where((s.plain == 1) & (s.lie[:, 2] < s.at["thigh_l"].z - 12), 0, counts)
         if pose == "reach" and s.away.any():    # let_out() does not lift an open person's collar for that
             counts = counts * (s.lie[:, 2] < 140)
         low, high = stood[len(s.p):].min(0) - 1, stood[len(s.p):].max(0) + 1
