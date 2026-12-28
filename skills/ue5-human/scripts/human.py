@@ -802,7 +802,7 @@ def judged(who, spec, quality, came, fit=None):
     return [dict(what="assembly", ok=True, says=f"Epic's assembly succeeded, quality {quality}"),
             dict(what="layers", ok=not lacking, says="the blueprint has " + ", ".join(["body", "face", *came["layers"], *wanted]) if not lacking else "the blueprint lacks " + ", ".join(lacking)),
             dict(what="triangles", ok=0 < many <= MOST[quality], says=f"{many} at the finest level, without the hair; at most {MOST[quality]}"),
-            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *([fits(fit, quality)] if fit else [])]
+            dict(what="files", ok=not strangers, says=f"{len(came['files'])}, all in /Game/Humans" if not strangers else "it leans on files elsewhere: " + ", ".join(strangers[:5])), *([fits(fit, quality)] if fit else []), *([whole(fit)] if fit and "eye" in fit else [])]
 
 
 def fits(fit, quality):
@@ -811,6 +811,16 @@ def fits(fit, quality):
     worst = max(through, key=through.get)
     where = ", ".join(fit["poses"][worst]["where"])
     return dict(what="clothes cover the skin", ok=through[worst] <= most, says=f"points that come through, of {fit['covered']}: " + "; ".join(f"{p} {n}" for p, n in through.items()) + f" (at most {most})" + (f"; in {worst} at {where}" if through[worst] > most else ""))
+
+
+HOLE = dict(skin=3, inside=3, folded=6)    # square centimetres in one place, from the side where most of it is seen
+
+
+def whole(fit):
+    """Whether the clothes look whole on somebody who stands: points of skin alone do not tell a hole, nor a flap that is folded over itself."""
+    names, seen = dict(skin="bare skin", inside="the inside of the cloth", folded="a fold over itself in the trousers"), fit["eye"]["idle"]
+    bad = [f"{names[k]}, {seen[k]['cm2']:g} cm2 at {seen[k]['at']}" for k in HOLE if seen[k]["cm2"] > HOLE[k]]
+    return dict(what="the clothes are whole", ok=not bad, says="standing, seen from all round: " + ("; ".join(bad) + " (cm from between the feet: to their left, back, up)" if bad else "no hole and no flap"))
 
 
 def check_meta(o, have, path):

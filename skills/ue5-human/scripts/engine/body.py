@@ -697,8 +697,8 @@ def flats(o):
     return out
 
 
-def paint_clothes(name, spec, made):
-    """made: {part: (what is worn, its fine folded twin, the folder it came from)}"""
+def paint_clothes(name, spec, made, meta=None):
+    """made: {part: (what is worn, its fine folded twin, the folder it came from)}. On a MetaHuman no fold is painted into an armpit or between the legs."""
     size = paint.SIZE
     colour = np.full((size, size, 4), (.16, .16, .16, 1), np.float32)
     normal = np.full((size, size, 3), (.5, .5, 1), np.float32)
@@ -751,6 +751,11 @@ def paint_clothes(name, spec, made):
         folds = np.stack([(f * T).sum(2) / z, (f * B).sum(2) / z], 2) * (seen * np.clip(1 - 1.5 * shared, 0, 1))[..., None]
         metres = np.stack([fine[..., 0] * mu, fine[..., 1] * mv], 2)
         fine[..., 8] *= np.clip(1 - 1.5 * shared, 0, 1)
+        if meta:    # crumpled while the arm hung there: let out and drawn open by a run it looks torn, however smooth the cloth itself is
+            calm = np.zeros(seen.shape, np.float32)
+            calm[seen] = meta.calm(fine[..., 2:5][seen])
+            folds *= calm[..., None]
+            fine[..., 8] *= calm
         at = np.concatenate([fine[..., :5], folds, fine[..., 8:12], metres], 2)
         files = maps(folder) if folder else {}
         rgb, slope, mask = paint.cloth(at, seen, files.get("diffuse"), files.get("normalmap"), spec, part)
@@ -980,14 +985,14 @@ def patch(shirt, called, v, f, uv, near):
     return o
 
 
-def drop_buttons(shirt):
-    """Takes the garment's own buttons off: they lie edge on. Says where down the front they were."""
+def drop_buttons(shirt, wide=.022):
+    """Takes the garment's own buttons off, all loose bits less than `wide` metres: they lie edge on. Says where down the front they were."""
     bm = bmesh.new()
     bm.from_mesh(shirt.data)
     spots, gone = [], []
     for q in pieces(bm):
         size = max(max(v.co[i] for v in q) - min(v.co[i] for v in q) for i in range(3))
-        if size < .022:
+        if size < wide:
             c = sum((v.co for v in q), Vector()) / len(q)
             gone += q
             if abs(c.x) < .035 and c.y < 0:
@@ -1026,11 +1031,11 @@ def smooth_part(shirt, which, turns, lift=0.):
     shirt.data.update()
 
 
-def finish_shirt(name, spec, shirt):
+def finish_shirt(name, spec, shirt, wide):
     """Collars, buttons and drape that the simulation leaves untidy. Returns what it adds."""
     if not spec.get("buttons"):
         return []
-    spots = drop_buttons(shirt)
+    spots = drop_buttons(shirt, wide)
     p = places(shirt)
     smooth_part(shirt, paint.step(1.425, 1.445, p[:, 2]) * (abs(p[:, 0]) < .13) * (p[:, 1] < .02), 3, .0025)
     x = float(np.median([c[0] for c in spots]))
@@ -1237,9 +1242,9 @@ def make(name, spec, humans, targets):
                 bpy.data.objects.remove(pad)
             if meta and slot == "shirt" and not tucked:    # it has sagged into the small of the back
                 meta.fall(hi, spec["slack"]["shirt"])
-            if slot == "shirt" and (spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
+            if slot == "shirt" and (meta or spec.get("buttons")):  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
-                smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > .012), 40)
+                smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > (.012 if spec.get("buttons") else 0)), 40)
             hi.data.shade_smooth()
             o.data.vertices.foreach_set("co", places(hi)[:own].ravel())
             o.data.update()
@@ -1319,8 +1324,10 @@ def make(name, spec, humans, targets):
         shoe.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
         shoe.data.update()
         print("CUFFS", name, under, "points of the shoes put under them")
+    if meta:    # fine creases are drawn along the level lines of a noise, and close by they look like worms
+        spec["creases"] = 0
     if worn:
-        paint_clothes(name, spec, worn)
+        paint_clothes(name, spec, worn, meta)
     for part, (low, hi, _) in worn.items():
         bpy.data.objects.remove(hi)
         low.data.uv_layers[0].data.foreach_set("uv", sheet_uv(corners(low, 0), part).astype(np.float32).ravel())
@@ -1337,7 +1344,7 @@ def make(name, spec, humans, targets):
         hems(by[part])
     if tucked:
         tuck(by["shirt"])
-    for o in finish_shirt(name, spec, by["shirt"]) if "shirt" in by else ():
+    for o in finish_shirt(name, spec, by["shirt"], .035 if meta else .022) if "shirt" in by else ():
         done.append(o)
         kinds.append("shirt")
     if not meta:
@@ -1505,6 +1512,7 @@ def main():
         paint.save(OUT, name + "_hidden", meta.hide)
         with open(os.path.join(OUT, name + "_fit.json"), "w") as f:
             json.dump(meta.fit, f, indent=1)
+        print("META eye, standing:", {k: v["cm2"] for k, v in meta.fit["eye"]["idle"].items()})
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, name + "_body.blend"), copy=True)
 
 

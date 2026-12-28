@@ -24,7 +24,7 @@ UNDER = .1    # and one layer over another
 NEAR = 6.5    # and how far round a place that is let out the cloth goes along
 FOLD = 2.    # with other skin or cloth this near before it, skin is in a fold (an armpit, the back of a bent knee), where nobody sees it
 SOLE = .005    # metres from the foot down to the ground: a foot's own sole is on the floor, so a shoe's goes that much below
-FIT = ("rest", "stride", "stride_on", "run", "run_on", "sit", "reach")    # reach: arms up
+FIT = ("rest", "idle", "stride", "stride_on", "run", "run_on", "sit", "reach")    # reach: arms up
 
 
 def bring(path):
@@ -153,10 +153,15 @@ def regions(p, tri, w, names):
     return {None: tri[~head], 0: tri[~head & (arm < .7).all(1)], 2: tri[(arm > .3).all(1)], 1: leg(1), -1: leg(-1)}
 
 
+def off_fold(p, at, unit=1.):
+    """How far points are from the middle of an armpit, or of the place between the legs: less than 1 is about there."""
+    middles = [np.array(at["upperarm" + t]) - (0, 0, 9 * unit) for t in ("_l", "_r")] + [np.array((0, at["thigh_l"].y, at["thigh_l"].z - 18 * unit))]
+    return np.min([np.linalg.norm(p - q, axis=1) / wide for q, wide in zip(middles, (12 * unit, 12 * unit, 15 * unit))], 0)
+
+
 def between(p, at, unit=1.):
     """Which points of a garment lie about the armpits or between the legs. There it goes in between two limbs: a face as wide as the gap cannot keep clear of both."""
-    middles = [np.array(at["upperarm" + t]) - (0, 0, 9 * unit) for t in ("_l", "_r")] + [np.array((0, at["thigh_l"].y, at["thigh_l"].z - 18 * unit))]
-    return np.min([np.linalg.norm(p - q, axis=1) / wide for q, wide in zip(middles, (12 * unit, 12 * unit, 15 * unit))], 0) < 1
+    return off_fold(p, at, unit) < 1
 
 
 def walls(side, gap):
@@ -249,6 +254,10 @@ class Meta:
 
     def pits(s, p):
         return between(p, joints(s.skeleton, .01), .01)
+
+    def calm(s, p):
+        """0 in an armpit and between the legs, 1 well away from them."""
+        return np.clip((off_fold(p, joints(s.skeleton, .01), .01) - 1) / .6, 0, 1)
 
     def finer(s, o, long=.018):
         """Splits what is wide there, before it is hung."""
@@ -613,6 +622,53 @@ class Dressed:
         return out
 
 
+    def sight(s, pose, grid=.8, sides=8):
+        """What an eye sees that it should not, from all round, and how much of it, in square centimetres, from the side where it is most: `skin` under the clothes; the
+        `inside` of cloth, through a hole; and trousers `folded` over themselves, a flap with a dark pocket behind it (a shirt does that in every armpit). Near an edge one may look in. Returns {what: (cm2, where, at rest)}."""
+        p, q, n = s.stood[pose], s.bend(s.q, s.wq, s.moves[pose]), len(s.skin)
+        points, faces = np.concatenate([p, q]), np.concatenate([s.skin, s.cloth + len(p)])
+        if not hasattr(s, "plain"):    # which faces count: 1 skin that should be hidden, 2 cloth away from its edges
+            hidden = np.zeros(len(s.p), bool)
+            hidden[s.under["skin"]] = True
+            if s.open:
+                hidden &= np.array([s.open.find(v)[2] > DEEP for v in s.p])
+            edge = tree(s.q[s.rim(s.kind < 2)]) if (s.kind < 2).any() else None
+            inner = np.array([k < 2 and edge.find(v)[2] > DEEP for k, v in zip(s.kind, s.q[s.cloth].mean(1))], bool)
+            s.plain = np.concatenate([hidden[s.skin].all(1) * 1, inner * 2])
+            s.lie = np.concatenate([s.p[s.skin].mean(1), s.q[s.cloth].mean(1)])
+        all_ = BVHTree.FromPolygons(points.tolist(), faces.tolist())
+        low, high = q.min(0), q.max(0)
+        middle, wide = (low + high) / 2, np.linalg.norm((high - low)[:2]) / 2
+        out, base = {k: (0., None) for k in ("skin", "inside", "folded")}, len(s.skin)
+        for k in range(sides):
+            a = k / sides * math.tau
+            ahead, across = np.array((math.sin(a), -math.cos(a), 0)), np.array((math.cos(a), math.sin(a), 0))
+            seen, down = {k: [] for k in out}, Vector(-ahead)
+            for x in np.arange(-wide, wide, grid):
+                start = middle + ahead * 200 + across * x
+                for z in np.arange(low[2] + 10, high[2], grid):
+                    at, m, f, _ = all_.ray_cast(Vector((start[0], start[1], z)), down)
+                    if f is None or not s.plain[f]:
+                        continue
+                    if s.plain[f] == 1:
+                        seen["skin"].append(f)
+                    elif m.dot(down) > .1:
+                        seen["inside"].append(f)
+                    elif m.dot(down) < -.35 and s.kind[f - base] == 1:    # behind its front its back, and close behind that the front of the same garment again
+                        at, m, g, d = all_.ray_cast(at + down * .02, down, 4.)
+                        if g is not None and g >= base and m.dot(down) > .35 and s.kind[g - base] == s.kind[f - base]:
+                            _, m, g, _ = all_.ray_cast(at + down * .02, down, 4.)
+                            if g is not None and g >= base and m.dot(down) < 0 and s.kind[g - base] == s.kind[f - base]:
+                                seen["folded"].append(f)
+            for k, v in seen.items():
+                if len(v) * grid ** 2 > out[k][0]:    # in one place: what lies within a hand's breadth
+                    near = tree(s.lie[v])
+                    much, at = max((len(near.find_range(p_, 5.)), i) for i, p_ in enumerate(s.lie[v]))
+                    if much * grid ** 2 > out[k][0]:
+                        out[k] = round(much * grid ** 2, 1), s.lie[v][at].round(0).tolist()
+        return out
+
+
 def cut_shafts(whole, inside=5.):
     """Takes away what of a boot stands inside a trouser leg, but for `inside` centimetres above the hem: nobody sees it, and it came through at the calf."""
     slots, slot = [m.name for m in whole.data.materials], np.zeros(len(whole.data.vertices), int)
@@ -660,6 +716,12 @@ def keep_knees(rig, whole, above=12., below=9.):
     print("META points held at the knees:", int(held.sum()))
 
 
+def around(a, e):
+    """For every point the mean of its neighbours."""
+    count = np.maximum(np.bincount(e.ravel(), minlength=len(a)), 1)
+    return np.stack([np.bincount(e.ravel(), a[e[:, ::-1].ravel(), j], len(a)) for j in range(3)], 1) / count[:, None]
+
+
 def let_out(rig, body, worn, turns=18, step=.5, most=4.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)
@@ -671,7 +733,13 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
     free[hidden] = False
     gap = between(rest, joints(rig))
     wall = walls(side, gap)
+    sheet = (d.part == 1) & gap & (abs(normals(rest, d.cloth)[:, 0]) < .8)
+    crotch = sheet | (d.part == 1) & gap & (abs(rest[:, 0]) < 3)
+    wall[sheet] = 0    # the trousers' front and back are one sheet, only what goes in between the legs is two: pushed apart it folded over itself
     edges = np.array([x.vertices for x in worn.data.edges])
+    brim = tree(rest[d.rim(d.kind < 2)])
+    inland = np.array([d.part[i] < 2 and brim.find(v)[2] > 2.5 for i, v in enumerate(rest)], float)    # hems stay as they are
+    spreads = inland * np.clip(3 * (1 - off_fold(rest, joints(rig))), 0, 1)
     for turn in range(turns):
         if turn == turns - 8:    # in a fold, pushed from both sides, it stands up in points
             for part, much in ((1, 8), (0, 3)):
@@ -708,21 +776,35 @@ def let_out(rig, body, worn, turns=18, step=.5, most=4.):
             if len(much):
                 push[these] = drawn(rest[these], much, push[these][much], NEAR)
         d.q += push
+        n, to = normals(d.q, d.cloth), around(d.q, edges) - d.q    # and in a fold it spreads along itself: a face pushed out alone is drawn out like a rag. Elsewhere that would warp the pattern
+        d.q += .5 * (to - n * (to * n).sum(1, keepdims=True)) * spreads[:, None]
+        d.q = soft(d.q, edges, 2, .5, ~crotch)    # pressed flat every time, or it crumples in front
         off = d.q - rest
         far = np.where((d.part == 1) & (rest[:, 2] < 25), 2.5, most)    # a cuff goes round a shoe that was made longer and wider
         d.q = rest + off * np.minimum(1, far / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
     inner, outer = (1, 0) if len(d.under[1, 0]) >= len(d.under[0, 1]) else (0, 1)
-    over, hem, hidden = d.tree(d.q, d.kind == outer), d.q[d.part == outer], set(hidden.tolist())
-    beside = tree(hem) if over else None
-    for i in np.nonzero(d.part == inner)[0] if over else ():    # last of all what is under stays under
-        q, n, _, far = over.find_nearest(Vector(d.q[i]))
-        out = (Vector(d.q[i]) - q).dot(n)
-        if far >= 2:
-            continue
-        if i not in hidden and d.q[i, 2] < min(x[0].z for x in beside.find_n(q, 30)) + .2:    # past the hem: it is seen, and stays
-            continue
-        if abs(out) > .8 * far and out > -2 * UNDER:
-            d.q[i] -= np.array(n) * (out + 2 * UNDER)
+    hidden = set(hidden.tolist())
+    for pose in ("rest", "idle") if (d.kind == outer).any() else ():    # last of all what is under stays under, lying and standing
+        q_, turned = d.bend(d.q, d.wq, d.moves[pose]), np.tensordot(d.wq, d.moves[pose], 1)[:, :3, :3]
+        over, beside = d.tree(q_, d.kind == outer), tree(q_[d.part == outer])
+        for i in np.nonzero(d.part == inner)[0]:
+            q, n, _, far = over.find_nearest(Vector(q_[i]))
+            out = (Vector(q_[i]) - q).dot(n)
+            if far >= 2:
+                continue
+            if i not in hidden and q_[i, 2] < min(x[0].z for x in beside.find_n(q, 30)) + .2:    # past the hem: it is seen, and stays
+                continue
+            if abs(out) > .8 * far and out > -2 * UNDER:
+                d.q[i] -= np.linalg.solve(turned[i], np.array(n)) * (out + 2 * UNDER)
+    for _ in range(20):    # no face is left turned over against the cloth round it: the smallest spoils the light on all its neighbours
+        n = np.cross(d.q[d.cloth[:, 1]] - d.q[d.cloth[:, 0]], d.q[d.cloth[:, 2]] - d.q[d.cloth[:, 0]])
+        at = np.stack([np.bincount(d.cloth.ravel(), np.repeat(n[:, j], 3), len(d.q)) for j in range(3)], 1)
+        at = (at + around(at, edges))[d.cloth].sum(1)
+        wrong = np.unique(d.cloth[(n * at).sum(1) < .2 * np.linalg.norm(n, axis=1) * np.linalg.norm(at, axis=1)])
+        wrong = wrong[inland[wrong] > 0]
+        if not len(wrong):
+            break
+        d.q[wrong] += .7 * (around(d.q, edges) - d.q)[wrong]
     worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
     worn.data.update()
 
@@ -772,7 +854,7 @@ def sheet(body, gone, size=2048):
 def fit(rig, body, worn, moves=None, unseen=None):
     """How many points of the skin under the clothes come out through them when the MetaHuman moves, and of clothes under others. moves: {pose: {bone: 4x4}} to count in
     those instead of the kit's own. unseen: the triangles that hidden() found. Returns {covered: points of skin, poses: {pose: {skin, clothes: points, seen: those of
-    skin that are left when the unseen is cut away, deepest: cm, where: {bone: points of skin}}}}."""
+    skin that are left when the unseen is cut away, deepest: cm, where: {bone: points of skin}}}, eye: {pose: what sight() finds}}."""
     d, out = Dressed(rig, body, worn, moves), {}
     left = np.unique(d.skin if unseen is None else d.skin[~unseen])
     for pose in d.moves:
@@ -780,4 +862,5 @@ def fit(rig, body, worn, moves=None, unseen=None):
         skin, rest = hits.pop("skin", []), [h for x in hits.values() for h in x]
         bones, count = np.unique(np.array(d.names)[d.wp[[h[0] for h in skin]].argmax(1)] if skin else np.array([], str), return_counts=True)
         out[pose] = dict(skin=len(skin), seen=int(np.isin([h[0] for h in skin], left).sum()), clothes=len(rest), deepest=round(max([h[2] for h in skin + rest], default=0), 2), where={str(bones[i]): int(count[i]) for i in np.argsort(-count)[:6]})
-    return dict(covered=len(d.under["skin"]), covered_clothes=sum(len(v) for k, v in d.under.items() if k != "skin"), poses=out)
+    eye = {pose: {k: dict(cm2=float(much), at=where) for k, (much, where) in d.sight(pose).items()} for pose in d.moves}
+    return dict(eye=eye, covered=len(d.under["skin"]), covered_clothes=sum(len(v) for k, v in d.under.items() if k != "skin"), poses=out)

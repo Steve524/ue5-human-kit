@@ -15,9 +15,14 @@ POSES = {
     "reach": {"clavicle_l": (0, -18, 0), "clavicle_r": (0, 18, 0), "upperarm_l": (0, -95, 0), "upperarm_r": (0, 95, 0), "lowerarm_l": (0, -10, 0), "lowerarm_r": (0, 10, 0)},
     "look": {"neck_01": (0, 0, 18), "neck_02": (0, 0, 14), "head": (-8, 0, 22)},
 }
-# Both ends of the longest step in Unreal's own walk and run (MF_Unarmed_Walk_Fwd, MF_Unarmed_Jog_Fwd): how far each bone is turned from its rest, seen from the world.
+# Unreal's own way to stand (MM_Idle), and both ends of the longest step in its walk and run (MF_Unarmed_Walk_Fwd, MF_Unarmed_Jog_Fwd): how far each bone is turned from its rest, seen from the world.
 # For a MetaHuman's clothes only (metahuman.py): measure.py goes through all of POSES.
 GAME = {
+    "idle": {"pelvis": (.981, .009, -.011, -.191), "spine_01": (.980, .064, .011, -.189), "spine_02": (.980, .074, .002, -.188), "spine_03": (.979, .088, -.006, -.186),
+             "spine_04": (.978, .094, -.011, -.184), "spine_05": (.978, .094, -.013, -.185), "clavicle_l": (.980, .074, -.006, -.186), "clavicle_r": (.985, .081, .011, -.154),
+             "upperarm_l": (.922, .174, .142, -.315), "upperarm_r": (.962, .172, -.203, .069), "lowerarm_l": (.919, .281, .101, -.259), "lowerarm_r": (.949, .245, -.194, .037),
+             "hand_l": (.942, .285, .172, -.041), "hand_r": (.890, .217, -.312, -.251), "thigh_l": (.987, -.131, -.038, -.080), "thigh_r": (.977, .008, .038, -.209),
+             "calf_l": (.999, -.002, -.036, -.008), "calf_r": (.954, .107, .009, -.281), "foot_l": (.994, .017, .018, -.102), "foot_r": (.940, .018, .002, -.340)},
     "stride": {"pelvis": (.998, -.022, .016, .062), "spine_01": (.998, .038, .027, .043), "spine_02": (.997, .075, .018, .028), "spine_03": (.997, .081, .009, .015),
                "spine_04": (.994, .106, -.000, .001), "spine_05": (.994, .106, -.001, .004), "clavicle_l": (.991, .113, -.068, -.037), "clavicle_r": (.993, .110, .004, .032),
                "upperarm_l": (.980, -.020, .118, -.158), "upperarm_r": (.940, .258, -.162, -.155), "lowerarm_l": (.940, -.196, .129, -.249), "lowerarm_r": (.824, .475, -.165, -.261),

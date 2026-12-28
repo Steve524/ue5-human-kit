@@ -360,6 +360,14 @@ def test_a_missing_layer_fails():
     assert ok(files=["/Game/Work/x"]) == ["files"] and ok(meshes=dict(came["meshes"], Body=dict(asset="b", triangles=10 ** 6))) == ["triangles"]
 
 
+def test_a_hole_in_the_clothes_fails():
+    eye = lambda **much: dict(eye=dict(idle={k: dict(cm2=much.get(k, .6), at=[21, -8, 127]) for k in ("skin", "inside", "folded")}))
+    assert human.whole(eye())["ok"]
+    for k, much in dict(skin=5.8, inside=4, folded=7).items():    # Frank's armpit and Cole's fly, as they were
+        found = human.whole(eye(**{k: much}))
+        assert not found["ok"] and "[21, -8, 127]" in found["says"]
+
+
 def test_the_template_and_the_example_are_understood(tmp_path):
     path = tmp_path / "ann.py"
     path.write_text(human.META.format(who="ann", preset="Ada", grooms="G", person="P", looks="L"), encoding="utf-8")
