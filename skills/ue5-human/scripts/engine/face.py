@@ -524,7 +524,7 @@ def sloped(p, at, skins):
     old = (np.hypot(at[skins][:, :, 0], at[skins][:, :, 1] + .016) > .085).all(1) & (at[skins][:, :, 2] < 1.55).all(1)    # neither the old neck inside the new one nor the old head
     tree = BVHTree.FromPolygons([Vector(v) for v in points], np.concatenate([SKIN_TRI[only_neck[SKIN_TRI].all(1)], skins[old] + SKIN]).tolist())
     ways, middle = 96, np.array((0, -.016, 1.42))
-    rise = np.radians(np.arange(4, 82, 1.))
+    rise = np.radians(np.arange(-16, 82, 1.))
     far, last = np.zeros((ways, len(rise))), np.zeros(ways, int)
     for k in range(ways):
         a = k * math.tau / ways
@@ -562,6 +562,7 @@ def sloped(p, at, skins):
     for k in range(ways):
         neck, shoulder = foot[k]
         i, j = int(np.argmin(np.abs(high[k] - shoulder - tall[k]) + 9 * ((out[k] > neck + .03) | (np.arange(len(rise)) > last[k] - 3)))), int(np.argmin(np.abs(out[k] - neck - wide[k])))
+        j = max(j, int(np.argmin(np.abs(high[k] - max(shoulder, 1.475) + .030))) if turn[k] > 110 or turn[k] < 40 else 0)    # a back and a chest go down, not out: there it is short
         if i <= j + 2:
             continue
         A, B, C = (np.array(x) for x in ((out[k, i], high[k, i]), (out[k, j], high[k, j]), (neck, max(shoulder, high[k, j]))))
@@ -571,16 +572,20 @@ def sloped(p, at, skins):
         order = np.argsort(angle)
         inside = (rise > rise[j]) & (rise < rise[i])
         want[k][inside] = np.maximum(calm[k], np.interp(rise, angle[order], length[order]))[inside]
-        sure[k] = ease(rise[last[k]] - .02, rise[last[k]] - .10, rise) * ease(rise[j] - .16, rise[j], rise) * ease(rise[i] + .12, rise[i], rise)
+        sure[k] = ease(rise[last[k]] - .02, rise[last[k]] - .10, rise) * ease(rise[0], rise[0] + .40, rise) * ease(rise[j] - .16, rise[j], rise) * ease(rise[i] + .12, rise[i], rise)
     pit = np.exp(-((turn[:, None] - 46) / 14) ** 2 - ((out - foot[:, :1] - .022) / .014) ** 2) * (.0050 - .003 * build["weight"])    # the hollows over the collarbones
-    more = evened((evened(want, 4, 4) - pit - far) * sure, 1, 0)
+    want = evened(want, 4, 4) - pit
+    more = evened((want - far) * sure, 1, 0)
     q = points - middle
     flat = np.hypot(q[:, 0], q[:, 1])
     up, r = np.arctan2(q[:, 2], flat), np.linalg.norm(q, axis=1)
     x, y = (np.arctan2(q[:, 0], -q[:, 1]) / math.tau * ways) % ways, np.clip((up - rise[0]) / (rise[1] - rise[0]), 0, len(rise) - 1.001)
     i, j = x.astype(int) % ways, y.astype(int)
     fx, fy = x % 1, y - j
-    much = (more[i, j] * (1 - fx) + more[(i + 1) % ways, j] * fx) * (1 - fy) + (more[i, j + 1] * (1 - fx) + more[(i + 1) % ways, j + 1] * fx) * fy
+    on = lambda a: (a[i, j] * (1 - fx) + a[(i + 1) % ways, j] * fx) * (1 - fy) + (a[i, j + 1] * (1 - fx) + a[(i + 1) % ways, j + 1] * fx) * fy
+    much = on(more)    # clothes go with the skin under them, and the skin of head and body goes on to one and the same surface: one of them lay under the other
+    bare = np.concatenate([np.arange(SKIN), SKIN + np.unique(skins)])
+    much[bare] = np.clip(on(want) - r, -.03, .03)[bare] * on(sure)[bare]
     much *= (up > rise[0]) * (up < rise[-1]) * (r > .02) * (r < .30)
     much[:SKIN] *= soft(ease(chin, chin - .022, V[:SKIN, 2]), NET, 3)
     much[SKIN:] *= ease(1.60, 1.57, at[:, 2])
