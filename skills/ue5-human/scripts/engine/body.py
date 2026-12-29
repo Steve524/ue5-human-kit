@@ -1405,7 +1405,7 @@ def make(name, spec, humans, targets):
         print("FACING", name, part, "inside out:", round(wrong, 3), "was", round(by[part]["facing"], 3))
         if wrong > by[part]["facing"] + .06:
             raise SystemExit("a garment is inside out: not publishing this one")
-        hems(by[part], neck=.002 if opened else None)
+        hems(by[part], neck=.002 if opened and not spec.get("buttons") else None)    # under a folded collar it covers the slit where that is sewn on
     if tucked:
         tuck(by["shirt"])
     for o in finish_shirt(name, spec, by["shirt"], .035) if "shirt" in by else ():

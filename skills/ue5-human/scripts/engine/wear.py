@@ -941,6 +941,19 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
         d.q[wrong] += .7 * (around(d.q, edges) - d.q)[wrong]
     if close:
         hem()
+    if cut is not None:    # nor does a face on the trunk lean out of the cloth round it, below an armpit where that was let out
+        trunk = (inland > 0) & (d.part == 0) & (in_arm(d.wq, d.names) < .3) & (rest[:, 2] > 100) & (off_fold(rest, joints(rig)) > .8)
+        for _ in range(12):
+            n = np.cross(d.q[d.cloth[:, 1]] - d.q[d.cloth[:, 0]], d.q[d.cloth[:, 2]] - d.q[d.cloth[:, 0]])
+            n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
+            leans = (n * normals(d.q, d.cloth)[d.cloth].mean(1)).sum(1) < .94
+            on = np.zeros(len(d.q), bool)
+            on[d.cloth[leans]] = True
+            on &= trunk
+            if not on.any():
+                break
+            d.q[on] += .5 * (around(d.q, edges) - d.q)[on]
+        print("WEAR leaning faces on the trunk:", int((leans & trunk[d.cloth].all(1)).sum()), "left")
     worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
     worn.data.update()
 
