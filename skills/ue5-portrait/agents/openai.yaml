@@ -1,0 +1,6 @@
+interface:
+  display_name: "UE5-Portrait"
+  short_description: "Create turnarounds, sculpt references and MetaHuman makeup maps"
+  default_prompt: "Use $ue5-portrait to illustrate a character from my description or uploaded photos."
+policy:
+  allow_implicit_invocation: false
