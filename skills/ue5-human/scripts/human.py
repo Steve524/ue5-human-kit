@@ -240,7 +240,7 @@ def mannequin(have, content):
 
 
 def twice(make, log):
-    """A stage once more, if it fell over by chance: Unreal's MetaHuman tools do so now and then. Its first log is kept beside the second."""
+    """A stage once more, if it fell over by chance: Unreal's MetaHuman tools do so now and then, and Blender too. Its first log is kept beside the second."""
     try:
         make()
     except Chance as e:
@@ -999,7 +999,7 @@ def check_open(o, have, path, spec):
     lines, lacking = open_credits(have, spec)
     write_credits(out, o.who, lines)
     print("measuring")
-    blender(have, "measure.py", log("measure"), out, path, str(MOST["high"]))
+    twice(lambda: blender(have, "measure.py", log("measure"), out, path, str(MOST["high"])), log("measure"))
     found = [*(f for f in load(os.path.join(out, "measured.json")) if f["what"] != "triangles"), *judged_open(o.who, spec, quality, load(name("_unreal.json")), load(name("_fit.json")) if os.path.exists(name("_fit.json")) else None, in_one(have)), credited(lacking)]
     save(os.path.join(out, "measured.json"), found)
     save(done, dict(was, checked=now["checked"]))
