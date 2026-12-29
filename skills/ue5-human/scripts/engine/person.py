@@ -14,14 +14,15 @@ import numpy as np
 EYES = np.array((0, -.1100, 1.6655))    # between the fronts of the eyes, on everybody, in metres
 
 # name: (where it lies in packs/, or where a woman's and where a man's does, its weave, how much too big it is cut, how deep its hem is, whatever else it needs)
-# picture, bumps and folds: how much of the garment's own photograph, of its relief and of the fine folds of its hanging is painted, 0 to 1. longer: metres added to its length. lined: its openings are turned in.
+# picture, bumps and folds: how much of the garment's own photograph, of its relief and of the fine folds of its hanging is painted, 0 to 1. longer: metres added to its length. lined: its openings are turned in. level: its hem is
+# cut in arches. wide_neck: a woman's undershirt has no straps under it.
 SHIRTS = dict(
-    tee=(("shirts01/clothes/joepal_crude_t-shirt_female", "shirts01/clothes/toigo_basic_tucked_t-shirt"), "pique", .03, .012, dict(seams=dict(shirt=0), longer=.075, lined=True)),
+    tee=(("shirts01/clothes/joepal_crude_t-shirt_female", "shirts01/clothes/toigo_basic_tucked_t-shirt"), "pique", .03, .012, dict(seams=dict(shirt=0), longer=.075, lined=True, wide_neck=True)),
     polo=("shirts01/clothes/namuhekam_male_polo_shirt", "pique", .035, .015, dict(seams=dict(shirt=.45), bumps=dict(shirt=0))),
     flannel=("shirts02/clothes/elvs_male_shirt_untucked_bd1", "flannel", .075, .010, dict(buttons=True, plaid=.080, plaid_line=True, button=(.30, .26, .20))),
     button_up=("shirts02/clothes/elvs_male_shirt_untucked_bd1", "twill", .075, .010, dict(buttons=True, button=(.30, .28, .24))),
     knit=("shirts02/clothes/mindfront_knitted_sweater_01", "knit", .06, 0, dict(longer=.045, rib=dict(shirt=.05), seams=dict(shirt=0))),
-    sweater=("shirts02/clothes/janexx_old_female_sweater", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0), picture=dict(shirt=0), bumps=dict(shirt=0))),    # its own picture has patches and a fox
+    sweater=("shirts02/clothes/janexx_old_female_sweater", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0), picture=dict(shirt=0), bumps=dict(shirt=0), level=True)),    # its own picture has patches and a fox
     fisherman=("shirts01/clothes/toigo_fisherman_sweater", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0))),
     blouse=("shirts03/clothes/elvs_ruffle_sleeve_peasant_blouse_1", "pique", .05, .012, dict(seams=dict(shirt=0))),
 )

@@ -759,6 +759,25 @@ def hemline(s):
     return np.max([np.roll(hem, k) for k in (-1, 0, 1)], 0), turn
 
 
+def level(shirt, high=.30, parts=48):
+    """Draws a hem that is cut in arches to one height all round, and the cloth above it along with it, less and less."""
+    p, edge = places(shirt), rims(shirt, 9)
+    body = abs(p[:, 0]) < .24
+    rim = np.array([i for i in edge if body[i] and p[i, 2] < 1.10])
+    middle = np.array((0, (p[rim, 1].max() + p[rim, 1].min()) / 2))
+    way = lambda q: np.arctan2(*(q[:, :2] - middle).T[::-1]) / math.tau % 1 * parts
+    at = np.arange(parts) + .5
+    order = np.argsort(way(p[rim]))
+    hem = np.interp(at, way(p[rim])[order], p[rim][order, 2], period=parts)
+    for _ in range(2):
+        hem = (np.roll(hem, 1) + 2 * hem + np.roll(hem, -1)) / 4
+    here, goal = np.interp(way(p), at, hem, period=parts), max(hem.mean() - .01, FORK[1] + .055)    # below the legs' parting its far side hung like a flap in a run
+    print("LEVEL", shirt.name, "hem from", hem.min().round(3), "to", hem.max().round(3), "now", round(float(goal), 3))
+    p[:, 2] += body * (goal - here) * np.clip(1 - (p[:, 2] - here) / high, 0, 1)
+    shirt.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
+    shirt.data.update()
+
+
 def padded(flesh, trousers, shirt):
     """What a shirt hangs over: the body, as much thicker as the trousers make it, and from the shirt's hem up less and less, for tidy() takes the waistband off later.
     Hung over that, a shirt stood out as if on a shelf; and over a shortened one its hem caught on the edge."""
@@ -813,8 +832,8 @@ def tidy(done, kinds, tucked):
         trousers.data.update()
 
 
-def hems(o, deep=.012, thick=.0022):
-    """Turns the cloth's open edges inwards, so sleeves and shirt tails have a thickness."""
+def hems(o, deep=.012, thick=.0022, neck=None):
+    """Turns the cloth's open edges inwards, so sleeves and shirt tails have a thickness. neck: how deep at a neckline, where one looks at it from above: it was a black band there."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bm.normal_update()
@@ -844,7 +863,7 @@ def hems(o, deep=.012, thick=.0022):
     for back, inward in ((0, thick), (deep, thick * 1.6)):
         made = {}
         for v in into:
-            made[v] = bm.verts.new(v.co - normal[v] * inward + into[v].normalized() * back, v)
+            made[v] = bm.verts.new(v.co - normal[v] * inward + into[v].normalized() * (min(back, neck) if neck is not None and v.co.z > 1.40 and abs(v.co.x) < .16 else back), v)
         for a, b, ua, ub, material in ends:
             f = bm.faces.new((last[b], last[a], made[a], made[b]))
             f.smooth, f.material_index = True, material
@@ -1267,6 +1286,8 @@ def make(name, spec, humans, targets):
                 p[:, 2] -= body_ * spec["longer"] * paint.step(1.20, low, p[:, 2])
                 o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
                 o.data.update()
+            if slot == "shirt" and spec.get("level") and opened and not tucked:
+                level(o)
             if slot == "trousers":
                 wear.zip_up(o)
             meta.follow(o)    # only now: its open seams were sewn where they lay side by side
@@ -1299,6 +1320,9 @@ def make(name, spec, humans, targets):
             if slot == "shirt":  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > (.012 if spec.get("buttons") else 0)), 40)
+            if slot == "shirt" and opened and not tucked:    # and a ridge like a belt over the small of the back
+                q = places(hi)
+                smooth_part(hi, (q[:, 1] > .0) * paint.step(.90, .96, q[:, 2]) * paint.step(1.20, 1.12, q[:, 2]) * (abs(q[:, 0]) < .20), 60)
             hi.data.shade_smooth()
             o.data.vertices.foreach_set("co", places(hi)[:own].ravel())
             o.data.update()
@@ -1381,7 +1405,7 @@ def make(name, spec, humans, targets):
         print("FACING", name, part, "inside out:", round(wrong, 3), "was", round(by[part]["facing"], 3))
         if wrong > by[part]["facing"] + .06:
             raise SystemExit("a garment is inside out: not publishing this one")
-        hems(by[part])
+        hems(by[part], neck=.002 if opened else None)
     if tucked:
         tuck(by["shirt"])
     for o in finish_shirt(name, spec, by["shirt"], .035) if "shirt" in by else ():

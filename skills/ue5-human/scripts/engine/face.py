@@ -29,6 +29,7 @@ import ict
 import paint
 import person
 import sources
+import wear
 from ict import FACE, SKIN
 from mesh import alone, corners, corners_of, covered, edges, export, limit, nearest, pieces, pixels, places, point_colour, put, soft, tree_from, triangles
 from raster import blur, draw, noise, sample, spread
@@ -833,7 +834,7 @@ def tile(k, plain, src, size, body_at, hollow, p):
     masks = np.stack([np.clip(rough, .22, .9), .75 * (1 - .8 * deep), 1 - .8 * deep], 1)
     if SPEC["body"]["gender"] < .5:    # the straps of her top go over the shoulder, which is the head's as far as the neck is
         place = sheet.more[:, 8:11]
-        on, cloth, height = paint.jersey(*paint.underwear(place, 0, False), noise(place, .0022, 61, 1), noise(place, .06, 62, 2))
+        on, cloth, height = paint.jersey(*paint.underwear(place, 0, False, not SPEC.get("wide_neck")), noise(place, .0022, 61, 1), noise(place, .06, 62, 2))
         on = (on * (place[:, 2] < 1.56))[:, None]
         done = done * (1 - on) + cloth * on
         slope = slope * (1 - on) + paint.slopes(sheet.back(height.astype(np.float32)), sheet.back(sheet.at), sheet.seen)[sheet.seen] * (on > 0)
@@ -1383,6 +1384,7 @@ def main():
                 o.data.materials.pop(index=i)
     only(outfit, True)
     only(her, False)
+    put(outfit, wear.collar_in(outfit, places(outfit).astype(float), p[:SKIN] * 100, SKIN_TRI, places(her) * 1., triangles(her)[0]))
 
     q = places(her).astype(float) / 100
     tri, b, off = nearest(p[:SKIN].astype(np.float32), SKIN_TRI, q.astype(np.float32))

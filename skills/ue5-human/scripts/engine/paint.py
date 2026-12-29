@@ -158,7 +158,7 @@ def plain(own, old, seen):
     return own * (1 - gone[..., None]) + round_[..., :3] / np.maximum(round_[..., 3:], 1e-9) * (fine * gone)[..., None]
 
 
-def underwear(place, arm, man):
+def underwear(place, arm, man, straps=True):
     """How far inside plain underwear each spot of the skin is, in metres, and how broad its hem is there: boxers, or briefs and a top with straps. By height: everybody has the
     mannequin's joints. arm: how far it is of an arm."""
     x, z = abs(place[..., 0]), place[..., 2]
@@ -166,6 +166,8 @@ def underwear(place, arm, man):
     if man:
         return np.minimum(np.minimum(BOXERS[1] - z, z - BOXERS[0]), off), wide
     briefs = np.minimum(np.minimum(BRIEFS[1] - z, (z - BRIEFS[0] - .75 * x) / 1.25), off)
+    if not straps:    # under a wide neck, where they would show
+        return np.maximum(briefs, np.minimum(np.minimum(z - TOP, NECK[0] - z), off)), wide
     tall = NECK[1] - NECK[0]    # a scoop, and up from it the straps
     neck = np.where(z < NECK[1], (np.hypot(x / STRAP[0], (z - NECK[1]) / tall) - 1) * (STRAP[0] + tall) / 2, x - STRAP[0])
     under = ARMHOLE - z    # down to there the armhole widens; below it only the arm itself is left out
@@ -215,7 +217,7 @@ def skin(out, name, at, spec, original):
     cavity = np.clip(1 + np.minimum(dark, 0) * 1.4 * age, .45, 1)
     c *= (.75 + .25 * cavity)[..., None]
     deep = np.full_like(rough, .75)
-    d, wide = underwear(place, arm, spec["body"]["gender"] >= .5)
+    d, wide = underwear(place, arm, spec["body"]["gender"] >= .5, not spec.get("wide_neck"))
     d = np.where((old[..., 0] < .77) & (old[..., 1] > .13), d, -1)    # not the hands and feet, nor the old head
     on, cloth_, height = jersey(d, wide, noise(SIZE, SIZE, 2, 61, 1), noise(SIZE, SIZE, 60, 62))
     c += (cloth_ - c) * on[..., None]

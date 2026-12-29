@@ -786,6 +786,50 @@ def lost(d, cut):
     return out
 
 
+def collar_in(o, q, head, head_tri, body, body_tri, gap=.6, parts=36):
+    """Draws an open person's collar in to their neck, in centimetres: shirts are cut wide of it, and it gets thinner where the head is sewn on. All layers of a collar go
+    together, by the direction they lie in, and the shirt round it less and less."""
+    shirt = np.array([c.color[1] < .5 and c.color[3] < .5 for c in o.data.color_attributes["Parts"].data])
+    mine = shirt & (q[:, 2] > 135) & (abs(q[:, 0]) < 22)
+    if not mine.any():
+        return q
+    skin = [BVHTree.FromPolygons(a.tolist(), t.tolist()) for a, t in ((head, head_tri), (body, body_tri))]
+    beside = lambda v: min((t.find_nearest(Vector(v)) for t in skin), key=lambda h: h[3])
+    tri = triangles(o)[0]
+    e, times = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1), axis=0, return_counts=True)
+    rim = np.unique(e[times == 1])
+    rim = rim[mine[rim] & (q[rim, 2] > 142) & (abs(q[rim, 0]) < 14)]
+    if len(rim) < 12:
+        return q
+    middle = np.array((0, (q[rim, 1].max() + q[rim, 1].min()) / 2))
+    way = lambda v: np.arctan2(*(v[:, :2] - middle).T[::-1]) / math.tau % 1 * parts
+    wide, high, sector = np.full(parts, np.nan), np.full(parts, np.nan), way(q[rim]).astype(int) % parts
+    for k in np.unique(sector):    # the nearest to the neck of each direction: the others are its folded layers
+        far = [(beside(q[i])[3], q[i, 2]) for i in rim[sector == k]]
+        wide[k], high[k] = min(far)
+    known, at = ~np.isnan(wide), np.arange(parts)
+    wide, high = (np.interp(at, at[known], x[known], period=parts) for x in (np.maximum(wide - gap, 0), high))
+    for _ in range(3):
+        wide, high = ((np.roll(x, 1) + 2 * x + np.roll(x, -1)) / 4 for x in (wide, high))
+    turn = way(q)
+    much, top = (np.interp(turn, at + .5, x, period=parts) for x in (wide, high))
+    off = q[:, :2] - middle
+    round_ = np.interp(turn, at + .5, np.interp(at, at[known], [np.linalg.norm(q[rim[sector == k], :2] - middle, axis=1).min() for k in at[known]], period=parts), period=parts)
+    out, along = q.copy(), np.linalg.norm(off, axis=1)
+    k = mine * np.clip(1 - np.hypot(np.maximum(along - round_, 0) / 9, np.minimum(q[:, 2] - top, 0) / 9), 0, 1) ** 1.5
+    out[:, :2] -= off / np.maximum(along, 1e-6)[:, None] * (much * k)[:, None]
+    for i in np.nonzero(k)[0]:    # where the shoulder rises to the neck it goes up with it, and nowhere into the skin
+        for _ in range(2):
+            h = beside(out[i])
+            was = beside(q[i])
+            least = min(.35, (Vector(q[i]) - was[0]).dot(was[1]))
+            deep = least - (Vector(out[i]) - h[0]).dot(h[1])
+            if h[3] < 3 and deep > 0:
+                out[i] += np.array(h[1]) * deep
+    print("COLLAR drawn in by up to", round(float((much * k).max()), 1), "cm; it was off the neck by", (wide + gap).round(1)[::3].tolist())
+    return out
+
+
 def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
     """Lets the clothes out where something under them comes through in one of the poses, or nearly, and the cloth round it along with it, or it would frill."""
     d = Dressed(rig, body, worn, edge=0)

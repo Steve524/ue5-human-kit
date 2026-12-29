@@ -74,6 +74,10 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - A pale stripe at the fly was a painted stitch: some jeans have next to no room on their sheet at the crotch, and it was drawn out wide.
 - A sleeve that ends in a frill has a lining turned in at the hem, which was put outside the skin along with the cloth (`unline`).
 - Flecks of skin on a tight sleeve for a single frame, where Blender saw none: a millimetre of cloth lay over it, and Unreal bends skin and cloth that much unlike Blender. An open person's cloth keeps half a centimetre (`WIDE`), and as only a rim of their skin is drawn, that does not show.
+- A collar stood 2 to 3 cm off the neck, limp, with the shoulder showing inside it: shirts are cut wide of the neck, and that gets a centimetre thinner when the head is sewn on. So it is drawn in after that (`collar_in`, called by `face.py`), all its layers together.
+- A dark crescent like a second neckband inside a collar was the hem's own lining, 1.2 cm deep and seen from above. At a neckline it is a thin edge.
+- A sweater's far side hung like a flap between the running legs: its hem ended below where they part. `level` draws an arched hem to one height, above that.
+- Skin at the armpit of a heavy man who stands, though the steps were fine: the steps pull the cloth in that fold every way, and whichever turn came last decided. Standing has the last word (`STANDING`).
 
 **Head**
 - A seam between a new head and the old neck: no blending of colours hides it. Sew the two together into one skin, points shared, and let the head take the body's colour there.

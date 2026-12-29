@@ -436,6 +436,13 @@ def test_an_open_persons_clothes_are_whole_in_a_step_too():
     assert [f["what"] for f in human.well_worn(fit(skin=12)) if not f["ok"]] == ["the clothes are whole"]    # Kofi between the legs, as he was
 
 
+def test_no_straps_under_a_wide_neck():
+    paint = pytest.importorskip("paint")
+    strap, chest, hip = np.array([(.09, 0, 1.44), (.05, -.1, 1.25), (.05, 0, .9)])[:, None]
+    inside = lambda at, **how: paint.underwear(at, 0, False, **how)[0][0] > 0
+    assert inside(strap) and not inside(strap, straps=False) and all(inside(x, straps=s) for x in (chest, hip) for s in (True, False))
+
+
 def test_a_tear_counts_for_more_than_a_look_up_a_sleeve():
     fit = lambda **much: dict(covered=4600, poses={p: dict(skin=0, seen=0, clothes=1, where={}) for p in ("idle", "run12")},
                               eye={p: {k: dict(cm2=much.get(k, 0) if p == "run12" else 0, at=[-15, -4, 138]) for k in ("skin", "torn", "inside", "folded")} for p in ("idle", "run12")})
