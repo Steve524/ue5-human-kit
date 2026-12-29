@@ -546,7 +546,7 @@ def sloped(p, at, skins):
         for _ in range(along_):
             a = np.concatenate([a[:, :1], a[:, 1:-1] * .5 + (a[:, 2:] + a[:, :-2]) * .25, a[:, -1:]], 1)
         return a
-    calm = evened(far, 4, 10)
+    calm = evened(far, 4, 24)    # without the ring
     turn = np.degrees(np.abs((np.arange(ways) * math.tau / ways + math.pi) % math.tau - math.pi))    # 0 in front, 180 behind
     at_turn = lambda *v: np.interp(turn, (0, 30, 55, 80, 105, 130, 155, 180), v)
     strong = .85 + .4 * build["muscle"] + .2 * build["weight"] - .12 * (build["gender"] < .5)
@@ -564,7 +564,7 @@ def sloped(p, at, skins):
         i, j = int(np.argmin(np.abs(high[k] - shoulder - tall[k]) + 9 * ((out[k] > neck + .03) | (np.arange(len(rise)) > last[k] - 3)))), int(np.argmin(np.abs(out[k] - neck - wide[k])))
         if i <= j + 2:
             continue
-        A, B, C = (np.array(x) for x in ((out[k, i], high[k, i]), (out[k, j], high[k, j]), (neck, min(shoulder, high[k, j] + .012))))
+        A, B, C = (np.array(x) for x in ((out[k, i], high[k, i]), (out[k, j], high[k, j]), (neck, max(shoulder, high[k, j]))))
         t = np.linspace(0, 1, 60)[:, None]
         curve = A * (1 - t) ** 2 + C * 2 * t * (1 - t) + B * t ** 2 - (0, middle[2])
         angle, length = np.arctan2(curve[:, 1], curve[:, 0]), np.hypot(*curve.T)
@@ -634,6 +634,7 @@ def necked(p, at, tris, cloth):
         if hit is not None and r < .10:
             less[i] = np.clip(r - (np.linalg.norm(np.array(hit) - o) - .006), 0, .020)
     less = np.maximum(less, soft(less, NET, 10))
+    less *= ease(.75, .40, soft(np.abs(normals(q)[:, 2]), NET, 6)) * ease(.012, .045, far)    # what stands, not what lies on the shoulders: there it tore a step
     q[:, :2] -= unit(q - np.stack([0 * less, axis(q[:, 2]), q[:, 2]], 1))[:, :2] * less[:, None]
     print("NECK moved by up to", f"{1000 * np.linalg.norm(move, axis=1).max():.1f} mm; {held.sum() - free.sum()} points held; under the collar by {1000 * less.max():.1f}")
     out = p.copy()
