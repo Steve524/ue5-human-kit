@@ -34,9 +34,12 @@ def join(blender, patterns, mp4=None, gif=None, fps=FPS, width=WIDTH, limit=LIMI
 
 
 def inside(blender, said, makes=()):
-    ran = subprocess.run([blender, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", json.dumps(said)],
-                         stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    lacking = [m for m in makes if not os.path.exists(m)]
+    for _ in range(2):    # Blender itself falls over now and then when several run: then once more
+        ran = subprocess.run([blender, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", json.dumps(said)],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        lacking = [m for m in makes if not os.path.exists(m)]
+        if ran.returncode in (0, 1) and "ACCESS_VIOLATION" not in ran.stdout + ran.stderr:    # no crash: the same would come out
+            break
     if ran.returncode or lacking:
         raise RuntimeError(f"no film {lacking}:\n" + (ran.stdout + ran.stderr)[-2000:])
     return [line for line in ran.stdout.splitlines() if line.startswith("FILM ")]

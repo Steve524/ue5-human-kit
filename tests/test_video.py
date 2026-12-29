@@ -69,3 +69,31 @@ def test_gif_shows_the_pictures():
     assert delays == [3, 4, 3, 3, 4] and len(frames) == 5
     for a, b in zip(frames, whole):
         assert np.abs(a - b).mean() < 6 and np.abs(a - b).max() < 45
+
+
+def test_a_clip_blender_crashed_over_is_tried_once_more(monkeypatch, tmp_path):
+    out, tries = tmp_path / "x.gif", []
+
+    class Ran:
+        stdout, stderr = "FILM x", ""
+
+    def run(codes, writes):
+        tries.clear()
+        out.unlink(missing_ok=True)
+
+        def ran(*a, **k):
+            tries.append(1)
+            if writes[len(tries) - 1]:
+                out.write_text("gif")
+            r = Ran()
+            r.returncode = codes[len(tries) - 1]
+            return r
+        monkeypatch.setattr(video.subprocess, "run", ran)
+        try:
+            return bool(video.inside("blender", {}, [str(out)])), len(tries)
+        except RuntimeError:
+            return False, len(tries)
+    assert run((0,), (1,)) == (True, 1)
+    assert run((3221225477, 0), (0, 1)) == (True, 2)    # Windows' number for a crash
+    assert run((-11, -11), (0, 0)) == (False, 2)
+    assert run((1,), (0,)) == (False, 1)    # a fault of ours: not hidden, not tried again
