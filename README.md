@@ -48,9 +48,9 @@ Your agent runs these. You can too.
 | Command | What it does |
 |---|---|
 | `init` | Finds Blender and Unreal, and remembers your project, route and quality |
-| `new` | Starts a person from one of Epic's 29 presets |
+| `new` | Starts a person: from one of Epic's 29 presets, or on the open route from a free skin or a Sketchfab head |
 | `check` | Builds the person in a workshop of its own and looks for faults by itself |
-| `import` | Puts them into your project, photographs them and films them walking and running |
+| `import` | Puts them into your project, photographs them and films them walking and running; open people also speak |
 
 Everything about a person is in one short file, `humans/<name>.py`; the rest of that folder is made from it and stays out of git. Change a line and run `check` again: only what changed is made anew.
 
@@ -58,18 +58,18 @@ Everything about a person is in one short file, `humans/<name>.py`; the rest of 
 
 ![Body, body with hair, clothes alone, and all together](docs/layers.jpg)
 
-Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can each be left out, so you can have a bare body, a body with hair, or the whole person. `init --quality light` makes lighter people for crowds.
+Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag; MetaHumans only so far) can each be left out, so you can have a bare body, a body with hair, or the whole person. `init --quality light` makes lighter people for crowds.
 
 ## It checks its own work
 
-- **By measuring:** did Epic's assembly succeed, is every layer there, too many triangles, skin poking through clothes in several poses, missing credits.
+- **By measuring:** is every layer there, too many triangles, skin or holes in the clothes through whole steps of walk and run, missing credits.
 - **By looking:** a second agent that did not build the person goes through the pictures and clips with a [fixed checklist](skills/ue5-human/REVIEW.md).
 
 ## Good to know
 
 - **Licences.** Clothes and accessories are CC BY or CC0. Each person comes with a `CREDITS.md`: ship it with your game. MetaHumans come under [Epic's terms](https://www.metahuman.com/license): use them in your game, but don't put the finished files in a public repo.
 - **Nobody real.** Faces are reshaped into new people. Please don't use it to copy real ones.
-- **Not yet:** facial animation, swinging hair, dresses, belts, scarves, backpacks.
+- **Not yet:** lip sync, expressions for MetaHumans, swinging hair, accessories on the open route, dresses, belts, scarves, backpacks.
 - **Tested on** Windows 11 with Blender 5.3 and Unreal 5.9. Mac and Linux paths are in the code, but nobody has tried them.
 
 ## Working on the kit
