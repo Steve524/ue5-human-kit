@@ -89,4 +89,4 @@ The slow parts, cloth and painting, are written in [Blood](https://github.com/an
 
 ## Thanks
 
-The method and most of the engine are by **Matt**, who made them for the game BuckWild and let this kit be built from them. [MIT licence](LICENSE). The people in the pictures are credited in [CREDITS.md](CREDITS.md). The idea of pairing automatic checks with a reviewer that did not do the work comes from [Impeccable](https://github.com/pbakaus/impeccable).
+By **Steven** ([Steve524](https://github.com/Steve524)), **Matt** ([whydew](https://github.com/whydew)) and **Paul** ([pauls0309](https://github.com/pauls0309)). The method and most of the engine are by **Matt**, who made them for the game BuckWild and let this kit be built from them. [MIT licence](LICENSE). The people in the pictures are credited in [CREDITS.md](CREDITS.md). The idea of pairing automatic checks with a reviewer that did not do the work comes from [Impeccable](https://github.com/pbakaus/impeccable).
