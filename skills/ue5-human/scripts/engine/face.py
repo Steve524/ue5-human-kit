@@ -513,7 +513,7 @@ def rim_of(tris, count):
     return loops
 
 
-def sloped(p, at, skins):
+def sloped(p, at, skins, rim):
     """A neck that runs into its shoulders. MakeHuman's stand level, and the neck stood on them like a post with a ring at its foot. From a place deep in the chest every direction meets the skin
     once: so its outline is measured, a curve is drawn from the neck to the shoulder, long at the sides, where the muscle lies that carries the arms, short at the throat, and everything is moved
     along these directions, head, body and clothes alike. Nothing tears, and a collar lies as it lay. at: all points of the body and what it wears. Gives both anew."""
@@ -521,8 +521,10 @@ def sloped(p, at, skins):
     points = np.concatenate([head, at])
     chin = np.interp(V[:SKIN, 1], (-.075, -.045, .015), (-.096, -.068, -.017))    # on the plain head: above it are jaw, ears and the back of the head, which stay as they are
     only_neck = V[:SKIN, 2] < chin
-    old = (np.hypot(at[skins][:, :, 0], at[skins][:, :, 1] + .016) > .085).all(1) & (at[skins][:, :, 2] < 1.55).all(1)    # neither the old neck inside the new one nor the old head
-    tree = BVHTree.FromPolygons([Vector(v) for v in points], np.concatenate([SKIN_TRI[only_neck[SKIN_TRI].all(1)], skins[old] + SKIN]).tolist())
+    tri, b, off = nearest(head.astype(np.float32), SKIN_TRI, at[skins].mean(1).astype(np.float32))
+    inner = (b * ~np.isin(SKIN_TRI[tri], rim)).sum(1) > .02    # over it lies the head, not just its edge
+    stays = ~(inner & (off < .05)) & (at[skins][:, :, 2] < 1.55).all(1)    # of the body: neither the old neck inside the new one nor the old head
+    tree = BVHTree.FromPolygons([Vector(v) for v in points], np.concatenate([SKIN_TRI[only_neck[SKIN_TRI].all(1)], skins[stays] + SKIN]).tolist())
     ways, middle = 96, np.array((0, -.016, 1.42))
     rise = np.radians(np.arange(-16, 82, 1.))
     far, last = np.zeros((ways, len(rise))), np.zeros(ways, int)
@@ -575,6 +577,7 @@ def sloped(p, at, skins):
         sure[k] = ease(rise[last[k]] - .02, rise[last[k]] - .10, rise) * ease(rise[0], rise[0] + .40, rise) * ease(rise[j] - .16, rise[j], rise) * ease(rise[i] + .12, rise[i], rise)
     pit = np.exp(-((turn[:, None] - 46) / 14) ** 2 - ((out - foot[:, :1] - .022) / .014) ** 2) * (.0050 - .003 * build["weight"])    # the hollows over the collarbones
     want = evened(want, 4, 4) - pit
+    sure *= ease(.145, .100, out)    # not as far as the seam of a sleeve
     more = evened((want - far) * sure, 1, 0)
     q = points - middle
     flat = np.hypot(q[:, 0], q[:, 1])
@@ -1394,7 +1397,7 @@ def main():
     p = somebody(w, s, R, t, lying, like)
     p, theirs, rim = necked(p, P, skins, cloth_tree)
     level = P
-    p, P = sloped(p, P, skins)
+    p, P = sloped(p, P, skins, rim)
     cloth_tree = BVHTree.FromPolygons([Vector(v) for v in P], cloths.tolist()) if len(cloths) else cloth_tree
     put(her, P * 100)
     lifted = P[np.linalg.norm(P - level, axis=1) > 2e-4]
