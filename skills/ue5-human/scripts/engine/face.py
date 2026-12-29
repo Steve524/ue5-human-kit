@@ -513,6 +513,92 @@ def rim_of(tris, count):
     return loops
 
 
+def sloped(p, at, skins, rim):
+    """A neck that runs into its shoulders. MakeHuman's stand level, and the neck stood on them like a post with a ring at its foot. From a place deep in the chest every direction meets the skin
+    once: so its outline is measured, a curve is drawn from the neck to the shoulder, long at the sides, where the muscle lies that carries the arms, short at the throat, and everything is moved
+    along these directions, head, body and clothes alike. Nothing tears, and a collar lies as it lay. at: all points of the body and what it wears. Gives both anew."""
+    head, build = p[:SKIN], SPEC["body"]
+    points = np.concatenate([head, at])
+    chin = np.interp(V[:SKIN, 1], (-.075, -.045, .015), (-.096, -.068, -.017))    # on the plain head: above it are jaw, ears and the back of the head, which stay as they are
+    only_neck = V[:SKIN, 2] < chin
+    tri, b, off = nearest(head.astype(np.float32), SKIN_TRI, at[skins].mean(1).astype(np.float32))
+    inner = (b * ~np.isin(SKIN_TRI[tri], rim)).sum(1) > .02    # over it lies the head, not just its edge
+    stays = ~(inner & (off < .05)) & (at[skins][:, :, 2] < 1.55).all(1)    # of the body: neither the old neck inside the new one nor the old head
+    tree = BVHTree.FromPolygons([Vector(v) for v in points], np.concatenate([SKIN_TRI[only_neck[SKIN_TRI].all(1)], skins[stays] + SKIN]).tolist())
+    ways, middle = 96, np.array((0, -.016, 1.42))
+    rise = np.radians(np.arange(-16, 82, 1.))
+    far, last = np.zeros((ways, len(rise))), np.zeros(ways, int)
+    for k in range(ways):
+        a = k * math.tau / ways
+        for j, f in enumerate(rise):
+            d, o, gone = Vector((math.sin(a) * math.cos(f), -math.cos(a) * math.cos(f), math.sin(f))), Vector(middle), 0
+            while True:
+                hit = tree.ray_cast(o, d, .30 - gone)[3]
+                if hit is None:
+                    break
+                gone += hit + 1e-4
+                o = Vector(middle) + d * gone
+            far[k, j] = gone or np.nan
+        ok = np.isfinite(far[k])
+        far[k], last[k] = np.interp(rise, rise[ok], far[k][ok]), np.nonzero(ok)[0][-1]
+
+    def evened(a, round_, along_):
+        for _ in range(round_):
+            a = a * .5 + (np.roll(a, 1, 0) + np.roll(a, -1, 0)) * .25
+        for _ in range(along_):
+            a = np.concatenate([a[:, :1], a[:, 1:-1] * .5 + (a[:, 2:] + a[:, :-2]) * .25, a[:, -1:]], 1)
+        return a
+    calm = evened(far, 4, 24)    # without the ring
+    turn = np.degrees(np.abs((np.arange(ways) * math.tau / ways + math.pi) % math.tau - math.pi))    # 0 in front, 180 behind
+    at_turn = lambda *v: np.interp(turn, (0, 30, 55, 80, 105, 130, 155, 180), v)
+    strong = .85 + .4 * build["muscle"] + .2 * build["weight"] - .12 * (build["gender"] < .5)
+    wide, tall = at_turn(.026, .034, .065, .105, .110, .095, .080, .070) * strong, at_turn(.022, .028, .045, .058, .060, .060, .058, .055) * strong    # how far it reaches out on the shoulder, and up the neck
+    want, sure = calm.copy(), np.zeros_like(calm)
+    out, high = calm * np.cos(rise), middle[2] + calm * np.sin(rise)
+    foot = np.zeros((ways, 2))
+    for k in range(ways):
+        neck = out[k][(high[k] > 1.52) & (np.arange(len(rise)) <= last[k])].min(initial=.075)
+        beyond = np.nonzero(out[k] > neck + .020)[0]
+        foot[k] = neck, high[k][beyond[-1]] if len(beyond) else 1.48
+    foot = evened(foot, 6, 0)
+    for k in range(ways):
+        neck, shoulder = foot[k]
+        i, j = int(np.argmin(np.abs(high[k] - shoulder - tall[k]) + 9 * ((out[k] > neck + .03) | (np.arange(len(rise)) > last[k] - 3)))), int(np.argmin(np.abs(out[k] - neck - wide[k])))
+        j = max(j, int(np.argmin(np.abs(high[k] - max(shoulder, 1.475) + .030))) if turn[k] > 110 or turn[k] < 40 else 0)    # a back and a chest go down, not out: there it is short
+        if i <= j + 2:
+            continue
+        A, B, C = (np.array(x) for x in ((out[k, i], high[k, i]), (out[k, j], high[k, j]), (neck, max(shoulder, high[k, j]))))
+        t = np.linspace(0, 1, 60)[:, None]
+        curve = A * (1 - t) ** 2 + C * 2 * t * (1 - t) + B * t ** 2 - (0, middle[2])
+        angle, length = np.arctan2(curve[:, 1], curve[:, 0]), np.hypot(*curve.T)
+        order = np.argsort(angle)
+        inside = (rise > rise[j]) & (rise < rise[i])
+        want[k][inside] = np.maximum(calm[k], np.interp(rise, angle[order], length[order]))[inside]
+        sure[k] = ease(rise[last[k]] - .02, rise[last[k]] - .10, rise) * ease(rise[0], rise[0] + .40, rise) * ease(rise[j] - .16, rise[j], rise) * ease(rise[i] + .12, rise[i], rise)
+    pit = np.exp(-((turn[:, None] - 46) / 14) ** 2 - ((out - foot[:, :1] - .022) / .014) ** 2) * (.0050 - .003 * build["weight"])    # the hollows over the collarbones
+    want = evened(want, 4, 4) - pit
+    sure *= ease(.145, .100, out)    # not as far as the seam of a sleeve
+    more = evened((want - far) * sure, 1, 0)
+    q = points - middle
+    flat = np.hypot(q[:, 0], q[:, 1])
+    up, r = np.arctan2(q[:, 2], flat), np.linalg.norm(q, axis=1)
+    x, y = (np.arctan2(q[:, 0], -q[:, 1]) / math.tau * ways) % ways, np.clip((up - rise[0]) / (rise[1] - rise[0]), 0, len(rise) - 1.001)
+    i, j = x.astype(int) % ways, y.astype(int)
+    fx, fy = x % 1, y - j
+    on = lambda a: (a[i, j] * (1 - fx) + a[(i + 1) % ways, j] * fx) * (1 - fy) + (a[i, j + 1] * (1 - fx) + a[(i + 1) % ways, j + 1] * fx) * fy
+    much = on(more)    # clothes go with the skin under them, and the skin of head and body goes on to one and the same surface: one of them lay under the other
+    bare = np.concatenate([np.arange(SKIN), SKIN + np.unique(skins)])
+    much[bare] = np.clip(on(want) - r, -.03, .03)[bare] * on(sure)[bare]
+    much *= (up > rise[0]) * (up < rise[-1]) * (r > .02) * (r < .30)
+    much[:SKIN] *= soft(ease(chin, chin - .022, V[:SKIN, 2]), NET, 3)
+    much[SKIN:] *= ease(1.60, 1.57, at[:, 2])
+    moved = points + unit(q) * much[:, None]
+    print("SLOPE", f"up to {1000 * much[:SKIN].max():.0f} mm; neck {200 * foot[:, 0].mean():.1f} cm wide, shoulders from {100 * foot[[ways // 4, 3 * ways // 4], 1].mean():.1f} cm")
+    p = p.copy()
+    p[:SKIN] = moved[:SKIN]
+    return p, moved[SKIN:]
+
+
 def necked(p, at, tris, cloth):
     """The head's neck laid on the body's: at the shoulders and round the throat it is the body's, under the jaw its own, and between them it goes over evenly.
     Gives the points, how far each is the body's, and the open edge at the shoulders."""
@@ -556,6 +642,7 @@ def necked(p, at, tris, cloth):
         if hit is not None and r < .10:
             less[i] = np.clip(r - (np.linalg.norm(np.array(hit) - o) - .006), 0, .020)
     less = np.maximum(less, soft(less, NET, 10))
+    less *= ease(.75, .40, soft(np.abs(normals(q)[:, 2]), NET, 6)) * ease(.012, .045, far)    # what stands, not what lies on the shoulders: there it tore a step
     q[:, :2] -= unit(q - np.stack([0 * less, axis(q[:, 2]), q[:, 2]], 1))[:, :2] * less[:, None]
     print("NECK moved by up to", f"{1000 * np.linalg.norm(move, axis=1).max():.1f} mm; {held.sum() - free.sum()} points held; under the collar by {1000 * less.max():.1f}")
     out = p.copy()
@@ -758,7 +845,7 @@ def unlit(sheet, src):
 
 def tile(k, plain, src, size, body_at, hollow, p):
     """One sheet of the head, copied off the source and cleaned. plain: the head as it lies on the source. body_at: per point, the body's own colour there and how much of it counts. p: where the points are in the end."""
-    sheet = Sheet(k, plain, src, size, np.concatenate([body_at, np.pad(np.concatenate([src.under, hollow[:, None]], 1), ((0, N - SKIN), (0, 0))), p], 1))
+    sheet = Sheet(k, plain, src, size, np.concatenate([body_at, np.pad(np.concatenate([src.under, hollow[:, None]], 1), ((0, N - SKIN), (0, 0))), p, np.pad(src.even, ((0, N - SKIN), (0, 0)))], 1))
     told("tile", k, sheet.seen.sum(), "texels copied")
     where, home, n = sheet.where, sheet.home, sheet.n
     theirs, share, under = sheet.more[:, :3], sheet.more[:, 3:4], sheet.more[:, 4:7]
@@ -828,7 +915,10 @@ def tile(k, plain, src, size, body_at, hollow, p):
     if TONE["freckles"] and k == 0:
         spot = ease(.68, .80, noise(home, .0032, 51, 2)) * ease(.35, .65, sheet.slow(.025, 52, 2)) * np.exp(-((home[:, 2] - .010) / .028) ** 2) * (home[:, 1] < -.04) * TONE["freckles"]
         done = done * (1 - spot[:, None] * np.array((.22, .40, .50)))
+    done = done * sheet.more[:, 11:14]
     done = done * (1 - share) + theirs * (1 + grain * .6) * share
+    nostril = ease(.10, .40, sheet.more[:, 7]) * np.exp(-(((np.abs(home[:, 0]) - .0068) / .0065) ** 2 + ((home[:, 1] + .110) / .012) ** 2 + ((home[:, 2] + .0085) / .0065) ** 2)) if k == 0 else 0 * deep
+    deep = np.maximum(deep, np.clip(1.5 * nostril, 0, 1))    # the sun shines into it, and its wall glowed
     done = done * (1 - deep[:, None] * np.array((.62, .74, .76)))
     masks = np.stack([np.clip(rough, .22, .9), .75 * (1 - .8 * deep), 1 - .8 * deep], 1)
     if SPEC["body"]["gender"] < .5:    # the straps of her top go over the shoulder, which is the head's as far as the neck is
@@ -1306,6 +1396,11 @@ def main():
     like = like_their_body(P, skins) if LOOK["like_body"] else None
     p = somebody(w, s, R, t, lying, like)
     p, theirs, rim = necked(p, P, skins, cloth_tree)
+    level = P
+    p, P = sloped(p, P, skins, rim)
+    cloth_tree = BVHTree.FromPolygons([Vector(v) for v in P], cloths.tolist()) if len(cloths) else cloth_tree
+    put(her, P * 100)
+    lifted = P[np.linalg.norm(P - level, axis=1) > 2e-4]
     told("the shape is made")
 
     # The colours. First the face, then the body in its tone, then the neck, which goes over from one to the other.
@@ -1331,6 +1426,12 @@ def main():
     beside = sample(sum(blur(alone_, wide) * k for wide, k in ((8, 1.), (40, 1e-2), (120, 1e-4))), (skin_uv[tri] * b[..., None]).sum(1))    # the skin's, not that of a strap on it
     beside = beside[:, :3] / np.maximum(beside[:, 3:], 1e-9)
     fade = theirs.copy()
+    even = ease(-.070, -.135, V[:SKIN, 2] + .12 * np.maximum(0, V[:SKIN, 1] + .03))[:, None]    # below the jaw a scan's own tone goes over into that of the body, long before the seam
+    even = np.exp(np.log(np.maximum(beside, 1e-3) / np.maximum(src.under * src.gain * TONE["light"], 1e-3)).clip(-.7, .7) * even)
+    brow = .55 * ease(.045, .080, V[:SKIN, 2]) * (src.normal is not None)    # and a forehead that was lit by a bluer light comes back to the colour of the cheeks, not to their brightness
+    red = np.log(np.maximum(src.tone, 1e-3)) - np.log(np.maximum(src.under, 1e-3))
+    even = even * np.exp((red - .35 * red.mean(1, keepdims=True)).clip(-.5, .5) * np.reshape(brow, (-1, 1)))
+    src.even = even.astype(np.float32)
     fade[rim] = 1
     blend = np.pad(np.concatenate([beside, fade[:, None]], 1), ((0, N - SKIN), (0, 0)))
     hollow = hollows(p)
@@ -1387,7 +1488,8 @@ def main():
     q = places(her).astype(float) / 100
     tri, b, off = nearest(p[:SKIN].astype(np.float32), SKIN_TRI, q.astype(np.float32))
     on_rim = np.isin(SKIN_TRI[tri], rim)
-    beside_rim = np.min([np.linalg.norm(q - p[i], axis=1) for i in rim], axis=0) < .010    # nor slivers along the seam
+    line = np.concatenate([p[rim] * (1 - t) + p[np.roll(rim, -1)] * t for t in (0, .25, .5, .75)])
+    beside_rim = np.min([np.linalg.norm(q - v, axis=1) for v in line], axis=0) < .010    # nor slivers along the seam
     under = ((b * ~on_rim).sum(1) > .02) & (off < .05) | beside_rim | (q[:, 2] > 1.58)
     bm = bmesh.new()
     bm.from_mesh(her.data)
@@ -1416,10 +1518,9 @@ def main():
         g = head.vertex_groups.new(name=n)
         for v in np.nonzero(pull[:, j] > .004)[0]:
             g.add([int(v)], float(pull[v, j]), "REPLACE")
-    n = normals(p)
     parts = np.tile((0., 0, 0, 1), (N, 1))
-    low = np.nonzero(p[:SKIN, 2] < 1.56)[0]
-    parts[low, 0] = covered(p[low], n[low], cloth_tree)
+    low = np.nonzero(p[:SKIN, 2] < 1.58)[0]
+    parts[low, 0] = covered(p[low], normals(p)[low], cloth_tree)
     head.data.color_attributes.new("Parts", "FLOAT_COLOR", "POINT").data.foreach_set("color", parts.astype(np.float32).ravel())
     her.shape_key_add(name="Basis")
     custom = np.empty(len(her.data.loops) * 3, np.float32)
@@ -1496,7 +1597,14 @@ def main():
     first = len(custom) // 3
     old = np.ones(len(at), bool)
     old[first:] = False
-    near_ring = np.isin(at, ring)
+    risen = np.zeros(len(flat), bool)    # and where it was given its slope
+    if len(lifted):
+        tree = KDTree(len(lifted))
+        for i, v in enumerate(lifted):
+            tree.insert(v, i)
+        tree.balance()
+        risen[:count] = [tree.find(v)[2] < 1e-5 for v in q[:count]]
+    near_ring = np.isin(at, ring) | risen[at]
     shading[:first] = np.where(near_ring[:first, None], shading[:first], custom.reshape(-1, 3))
     her.data.normals_split_custom_set(unit(shading))
     for key in her.data.shape_keys.key_blocks:
