@@ -1,0 +1,58 @@
+"""Portability checks for the optional standalone workshop."""
+import json
+from pathlib import Path
+import runpy
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1] / "skills/ue5-human/fitting"
+fit = runpy.run_path(str(ROOT / "fit.py"))
+
+
+def test_new_workshop(tmp_path, monkeypatch):
+    source = tmp_path / "drawings"
+    source.mkdir()
+    model = tmp_path / "landmarker.task"
+    model.touch()
+    monkeypatch.chdir(source)
+    work = tmp_path / "private work"
+    fit["initialize"](work, "test7", source, model)
+    with pytest.raises(FileExistsError):
+        fit["initialize"](work, "other", source, model)
+    assert json.loads((work / "fit.json").read_text())["who"] == "test7"
+    assert not list((work / "roster").iterdir())
+    for step in fit["STEPS"].values():
+        assert (work / "steps" / (step + ".py")).is_file()
+    (work / "roster/test7.py").write_text("{'hair_colour': (20, 40, 50)}")
+    table = runpy.run_path(str(work / "roster.py"))["table"]
+    assert table("hair_colour")["test7"] == (20, 40, 50)
+    assert table("asset")["test7"] == "Test7"
+    with pytest.raises(LookupError, match="ear_heads"):
+        table("ear_heads")["test7"]
+    with pytest.raises(ValueError, match="segmenter"):
+        fit["run"](work, "masks")
+    assert not list(source.iterdir())
+
+
+@pytest.mark.parametrize("who", ["../example", "", "a/b", "a_b", "a b"])
+def test_id_is_a_filename_component(tmp_path, who):
+    with pytest.raises(ValueError):
+        fit["initialize"](tmp_path / "unused", who, tmp_path, Path(__file__))
+
+
+def test_topology():
+    pytest.importorskip("scipy")
+    import numpy as np
+    remap = runpy.run_path(str(ROOT / "tools/topology.py"))["remap"]
+    vertices = np.eye(3)
+    triangles = np.array([[0, 1, 2]])
+    assert remap(vertices, vertices[::-1], triangles).tolist() == [[2, 1, 0]]
+    with pytest.raises(ValueError, match="same pose"):
+        remap(vertices, vertices + 5, triangles)
+
+
+def test_workshop_sources():
+    for script in ROOT.rglob("*.py"):
+        source = script.read_text(encoding="utf8")
+        compile(source, str(script), "exec")
+        assert ":/Users/" not in source and ":/Projects/" not in source

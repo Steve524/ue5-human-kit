@@ -18,6 +18,10 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 
 **Quality** is settled once too. `high` keeps the whole body under the clothes, so every layer comes off. `--quality light` is for crowds: far fewer triangles, and the skin that clothes cover is cut away. Buzz cuts and stubble are only painted on there, too pale, and `check` fails them: give a crowd longer hair and no stubble, or use `high`.
 
+## Fit an approved turnaround
+
+For a request to fit MetaHuman geometry to approved drawings, follow [the experimental fitting workflow](fitting/README.md). It needs a separate workshop project and Python environment. Keep its private outputs outside the kit. The normal description workflow below has no fitting dependencies.
+
 ## Make a person
 
 1. **Settle who it is.** Age, build, clothes, and at least three things that set them apart from the people already in `humans/`. If the user's references disagree, ask which one rules what. If they want a real person or a known character, take the type (long nose, moustache, lined face) and make someone new. Done when the file's first lines describe them.
