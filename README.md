@@ -19,6 +19,10 @@ This is a skill for coding agents such as Claude Code, Codex, Antigravity, OpenC
 
 The [open route](skills/ue5-human/OPEN.md) needs no Epic account: a free head with real eyes and 53 expressions, free skins, and hair grown strand by strand. Very close up a MetaHuman still looks better. Your project remembers which route you chose.
 
+## Design a character with drawings
+
+For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to guide an original character's build, coloring and style. **It deletes local original uploads after successful verification unless you ask to keep them.** The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. Your agent can use the approved drawings to choose MetaHuman settings and compare the Unreal results by eye. Automatic fitting is still separate.
+
 ## Install
 
 ```sh

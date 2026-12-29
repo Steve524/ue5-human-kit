@@ -22,9 +22,13 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 
 1. **Settle who it is.** Age, build, clothes, and at least three things that set them apart from the people already in `humans/`. If the user's references disagree, ask which one rules what. If they want a real person or a known character, take the type (long nose, moustache, lined face) and make someone new. Done when the file's first lines describe them.
 
+   If the user asks for a turnaround first, use `$ue5-portrait` when installed. If they already have approved drawings, start there. Describe the fictional character in the person file and leave source photos and paths out.
+
 2. **Start the file: `human.py new`.** Pick the preset nearest in bone structure and descent; hair, beard and skin all change later. `people/meta/` holds six finished people to learn from.
 
 3. **Make the face somebody else's.** Everybody who starts from a preset has its face until you change it, and `mix` with one or two other presets changes it most; then set 5 or more parts by 1 to 3 mm, and `uneven`. The top of `scripts/unreal/meta_looks.py` says what `face`, `skin`, `eyes`, `hair` and `body` take. For somebody past fifty: `wrinkles=1`, a mix of Walter, Bruce or Lani, `jowls`, `lids`, and `white` hair.
+
+   With approved sheets, use the bald front and profile to choose the preset and mix. Compare eye spacing, cheek width, nose projection and chin from those same angles when tuning the face. Use the barefoot sculpt sheet for build and the dressed sheet for hair and clothing. Keep the portrait's proportions and render realistic skin and hair in Unreal. Sheet measurements in pixels do not give millimetres without a known scale.
 
 4. **Dress them.** Clothes are the names in `SHIRTS`, `TROUSERS` and `SHOES` at the top of `scripts/engine/person.py`, with `shirt_colour`, `trousers_colour` and `mud`. Accessories are the names in `WARDROBE` in `scripts/engine/accessories.py`. A hat goes only over the hairstyles in its `hair` list. `None` leaves a garment off; a wrong name or value is refused with what is allowed.
 
@@ -33,6 +37,8 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 6. **Import: `human.py import`.** Close the project in the editor first. If it stops because the project lacks plugins or renderer settings, show the user the list and ask before you run `init --project-settings`, which changes their project and keeps copies of both files.
 
 7. **Look for yourself.** Open every still and step through the clips, the whole person each time, front, side and back. Go through [REVIEW.md](REVIEW.md). Look up each fault in [LESSONS.md](LESSONS.md): most have a known cure. Fix, repeat.
+
+   For a sheet-based character, compare Unreal stills with the approved drawings at matching angles and scale. Check the silhouette and facial proportions before changing paint or hair. Adjust the person file, repeat steps 5 to 7 and report any differences the available settings cannot reproduce.
 
 8. **Have it reviewed** by an agent that did not build it, in a fresh context. Give it REVIEW.md, the pictures and clips, the person file's first lines and anything the user decided. Give it no earlier findings, scores or hopes. Check each fault it reports against the picture before you act. If you cannot start another agent, go through REVIEW.md once more, back to front, and tell the user that nobody independent has looked. Stop when a review finds nothing you can confirm, or after three rounds.
 
