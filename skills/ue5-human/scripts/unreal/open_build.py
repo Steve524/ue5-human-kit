@@ -254,12 +254,13 @@ def locks(g):
 
 
 BLEND, SHADING = unreal.BlendMode, unreal.MaterialShadingModel
+EARLY = dict(translucency_pass=unreal.MaterialTranslucencyPass.MTP_BEFORE_DOF)    # or Unreal draws what is see-through after the hair: eyes and lashes showed at the back of the head
 PARENTS = dict(
     M_OpenSkin=(skin, dict(K["SKIN"])),
     M_OpenFlesh=(flesh, dict(shading_model=SHADING.MSM_SUBSURFACE_PROFILE, two_sided=True)),    # the pupil of ICT's eye has faces that look inward
-    M_OpenClear=(clear, dict(blend_mode=BLEND.BLEND_ALPHA_COMPOSITE, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)),
-    M_OpenShade=(shade, dict(two_sided=True, blend_mode=BLEND.BLEND_TRANSLUCENT, shading_model=SHADING.MSM_UNLIT)),
-    M_OpenLash=(lash, dict(blend_mode=BLEND.BLEND_TRANSLUCENT, two_sided=True, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)),
+    M_OpenClear=(clear, dict(EARLY, blend_mode=BLEND.BLEND_ALPHA_COMPOSITE, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)),
+    M_OpenShade=(shade, dict(EARLY, two_sided=True, blend_mode=BLEND.BLEND_TRANSLUCENT, shading_model=SHADING.MSM_UNLIT)),
+    M_OpenLash=(lash, dict(EARLY, blend_mode=BLEND.BLEND_TRANSLUCENT, two_sided=True, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)),
     M_OpenHair=(tresses, dict(shading_model=SHADING.MSM_HAIR, used_with_hair_strands=True)),
     M_OpenCards=(locks, dict(shading_model=SHADING.MSM_HAIR, blend_mode=BLEND.BLEND_MASKED, two_sided=True, used_with_hair_strands=True)))
 

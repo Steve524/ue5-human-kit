@@ -95,6 +95,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Keep the mannequin's rest pose (`update_skeleton_reference_pose` and `use_t0_as_ref_pose` off) and import normals, or its animations bend the person.
 - Normal maps from Blender need their green channel flipped.
 - No Nanite: it drops the vertex colours that hide covered skin.
+- Two eyes at the back of the head, through the hair: see-through materials are drawn after hair unless their translucency pass is Before DOF. Look at everybody from behind, close up.
 - Vertex colours that are the same everywhere are dropped too, and read as white: somebody with nothing on was a pair of eyes and a mouth, and every check passed. The material is told whether they wear anything.
 - Slots stand in the order skin, clothes, shoes, head. With shoes in slot 1 people had skin-coloured feet.
 - Skin that looks right in Blender goes pale in a low sun: judge it in Unreal.
