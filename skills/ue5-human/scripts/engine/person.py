@@ -70,7 +70,8 @@ FACE = dict(seed=None, own=.35, uneven=.3, like_body=.6)
 IS_MARKS = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), hairy=RULE, waste=RULE)
 MARKS = dict(turn=(0, 0, 0), eyes=None)
 IS_EYES = EYES_ARE = dict(colour=(.055, .026, .012), white=.66)
-SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7, life=1.)    # what may be done to the skin that was copied, 0 to 2: 1 as it is. red: -1 to 1. even: how much painted-in light is taken out. life: blood, blotches, veins, moles and gloss, as much as the skin lacks of them
+SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7, life=1., makeup=1.)    # what may be done to the skin that was copied, 0 to 2: 1 as it is. red: -1 to 1. even: how much painted-in light is taken out. life: blood, blotches, veins, moles and gloss, as much as the skin lacks of them. makeup: how much of the lips' and the cheeks' colour in their pictures they get
+PICTURES = ("front", "three", "side", "body", "body_side")    # what they are to look like: the face from the front, half turned and from the side; all of them from the front and from the side
 
 
 class Wrong(SystemExit):
@@ -165,10 +166,16 @@ def clothed(said, examples, man):
 
 def opened(path, said):
     """A head of ICT-FaceKit's with a skin copied from somewhere: `face` is who they are."""
+    pictures = shown(path, said.pop("pictures", None))
+    if "front" in pictures:
+        said.setdefault("face", {})
     need(path, said, *(() if "skin" in said else ("source",)), "face", "body")
     body = filled(said.pop("body"), IS_BODY, BODY, "body")
     man = body["gender"] >= .5
-    face = filled(said.pop("face"), IS_FACE, dict(FACE, apart=.0322 if man else .0312), "face")
+    face = said.pop("face")
+    if "front" in pictures and isinstance(face, dict) and {"seed", "own", "like_body", "uneven"} & set(face):
+        raise Wrong("face: seed, own, like_body and uneven make up a face, but this one comes from pictures. Leave them out; the lengths in millimetres still work")
+    face = filled(face, IS_FACE, dict(FACE, apart=.0322 if man else .0312, **(dict(seed=1) if "front" in pictures else {})), "face")
     between("face", {k: face[k] for k in ("own", "uneven", "like_body")})
     between("face", {k: v for k, v in face.items() if k in FEATURES}, -MOST_MM, MOST_MM)
     between("face", dict(apart=face["apart"]), .027, .037)
@@ -194,7 +201,27 @@ def opened(path, said):
     out = dressed(clothed(said, IS, man), body)
     if skin:
         out["skin"] = "system/skins/" + skin
-    return {**out, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair}
+    return {**out, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair, "pictures": pictures}
+
+
+def shown(path, given):
+    """Their pictures by what they show, each with its whole path. The file names them from its own folder."""
+    if given is None:
+        return {}
+    if not isinstance(given, dict) or not all(isinstance(v, str) for v in given.values()):
+        raise Wrong('pictures has to be a dict of files, such as dict(front="pictures/ada_front.png")')
+    for k in given:
+        if k not in PICTURES:
+            raise Wrong(f"pictures does not know {k}. It knows: {', '.join(PICTURES)}")
+    if {"three", "side"} & set(given) and "front" not in given:
+        raise Wrong("pictures: three and side only help beside a front")
+    if "body_side" in given and "body" not in given:
+        raise Wrong("pictures: body_side only helps beside body")
+    out = {k: os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), v)).replace("\\", "/") for k, v in given.items()}
+    for k, v in out.items():
+        if not os.path.isfile(v):
+            raise Wrong(f"pictures: there is no {v}")
+    return out
 
 
 def open_hair(asked, man):

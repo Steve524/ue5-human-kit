@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake
 import cloth
 import metahuman
+import figure
 import paint
 import person
 import wear
@@ -1122,8 +1123,41 @@ def middling(humans, targets):
     return at.reshape(-1, 3)
 
 
-def make(name, spec, humans, targets):
-    b = spec["body"]
+def pictured(name, spec, humans, targets):
+    """Their weight and girths by the pictures of them standing, put into what the file says."""
+    with open(os.path.join(OUT, name + "_pictures.json"), encoding="utf-8") as f:
+        read = json.load(f)
+    wanted = figure.measures(read["body"]["rows"], read.get("body_side", {}).get("rows"))
+    if wanted is None or np.isnan([wanted[k] for k in ("waist", "hips")]).all():
+        raise SystemExit("STOP: the body picture does not show legs apart and arms held away from the trunk, so there is nothing to measure. Use one that does, or leave it out")
+    tris = []
+
+    def points(weight, target=None):
+        o = humans.create_human(mask_helpers=True, macro_detail_dict=macros(dict(spec["body"], weight=float(weight)), spec, targets))
+        if target:
+            targets.load_target(o, targets.target_full_path(target), weight=1, name=target)
+        key = o.shape_key_add(name="all", from_mix=True)
+        at = np.empty(len(o.data.vertices) * 3, np.float32)
+        key.data.foreach_get("co", at)
+        if not tris:
+            g = o.vertex_groups["body"].index
+            flesh = np.array([any(x.group == g for x in v.groups) for v in o.data.vertices])
+            t = triangles(o)[0]
+            t = t[flesh[t].all(1)]
+            used, back = np.unique(t, return_inverse=True)
+            tris.extend((used, back.reshape(-1, 3)))
+        bpy.data.objects.remove(o)
+        return at.reshape(-1, 3)[tris[0]].astype(float)
+    mid = points(.5)
+    less, more = ([points(.5, f"measure-{g}-circ-{way}") - mid for g in figure.GIRTHS] for way in ("decr", "incr"))
+    weight, girths, came = figure.like(wanted, lambda w: (points(w), less, more), tris[1], spec["body"]["weight"])
+    print("LIKE", f"weight {weight:.1f},", ", ".join(f"{k} {v:+.2f}" for k, v in girths.items()))
+    print("LIKE", "in hundredths of the height, in the picture and here:", ", ".join(f"{k} {wanted[k]:.1f} {came[k]:.1f}" for k in figure.KEYS if not np.isnan(wanted[k])))
+    shape = {f"measure-{k}-circ-{'incr' if v > 0 else 'decr'}": abs(v) for k, v in girths.items() if abs(v) > .02}
+    return dict(spec, body=dict(spec["body"], weight=weight), shape={**shape, **spec.get("shape", {})})
+
+
+def macros(b, spec, targets):
     info = targets.get_default_macro_info_dict()
     for k, v in b.items():
         if k == "race":
@@ -1132,6 +1166,12 @@ def make(name, spec, humans, targets):
             info[k] = v
     if b["gender"] == 0:
         info["cupsize"], info["firmness"] = spec.get("cup", (.45, .45))
+    return info
+
+
+def make(name, spec, humans, targets):
+    b = spec["body"]
+    info = macros(b, spec, targets)
     mean = middling(humans, targets)
     body = humans.create_human(mask_helpers=True, macro_detail_dict=info)
     body.name = "body"
@@ -1590,6 +1630,8 @@ def main():
     humans, targets = services()
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
+    if "body" in spec.get("pictures", {}):
+        spec = pictured(name, spec, humans, targets)
     paint.weaves(OUT, sorted({v for v in spec["cloth"].values() if v}))
     done, kinds, skeleton, meta = make(name, spec, humans, targets)
     whole = join(name, done, kinds, skeleton)

@@ -21,7 +21,7 @@ The [open route](skills/ue5-human/OPEN.md) needs no Epic account: a free head wi
 
 ## Design a character with drawings
 
-For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to guide an original character's build, coloring and style. **It deletes local original uploads after successful verification unless you ask to keep them.** The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. Your agent can use the approved drawings to choose MetaHuman settings and compare the Unreal results by eye. Automatic fitting is still separate.
+For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to guide an original character's build, coloring and style. **It deletes local original uploads after successful verification unless you ask to keep them.** The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. On the open route the kit then [shapes the face and body to the drawings by itself](skills/ue5-human/OPEN.md#make-them-look-like-pictures) and shows you both side by side. A MetaHuman is fitted to them by eye.
 
 ## Install
 
