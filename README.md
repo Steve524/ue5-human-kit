@@ -11,6 +11,14 @@ They are Epic's MetaHumans with faces of their own, in this kit's clothes. The m
 
 This is a skill for coding agents such as Claude Code, Codex, Antigravity, OpenCode or Muse Code. You say who you want; the agent gives a MetaHuman a new face, skin and hair, dresses it, checks its own work and imports it, without opening the editor.
 
+## Or without Epic's MetaHumans
+
+![Five people of the open route](docs/open_people.jpg)
+![Three of them looking, smiling and speaking](docs/open_face.gif)
+![All five walking](docs/open_walk.gif)
+
+The [open route](skills/ue5-human/OPEN.md) needs no Epic account: a free head with real eyes and 53 expressions, free skins, and hair grown strand by strand. Very close up a MetaHuman still looks better. Your project remembers which route you chose.
+
 ## Install
 
 ```sh
@@ -23,11 +31,9 @@ You also need:
 
 - [Blender](https://www.blender.org/download/) 5.3 or newer
 - Unreal Engine 5.6 or newer (tested on 5.9), with a project to put people into
-- **MetaHuman Creator Core Data**: in the Epic Games Launcher, Library > the arrow beside your engine > Options
-- An Epic account. The first person opens your browser once to sign in
+- For MetaHumans, **MetaHuman Creator Core Data**: in the Epic Games Launcher, Library > the arrow beside your engine > Options
+- For MetaHumans, an Epic account. The first person opens your browser once to sign in
 - Python 3.9 or newer
-
-No Epic account, or don't want MetaHumans? The [open route](skills/ue5-human/SKETCHFAB.md) puts free Sketchfab heads on MakeHuman bodies instead. Your project remembers which one you chose.
 
 Then ask your agent, in your project's folder:
 
@@ -71,7 +77,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can ea
 ```sh
 pip install numpy hypothesis pytest
 python -m pytest tests                                            # rules, in seconds
-python tests/faults.py <blender> humans/irma humans/irma.py       # puts faults into a finished person: are they found?
+python tests/faults.py <blender> humans/kofi humans/kofi.py       # puts faults into a finished person: are they found?
 sh native/build.sh                                                # after a change to native/
 ```
 

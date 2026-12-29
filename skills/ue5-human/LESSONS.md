@@ -15,45 +15,35 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 
 ## In the person file
 
+`hairy` and `waste` belong to `marks`, for a skin from a Sketchfab head whose eyes are painted on (OPEN.md, step 3).
+
 | Fault | Cure |
 |---|---|
-| A square bald patch at the back of the head | `hairy` leaves out the middle. Add `\| (Y > .02)`. `new` warns when the back or crown is only partly hair |
-| A pale or grey streak in a lock | That lock is brighter than `hairy` allows, or lies in a place it leaves out. Look for grey in `marks_hair.jpg` |
-| Hair colour on the forehead or cheeks | The brightness limit in `hairy` is above the skin's. Take a value between the two the command prints |
-| Skin drawn out like a wing beside the neck | The search for the neck hit a shoulder or hair: `neck=(.020, .066)` |
-| A dark blob on a brow | `hairy` takes the brow's outer end or the shade beside it for hair. Lower its brightness limit, or keep it above `Z > EYES[2] + .05` there |
-| Triangular holes in the ends of long hair | The source's hair is thin there. End it higher (`down=1.52`), or leave the spot out with `waste` |
-| A loop or wisp floats beside the hair | `waste` by place: `(np.abs(X) > .12) & (Z < EYES[2] - .03)` or so, read off `marks_hair.jpg` |
+| Hair colour on the forehead, temples or cheeks | The brightness limit in `hairy` is above the skin's. Take a value between the two that `new` prints |
+| A pale or grey streak left on the skin | A lock that is brighter than `hairy` allows, or lies in a place it leaves out. Look for grey in `marks_hair.jpg` |
+| A dark blob on a brow | `hairy` takes the brow's outer end or the shade beside it for hair. Keep it above `Z > EYES[2] + .05` there |
+| The source's collar, straps or earrings on the neck | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
+| Skin like porcelain, or blotched | `complexion`: `life` up or down. Ruddy: `red` below 0 |
+| An older person looks thirty | `lines` in `complexion`, `age` past .7, `white` in `hair`, and a skin that is old itself. For a MetaHuman `wrinkles=1` and a mix of the old presets |
+| A startled stare | `white` in `eyes` lower, `eye_size` below 0, a darker `colour` |
+| Two people look like brother and sister | Another `seed` first, then `like_body` lower. Other hair alone does not do it |
 | Cuffs tear over the shoes, laces in shards | A high shoe under slim trousers. Pick a low shoe or straight trousers |
-| A pale strip or scrap at a man's nape | The source's light collar is read as grey hair. Put the nape of `cut` higher, just inside the hair, and catch the rest with `waste` |
-| A torn tuft on the crown | It is in the source's shape, and nothing here mends it. Pick another source |
-| A beard | Let `hairy` take what is dark below the nose: `\| (Z < EYES[2] - .055)`, with a limit darker than the lips. Leave light stubble to the skin |
-| A sweater gives a man a bust | `knit`, `sweater` and `fisherman` are cut for women. Put him in `button_up`, `flannel` or `polo` |
-| The eyes look aside | `gaze=(r, g, b)` paints them anew, looking ahead, in that colour |
-| The source's collar, straps or earrings remain | `waste`: by colour, and only below the jaw (`Z < EYES[2] - .10`), or a pale lower lip goes with it |
-| Ragged scraps where long hair ends | `down=1.50`, so that it ends above the shoulders. Lower needs `drape=True` and `waste` for the source's clothes |
-| Hair ends in a line cut like a board | `ends=.005`, with a closed collar. Take it out if hair shows up on the neck |
-| Teeth in the smile | Pick a source with a closed mouth. `close` can shut an open one, but its four curves have to be measured |
-| An older person looks thirty | `lines=True`, `age` past .7, paler `hair`, and `moves` that let cheeks and jaw hang: lines alone or shape alone are not enough |
 | Everybody has the same strong body | Give each their own `muscle`, `weight` and `shoulders`; `muscle` near 1 on every woman looks mannish |
-| A man past fifty has a bust under his shirt | `age` .74 rather than .84, `muscle` .60 |
 
 ## In the engine, if you change it
 
 **Cloth and body**
 - Cloth jitters on an uneven mesh: smooth the movement, not the result.
-- Skin pokes through cloth in a stride: hide what cloth always covers (`tidy`, vertex colour red above .97) and give skin just under cloth the cloth's own weights.
 - A fold from upper arm to ribs: never move the arm's own weights to the spine.
-- One looks through the waist: a low waistband ended below a short hem, and the skin behind it was hidden. `tidy` shows the skin there; `measure.py` looks for such holes.
 - Skin in wedges under a shirt's hem: deleting a point deletes its triangles, and large ones reached below the hem. Only points with no neighbour that stays may go.
 - Loose jeans creased all over like crushed paper: cloth that resists being pushed together as much as being pulled buckles everywhere. It keeps a fiftieth (`SQUEEZE` in `cloth.py`). Tune cloth on loose clothes; tight ones hide it.
 - A thick sole stood under the floor, because the ankle's height is the mannequin's: the shoe is pressed flat from 4.5 cm down.
 
-**Clothes on a MetaHuman**
+**Clothes on anybody** (`wear.py`: a MetaHuman's body and an open person's own are dressed alike)
 - Its skin hangs on twist and corrective bones that the game moves, hardly on the limbs' own. Cloth right on the skin needs exactly the weights of the triangle under it, or knees come through.
 - Where limbs touch, the nearest skin is often another limb's: thigh and thigh, arm and ribs. Ask only the limb that the garment itself says the cloth belongs to.
 - Torn open at the armpit or between the legs: one point of the cloth went with a limb and the next with another, 3 cm became 34 in a run. There the weights pass over along 12 cm of the cloth. Where a heavy person's limbs touch, cloth keeps clear of its own limb only, from the first step on, and its faces there have to be narrower than the fold.
-- The check said PASS and the game showed holes between the legs: the poses it counted in were tamer than Unreal's own walk and run. Two moments of each now are in `poses.py`. Look at the very frames that were played.
+- The check said PASS and the game showed holes, twice: the poses it counted in were tamer than Unreal's walk and run, and then only two moments of each. A hole as wide as a hand came and went within two frames. `poses.py` has every third frame of whole steps now. Look at the very frames that were played.
 - Holes at the armpit and a flap at the fly of somebody who just stands: the standing pose was not among those counted. `sight()` now looks from all round as an eye does, for bare skin, the inside of cloth, and trousers folded over themselves. Points of skin alone do not tell a hole.
 - Trousers are two legs only where they go in between them. Pushed apart in front they fold over themselves: a dark pocket at the fly.
 - A pale diamond on a shirt was one face of 0.06 cm2, turned over: it spoils the light on every face it touches. Cloth that was pushed is spread along itself, but only in folds, or the pattern runs in waves.
@@ -69,11 +59,29 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Boots under trousers come through at the calf: what stands inside the leg is cut away.
 - `export_geometry` needs a window: in a commandlet the editor crashes. Use the hidden editor.
 
+**Clothes on an open person**
+- Bare skin between the legs in a run, though every point was under cloth: MakeHuman gives one point to one leg and its neighbour to the other, and the skin between them stood out like a web. The body's own weights are evened out before anything is hung on it (`even_pulls`).
+- A tee puffed up beside the neck: the skin there had been given to the collarbone and the shirt had not been told. What changes the body's weights changes the garments' too (`by_collarbone`).
+- A collar stood off, and trousers had a shelf over the fly, for the sake of arms held straight up and of somebody who sits: in a fold of the body cloth is pushed out further every turn, and never clears. Those two poses may lift it by a centimetre.
+- A hem in jags: a close shirt hung with its hem behind the waistband. The hem goes outside the outermost cloth, looked for from outside, for a fly and a pocket lie over the rest.
+- A nipple stays after any smoothing over neighbours: the mesh is finest at the tip. The chest is laid on the surface that fits it a hand's breadth round (`plain` in `body.py`). A black blot between the legs was the same: a pocket of tiny faces, inside out, that spoiled the light round it.
+- Dark stripes on trousers, a fox on a sweater: they were in the garment's own photograph. `picture` and `bumps` in `person.py` say how much of it is kept.
+
+- The fitting said no skin came through and the finished sleeve had a tear: skin is left out by its points, so a triangle goes only if all three are marked, and a rim that the fitting had taken for gone was drawn. Fit to exactly what the material draws.
+- Skin seen in a step is not yet a tear: one looks up a short sleeve. `sight()` tells what has come out through the cloth from what is only looked at.
+- A MetaHuman failed in frames that are whole in the game: its helper bones move by Unreal's own rules, and here only go along. The numbers come out about twice too high, so it has a limit of its own (`EPIC`).
+- A black blot between the legs in Unreal, whatever light, shadow or map was switched off: a narrow face that looks at the floor gets no light from the sky. Nothing about there is shaded as if it looked straight down (`lit_between`).
+- A pale stripe at the fly was a painted stitch: some jeans have next to no room on their sheet at the crotch, and it was drawn out wide.
+- A sleeve that ends in a frill has a lining turned in at the hem, which was put outside the skin along with the cloth (`unline`).
+- Flecks of skin on a tight sleeve for a single frame, where Blender saw none: a millimetre of cloth lay over it, and Unreal bends skin and cloth that much unlike Blender. An open person's cloth keeps half a centimetre (`WIDE`), and as only a rim of their skin is drawn, that does not show.
+- A collar stood 2 to 3 cm off the neck, limp, with the shoulder showing inside it: shirts are cut wide of the neck, and that gets a centimetre thinner when the head is sewn on. So it is drawn in after that (`collar_in`, called by `face.py`), all its layers together.
+- A dark crescent like a second neckband inside a collar was the hem's own lining, 1.2 cm deep and seen from above. At a neckline it is a thin edge.
+- A sweater's far side hung like a flap between the running legs: its hem ended below where they part. `level` draws an arched hem to one height, above that.
+- Skin at the armpit of a heavy man who stands, though the steps were fine: the steps pull the cloth in that fold every way, and whichever turn came last decided. Standing has the last word (`STANDING`).
+
 **Head**
-- A seam between a new head and the old neck: no blending hides it. Lay a neck of our own on the body down into the collar, fill head and neck as one solid (voxel remesh) and bake one texture over both.
-- A second mouth or chin shows through the new one: the body's own was left standing. `gone` in `head.py` must take it.
+- A seam between a new head and the old neck: no blending of colours hides it. Sew the two together into one skin, points shared, and let the head take the body's colour there.
 - Take colour, normal and place from the nearest surface. Baking by rays left black patches.
-- Hair painted with the source's full contrast reads as wood grain.
 
 **Blender scripting**
 - `bmesh.ops.delete` wants a list, not a set, and numbers points anew: collect them first.
@@ -87,8 +95,25 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Keep the mannequin's rest pose (`update_skeleton_reference_pose` and `use_t0_as_ref_pose` off) and import normals, or its animations bend the person.
 - Normal maps from Blender need their green channel flipped.
 - No Nanite: it drops the vertex colours that hide covered skin.
+- Two eyes at the back of the head, through the hair: see-through materials are drawn after hair unless their translucency pass is Before DOF. Look at everybody from behind, close up.
+- Vertex colours that are the same everywhere are dropped too, and read as white: somebody with nothing on was a pair of eyes and a mouth, and every check passed. The material is told whether they wear anything.
 - Slots stand in the order skin, clothes, shoes, head. With shoes in slot 1 people had skin-coloured feet.
-- Skin that looks right in Blender goes pale in a low sun: judge it in Unreal, and use `Tint` on `MI_<who>_skin` and `_head` together.
+- Skin that looks right in Blender goes pale in a low sun: judge it in Unreal.
+
+**The open route in Unreal (`unreal/open_build.py`)**
+- A head with corners, torn cloth and sky through the eye, although the mesh is fine: a coarse level was drawn. `LODSyncComponent` keeps all layers at one level, and pictures force the finest through it. Look for this before you blame the mesh.
+- Hair that hangs in the air where the head stood at rest: it is bound to a level of the body that is not drawn. Light people get a coarser first level, never `min_lod`.
+- Hair follows skin only with `r.SkinCache.CompileShaders`. `init --project-settings` adds it.
+- Hair in dots from a metre away: `use_stable_rasterization`.
+- Brown hair comes out black with the melanin that looks right in Blender (`tones`), and cards come out blond with the colour that looks right on strands (`locks`).
+- Fine lines across the skin: Unreal's own `DefaultNormal` picture has tiles in it. Draw a flat one.
+- Grainy skin: Burley's way of spreading light. Grain round the eyes: brows that throw a shadow.
+- A hard white dot in every pupil, like a doll's: no light at all but a hole. The kit's iris is a ring, and one saw through it and out of the head (`close_pupils` in `ict.py`). Take all gloss off: what still shines is a hole.
+- Skin like cobblestones on the chest: pores that follow a sheet are as large as it is drawn out there. They are measured in centimetres now.
+- Arms greyer than the face: the body took its tone from the jaw, which has beard and shade in it.
+- Eyes that stare or glow: light spread from the white into the iris. The eye itself gets hardly any depth or gloss, the cornea has the gloss.
+- A mesh took a minute more to import: every property set on it builds it anew, unless it is set with `PropertyAccessChangeNotifyMode.NEVER`; levels come from one `SkeletalMeshLODSettings`.
+- Python can write a blueprint's graph from Unreal 5.9 on only. Without it nothing makes a second mesh follow the first, so older ones get body and clothes in one (`<who>_whole.fbx`).
 
 ## Working
 
@@ -96,5 +121,5 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - A measurement that disagrees with your eyes is a reason to look again, not a verdict. A clean count has been a broken check more than once.
 - Check a reviewer's claim, its direction too, against the picture. "Too narrow" has turned out too wide.
 - One score is noise: the same person was given 7.4 and 8.6 in different rounds. Faults that several reviewers name unasked are the signal.
-- A fault the user had to point out belongs in `measure.py` if a machine can find it. Put the fault into a copy (`tests/faults.py` in the kit's repo) to prove that it does.
+- A fault the user had to point out belongs in `check` if a machine can find it. Put the fault into a copy (`tests/faults.py` in the kit's repo) to prove that it does.
 - After two misses from a description in words, trace or measure the reference instead.

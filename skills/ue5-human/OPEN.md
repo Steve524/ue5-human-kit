@@ -1,0 +1,33 @@
+# The open route
+
+For people who may not be MetaHumans: the user has no Epic account, or wants files that are free of Epic's MetaHuman terms. The head is ICT-FaceKit's (MIT) with real eyes, teeth and 53 expressions; its skin is copied from a head on Sketchfab or from one of MakeHuman's; the hair is grown strand by strand; the body is MakeHuman's, dressed by this kit and standing like Unreal's mannequin. `init --route open` makes it the project's route. `people/open/` holds finished people to learn from.
+
+The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is needed, and the first build fetches the head (130 MB, once per computer).
+
+## Make a person
+
+1. **Settle who it is,** as in SKILL.md.
+
+2. **Choose the skin, and start the file.** Either
+   - `human.py new <who> --skin <name>`: one of MakeHuman's 18, by age, descent and sex. Always there, nothing to credit; softer than a good scan from very close. The old Asian man's and the old Caucasian woman's are ruddy: `red` below 0 in `complexion` cools them. Or
+   - `human.py new <who> <Sketchfab address>`: only the skin of that head is used, so its hair and eyes do not matter much. Search `https://api.sketchfab.com/v3/search?type=models&downloadable=true&license=by&q=realistic+head` (no token needed). Take an adult with a closed mouth, even light and a face at least 1500 pixels wide in the texture, best bald or with the hair off the face, with a colour picture. Any licence but CC BY and CC0 is refused; read the description too, some forbid there what the licence field allows. Never a real person's scan or likeness, never game rips.
+
+   Downloading needs the user's own Sketchfab token in a file outside any repo (`init --token-file`), or they download the glTF by hand and you pass `--zip`. Never print the token.
+
+3. **Mark it, if `new` says "needed".** A head with eyeballs of its own needs no marks. One whose eyes are painted on (a whole standing figure, not a bust) does: open `marks_front.jpg` and `marks_left.jpg`, where lines are 100 pixels apart, and add `marks` as in `people/open/mila.py`: `turn` until the face looks straight ahead and the eyes are level, then `eyes`, the two pupils; then `hairy` and `waste`, rules for what is hair and cloth. Run `new <who>` again after each edit. Done when `marks_hair.jpg` shows all hair red and all cloth blue, and no skin.
+
+4. **Make the face somebody's own.** Try a few `seed`s: each is another face under the same skin, so one skin makes many people. Then move 3 or more parts by 1 to 3 mm. Keep `own` at .5 or less, so that nobody keeps the source's face. `body` is in MakeHuman's sliders, 0 to 1: `gender`, `age`, `muscle`, `weight`, `height`, `proportions`, `race`; `like_body` says how much the face follows them. Everybody stands about 1.80 m tall: scale the character in Unreal for somebody shorter.
+
+5. **Give them hair.** `style`, `beard` and `brows` are named at the top of `scripts/engine/hair.py`; `melanin`, `redness` and `white` set the colour, `length`, `volume` and `recede` the cut.
+
+6. **Dress them,** as in SKILL.md, with the same clothes.
+
+Then `check` and `import`. The import adds a clip of the face, which blinks, looks aside, smiles and speaks.
+
+## The face in Unreal
+
+The mesh of `BP_<who>` carries 53 morph targets with ARKit's names, left and right apart (`eyeBlink_L`, `jawOpen`, `mouthSmile_R` ...). Whatever drives such names, such as Live Link Face, can drive them; the kit itself brings no lip sync.
+
+## Limits
+
+Close up a MetaHuman still looks better. At `light` the hair is made of cards, which look right from about 3 metres: nearer, long hair ends in a hard edge. Hair does not swing. No accessories on this route yet, and no dresses or sleeveless tops. Before Unreal 5.9 the clothes come in one mesh with the body, as slots that can be hidden.

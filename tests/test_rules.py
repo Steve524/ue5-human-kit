@@ -106,7 +106,7 @@ def test_nearest_place():
 
 
 # --- Person files -------------------------------------------------------------------------------------------------------------------------
-GOOD = dict(source="'" + "a1" * 16 + "'", head="dict(eyes=((1, 2), (3, 4)), cut=((1, 2), (3, 4)), hairy=lambda c, sat, X, Y, Z: c < .3, hair=((.1,) * 3, (.2,) * 3, .1))", body="dict(gender=0)")
+GOOD = dict(source="'" + "a1" * 16 + "'", face="dict(seed=3)", body="dict(gender=0)")
 
 
 def written(folder, name="ann", **more):
@@ -124,13 +124,73 @@ def test_every_garment_is_complete(tmp_path):
             assert {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
-@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(head=None), dict(skin="'fair'"), dict(head=GOOD["head"][:-1] + ", tail=True)"), dict(head=GOOD["head"][:-1] + ", gloss=True)"), dict(head=GOOD["head"][:-1] + ", comb=.5)"),
-                                    dict(head=GOOD["head"][:-1] + ", waste=3)"), dict(mud="'lots'"), dict(shirt_colour="'red'"), dict(shirt_colour="(1, 2)"), dict(body="dict(gender=0, race='asian')"), dict(body="dict(gender='woman')"), dict(body="None"), dict(slack="dict(shirt='loose')"), dict(shape="{'x': 'big'}"),
-                                    dict(shirt_colour="('r', 'g', 'b')"), dict(head=GOOD["head"][:-1] + ", moves=[1, 2])"), dict(head=GOOD["head"][:-1] + ", moves=[((0, 0), (0, 0, 0), (1, 1, 1))])")))
+@pytest.mark.parametrize("change", (dict(source="'abc'"), dict(body="dict()"), dict(body="dict(gender=0, wieght=1)"), dict(shirt="'cape'"), dict(sirt="'tee'"), dict(head="dict()"), dict(skin="'fair'"), dict(marks="dict(eyes=((1, 2), (3, 4)), waste=3)"),
+                                    dict(mud="'lots'"), dict(shirt_colour="'red'"), dict(shirt_colour="(1, 2)"), dict(body="dict(gender=0, race='asian')"), dict(body="dict(gender='woman')"), dict(body="None"), dict(slack="dict(shirt='loose')"), dict(shape="{'x': 'big'}"), dict(shirt_colour="('r', 'g', 'b')")))
 def test_a_wrong_file_is_refused_in_one_sentence(tmp_path, change):
     with pytest.raises(person.Wrong) as e:
         person.load(written(tmp_path, **change))
     assert "\n" not in str(e.value) and len(str(e.value)) > 15
+
+
+# --- Open heads ---------------------------------------------------------------------------------------------------------------------------
+OPEN = dict(source=GOOD["source"], face="dict(seed=3)", body="dict(gender=1)")
+
+
+def opened(folder, **more):
+    return written(folder, **{**dict(source=None), **OPEN, **more})
+
+
+def test_an_open_person_is_read(tmp_path):
+    _, spec = person.load(opened(tmp_path, eyes="dict(colour=(.1, .1, .1))", hair="dict(style='side', beard='full')"))
+    assert spec["face"]["seed"] == 3 and spec["face"]["apart"] == .0322 and spec["marks"] is None and "head" not in spec
+    assert "beard" in spec["hair"]
+    _, spec = person.load(opened(tmp_path, source=None, skin="'old_african_female'", body="dict(gender=0)"))
+    assert spec["skin"] == "system/skins/old_african_female" and "source" not in spec and spec["face"]["apart"] == .0312
+    with pytest.raises(person.Wrong, match="first version"):
+        person.load(written(tmp_path, face=None, head="dict(turn=(0, 0, 0))"))
+
+
+@pytest.mark.parametrize("change", (dict(face="dict()"), dict(face=None), dict(face="dict(seed=-1)"), dict(face="dict(seed=1, own=2)"), dict(face="dict(seed=1, nose_width=40)"), dict(face="dict(seed=1, nose=1)"), dict(face="dict(seed=1, apart=.06)"),
+                                    dict(skin="'old_african_female'"), dict(source=None), dict(source=None, skin="'fair'"), dict(source=None, skin="'old_asian_male'", marks="dict(eyes=((1, 2), (3, 4)))"), dict(marks="dict()"), dict(marks="dict(eyes=1)"),
+                                    dict(eyes="dict(colour=(1, 2, 3))"), dict(eyes="'blue'"), dict(hair="'bob'"), dict(hair="dict(beard=4)"), dict(complexion="dict(light=9)")))
+def test_a_wrong_open_file_is_refused_in_one_sentence(tmp_path, change):
+    with pytest.raises(person.Wrong) as e:
+        person.load(opened(tmp_path, **change))
+    assert "\n" not in str(e.value) and len(str(e.value)) > 15
+
+
+@pytest.mark.skipif(not os.path.exists(os.path.join(SKILL, "scripts", "engine", "hair.py")), reason="hair.py is not here yet")
+@pytest.mark.parametrize("hair", ("dict(style=3)", "dict(style='bob', melanin=2)", "dict(beard=4)", "dict(style='mullet')"))
+def test_hair_is_what_hair_py_can_grow(tmp_path, hair):
+    with pytest.raises(person.Wrong):
+        person.load(opened(tmp_path, hair=hair))
+
+
+def test_only_an_older_unreal_gets_body_and_clothes_in_one(tmp_path):
+    for said, one in ((dict(MajorVersion=5, MinorVersion=6), True), (dict(MajorVersion=5, MinorVersion=8), True), (dict(MajorVersion=5, MinorVersion=9), False), (dict(MajorVersion=5, MinorVersion=10), False)):
+        human.save(str(tmp_path / "Engine/Build/Build.version"), said)
+        assert human.in_one(dict(unreal=str(tmp_path))) is one
+    assert human.in_one({}) is False
+
+
+def test_how_much_life_a_skin_gets_has_bounds(tmp_path):
+    assert person.load(opened(tmp_path))[1]["complexion"]["life"] == 1
+    assert person.load(opened(tmp_path, complexion="dict(life=0)"))[1]["complexion"]["life"] == 0
+    with pytest.raises(person.Wrong):
+        person.load(opened(tmp_path, complexion="dict(life=3)"))
+
+
+def test_the_head_is_packed_anew_when_its_file_has_a_new_name():
+    with open(os.path.join(SKILL, "scripts", "engine", "ict.py"), encoding="utf-8") as f:
+        assert f'FILE = "{human.HEAD}"' in f.read()
+
+
+def test_the_finished_people_are_understood():
+    files = glob.glob(os.path.join(SKILL, "people", "open", "*.py"))
+    assert len(files) >= 4
+    for f in files:
+        _, spec = person.load(f)
+        assert spec["face"] and {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
 # --- MetaHuman files ----------------------------------------------------------------------------------------------------------------------
@@ -139,7 +199,7 @@ KIT = dict(glasses=dict(pack="glasses01", piece="g", where="nose"), sunglasses=d
 
 
 def meta(folder, **more):
-    return written(folder, **{**dict(source=None, head=None), **META, **more})
+    return written(folder, **{**dict(source=None), **META, **more})
 
 
 def test_a_metahuman_goes_to_blender_and_to_unreal_as_each_needs_it(tmp_path):
@@ -198,12 +258,12 @@ def test_the_route_is_metahuman_unless_they_have_people_of_the_old_kind(tmp_path
     assert human.route({}) == "metahuman" and human.route(dict(route="open")) == "open"
     written(tmp_path, "old")
     assert human.route({}) == "open" and human.route(dict(route="metahuman")) == "metahuman"
-    written(tmp_path, "new", source=None, head=None, **META)
+    written(tmp_path, "new", source=None, **META)
     assert human.route({}) == "metahuman" and human.is_meta(str(tmp_path / "new.py")) and not human.is_meta(str(tmp_path / "old.py"))
 
 
 def test_init_remembers_and_does_not_ask(tmp_path, monkeypatch):
-    for k, v in dict(HUMANS=str(tmp_path), SETTINGS=str(tmp_path / "settings.json"), find_blender=lambda said: __file__, find_unreal=lambda said: str(tmp_path), editor=lambda u: u, presets=lambda have: ["Ada"], lacks=lambda have: ([], {})).items():
+    for k, v in dict(HUMANS=str(tmp_path), SETTINGS=str(tmp_path / "settings.json"), find_blender=lambda said: __file__, find_unreal=lambda said: str(tmp_path), editor=lambda u: u, presets=lambda have: ["Ada"], lacks=lambda have, kind=None: ([], {})).items():
         monkeypatch.setattr(human, k, v)
     monkeypatch.chdir(tmp_path)
     os.makedirs(tmp_path / "assets" / "blender" / "extensions" / "x" / "mpfb"), (tmp_path / "assets" / "skeleton.fbx").write_text("")
@@ -335,7 +395,7 @@ def test_a_refused_import_changes_nothing_in_the_project(tmp_path, monkeypatch, 
     os.makedirs(game / "Content" / "Humans" / "ann"), os.makedirs(humans / "ann"), os.makedirs(tmp_path / "Engine" / "Build")
     (tmp_path / "Engine" / "Build" / "Build.version").write_text(json.dumps(dict(MajorVersion=5, MinorVersion=9)))
     (game / "Game.uproject").write_text("{}"), (game / "Content" / "Humans" / "ann" / "BP_ann.uasset").write_text("mine")
-    for k, v in dict(HUMANS=str(humans), SETTINGS=str(humans / "settings.json"), WORKSHOP=str(humans / "workshop"), lacks=lambda have: (["LiveLink"], {}) if why == "lacking" else ([], {}), stamps_meta=lambda *a: dict(checked="new" if why == "unchecked" else "old"), unreal=lambda *a, **k: pytest.fail("Unreal was started")).items():
+    for k, v in dict(HUMANS=str(humans), SETTINGS=str(humans / "settings.json"), WORKSHOP=str(humans / "workshop"), lacks=lambda have, kind=None: (["LiveLink"], {}) if why == "lacking" else ([], {}), stamps_meta=lambda *a: dict(checked="new" if why == "unchecked" else "old"), unreal=lambda *a, **k: pytest.fail("Unreal was started")).items():
         monkeypatch.setattr(human, k, v)
     meta(humans)
     for name, what in {"settings.json": dict(project=str(game / "Game.uproject"), unreal=str(tmp_path)), "ann/ann_said.json": {}, "ann/built.json": dict(checked="old"), "ann/measured.json": [dict(what="layers", ok=why != "failed")], "ann/ann_unreal.json": dict(files=["/Game/Humans/ann/BP_ann"])}.items():
@@ -368,14 +428,34 @@ def test_a_hole_in_the_clothes_fails():
         assert not found["ok"] and "[21, -8, 127]" in found["says"]
 
 
-def test_the_template_and_the_example_are_understood(tmp_path):
-    path = tmp_path / "ann.py"
-    path.write_text(human.META.format(who="ann", preset="Ada", grooms="G", person="P", looks="L"), encoding="utf-8")
-    assert person.load(str(path))[1]["preset"] == "Ada"
-    path.write_text(human.TEMPLATE.format(who="ann", uid="a1" * 16, name="n", author="a", licence="CC0"), encoding="utf-8")
-    person.load(str(path))
-    for f in glob.glob(os.path.join(SKILL, "people", "**", "*.py"), recursive=True):
-        person.load(f)
+def test_an_open_persons_clothes_are_whole_in_a_step_too():
+    seen = lambda **much: {k: dict(cm2=much.get(k, 0), at=[0, -5, 82]) for k in ("skin", "inside", "folded")}
+    fit = lambda **much: dict(covered=4600, eye=dict(rest=seen(skin=50), idle=seen(), stride=seen(**much)), poses=dict(idle=dict(skin=0, seen=0, clothes=1, where={})))
+    assert all(f["ok"] for f in human.well_worn(fit()))
+    assert all(f["ok"] for f in human.well_worn(fit(inside=9)))    # one looks in at the hem when a leg goes up
+    assert [f["what"] for f in human.well_worn(fit(skin=12)) if not f["ok"]] == ["the clothes are whole"]    # Kofi between the legs, as he was
+
+
+def test_a_tear_counts_for_more_than_a_look_up_a_sleeve():
+    fit = lambda **much: dict(covered=4600, poses={p: dict(skin=0, seen=0, clothes=1, where={}) for p in ("idle", "run12")},
+                              eye={p: {k: dict(cm2=much.get(k, 0) if p == "run12" else 0, at=[-15, -4, 138]) for k in ("skin", "torn", "inside", "folded")} for p in ("idle", "run12")})
+    good = lambda epic=False, **much: all(f["ok"] for f in human.well_worn(fit(**much), "high", epic))
+    assert good(skin=7) and not good(skin=7, torn=3) and not good(skin=13.8, torn=13.8)    # Mila's armpit, from below and as it was torn
+    assert good(True, skin=8.5, torn=8.5) and not good(True, skin=21, torn=21)    # Irma's knees, which were whole in the game, and Frank's sleeve, which was not
+
+
+def test_a_garment_may_be_cut_for_both_and_keep_little_of_its_picture():
+    look = lambda gender, **worn: person.dressed(dict(dict.fromkeys(("shirt", "trousers", "shoes")), **worn), dict(gender=gender, age=.5, race=(0, 0, 1)))
+    assert look(0, shirt="tee")["shirt"].endswith("_female") and look(1, shirt="tee")["shirt"].endswith("_tucked_t-shirt")
+    both = look(1, shirt="sweater", trousers="twill")
+    assert both["picture"]["shirt"] == both["bumps"]["shirt"] == 0 and 0 < both["picture"]["trousers"] < .5 and 0 < both["folds"]["trousers"] < 1
+
+
+def test_what_new_writes_is_understood(tmp_path):
+    for n, skin in enumerate(('skin = "old_asian_male"', 'source = "' + "a1" * 16 + '"')):
+        path = tmp_path / f"ann{n}.py"
+        path.write_text(human.OPEN.format(who="ann", skin=skin), encoding="utf-8")
+        assert person.load(str(path))[1]["face"]["seed"] == 1 and not re.search(r"[A-Za-z]:[\\/]|/Users/", path.read_text(encoding="utf-8"))
 
 
 # --- What comes from outside --------------------------------------------------------------------------------------------------------------
@@ -409,10 +489,11 @@ def test_a_licence_that_forbids_a_changed_copy_is_refused(tmp_path, monkeypatch,
 
 @pytest.mark.parametrize("licence, author, fine", (("CC-BY", "Ann", True), ("CC BY 4.0", "Ann", True), ("CC_by", "Ann", True), ("CC0", "", True), ("CC-BY", "", False), ("CC-BY", "unknown", False), ("CC-BY-NC", "Ann", False), ("CC BY-ND", "Ann", False), ("AGPL3", "Ann", False), ("", "Ann", False)))
 def test_credits_pass_only_free_pieces_with_a_maker(tmp_path, licence, author, fine):
-    os.makedirs(tmp_path / "sources" / "s"), os.makedirs(tmp_path / "packs" / "p" / "packs")
+    os.makedirs(tmp_path / "sources" / "s"), os.makedirs(tmp_path / "packs" / "p" / "packs"), os.makedirs(tmp_path / "ict")
+    (tmp_path / "ict" / "CREDITS.md").write_text("# Credits\n* Kit Maker\n"), (tmp_path / "ict" / "LICENSE").write_text("MIT License")
     (tmp_path / "sources" / "s" / "source.json").write_text(json.dumps(dict(name="N", author="Head Maker", licence="CC Attribution", url="http://u")))
     (tmp_path / "packs" / "p" / "packs" / "p.json").write_text(json.dumps(dict(x_shirt=dict(author=author, license=licence, source="http://s"))))
-    lines, lacking = human.credits(dict(assets=str(tmp_path)), "s", [("p", "x_shirt"), ("p", "y_shoes")])
+    lines, lacking = human.open_credits(dict(assets=str(tmp_path)), dict(source="s", packs=[("p", "x_shirt"), ("p", "y_shoes")]))
     assert "Head Maker" in "".join(lines) and "p/y_shoes" in lacking and ("p/x_shirt" not in lacking) == fine and (author in "".join(lines) or not fine)
 
 
@@ -453,3 +534,62 @@ def test_a_mannequin_without_the_walk_gets_it(tmp_path):
 def test_a_colour_needs_a_style(hair):
     with pytest.raises(person.Wrong, match="no style"):
         person.grooms(hair)
+
+
+def test_a_stage_that_is_made_again_takes_the_later_ones_with_it(tmp_path, monkeypatch):
+    """The other route wrote files of the same names in between."""
+    made = []
+    monkeypatch.setattr(human, "twice", lambda make, log: make())
+    log = lambda part: str(tmp_path / part)
+
+    def run(now, was):
+        made.clear()
+        human.staged([(p, lambda p=p: (made.append(p), (tmp_path / p).write_text(p)), [str(tmp_path / p)]) for p in list(now)], was, now, str(tmp_path / "built.json"), log)
+        return list(made)
+    one, two, was = dict(body="a", outfit="b", dress="c"), dict(body="x", head="y", dress="z"), {}
+    assert run(one, was) == ["body", "outfit", "dress"] and run(one, was) == []
+    assert run(two, was) == ["body", "head", "dress"] and "outfit" not in was
+    assert run(one, was) == ["body", "outfit", "dress"]
+    assert run(dict(one, outfit="new"), was) == ["outfit", "dress"]
+
+
+@pytest.mark.parametrize("off", ("shirt", "trousers", "shoes"))
+def test_a_garment_may_be_left_off_on_both_routes(tmp_path, off):
+    for path in (written(tmp_path, **{off: "None"}).replace("\\", "/"), written(tmp_path, "bea", source=None, **{**META, off: "None"})):
+        _, spec = person.load(path if "bea" in path else rewritten(path, off))
+        assert spec[off] is None and off not in spec["cloth"]
+
+
+def rewritten(path, off):
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(f"\n{off} = None")
+    return path
+
+
+def test_a_rule_that_marks_lean_on_counts(tmp_path):
+    path = tmp_path / "ann.py"
+
+    def rules(dark, seed=1):
+        path.write_text(f'"""Ann."""\nsource = "a"\n_dark = {dark}\nmarks = dict(hairy=lambda c, *_: c < _dark)\nface = dict(seed={seed})\nshirt, shirt_colour = "tee", (1, 1, 1)\n', encoding="utf-8")
+        return human.rules(str(path))
+    assert rules(.3) != rules(.4) and rules(.3) == rules(.3, 2)
+    path.write_text('source = "a"\n_x = 1\n', encoding="utf-8")
+    assert human.rules(str(path)) == b""
+
+
+def test_before_5_9_nobody_asks_for_an_outfit_of_its_own():
+    spec = dict(body_is=dict(shirt="s", trousers=None, shoes=None), open=dict(hair=dict(hair=None)))
+    came = dict(layers=["Body"], morphs=53, triangles=dict(Body=[1000]), files=["/Game/Humans/ann/BP_ann"])
+    layers = lambda one: next(f["ok"] for f in human.judged_open("ann", spec, "high", came, one=one) if f["what"] == "layers")
+    assert layers(True) and not layers(False)
+
+
+def test_a_download_that_breaks_off_leaves_nothing_and_tries_the_next(tmp_path, monkeypatch, capsys):
+    import http.client
+
+    def broken(*a, **k):
+        raise http.client.IncompleteRead(b"")
+    monkeypatch.setattr(human.urllib.request, "urlopen", broken)
+    with pytest.raises(SystemExit):
+        human.download(str(tmp_path / "x.zip"), "http://one", "http://two")
+    assert os.listdir(tmp_path) == [] and capsys.readouterr().out.count("fetching") == 2

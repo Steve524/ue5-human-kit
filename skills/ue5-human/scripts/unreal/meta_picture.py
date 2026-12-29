@@ -1,14 +1,15 @@
-"""Takes a MetaHuman's stills and moving pictures in play. Run by `human.py import` in a windowless editor, which it closes.
+"""Takes a person's stills and moving pictures in play, a MetaHuman's or one of the open route. Run by `human.py import` in a windowless editor, which it closes.
 
 In play, because outside it the editor lets a MetaHuman's head part from the neck. Every frame is one thirtieth of a second
 of the person's time, however long the computer needs for it, and a clip is a whole turn of its animation: it loops.
 
-HUMAN_WHO, HUMAN_FROM (their folder) and HUMAN_BLUEPRINT (/Game/.../BP_who). HUMAN_ONLY may name some of: stills, walk, run, turn.
+HUMAN_WHO, HUMAN_FROM (their folder) and HUMAN_BLUEPRINT (/Game/.../BP_who). HUMAN_ONLY may name some of: stills, walk, run, turn, face (up close, for people whose face has morph targets).
 Writes <HUMAN_FROM>/unreal_<view>.png, <HUMAN_FROM>/frames/<clip>_<view>_0000.png and on, and film.json, which video.py reads.
 Nothing is saved to the project: the level and the floor's material are new ones that are never kept.
 """
 import glob
 import json
+import math
 import os
 import time
 import traceback
@@ -16,7 +17,7 @@ import traceback
 import unreal
 
 FROM, WHO, BLUEPRINT = (os.environ["HUMAN_" + k].replace("\\", "/") for k in ("FROM", "WHO", "BLUEPRINT"))
-ONLY = os.environ.get("HUMAN_ONLY", "stills walk run turn").replace(",", " ").split()
+ONLY = os.environ.get("HUMAN_ONLY", "stills walk run turn face").replace(",", " ").split()
 ANIMS = "/Game/Characters/Mannequins/Anims/Unarmed/"
 IDLE = "MM_Idle"
 FPS, WIDE, HIGH = 30, 960, 1200
@@ -24,12 +25,23 @@ STEPS = 4    # the engine goes on by this many for every picture: at 30 a second
 LEAD = 8    # pictures from before the first one: hair never swings twice the same, so video.py fades the end of a clip into these, and they run on into its beginning
 SETTLE, START = 60, 30    # frames before the first picture, for hair to come to rest and light to gather; over how many of them they come up to speed
 # view: (camera from, camera to, field of view), in centimetres; the person faces +Y
-BY_HEAD = ("face", "near")    # their heights count from the head bone, or the tall lose their hair and the short are seen from above
+BY_HEAD = ("face", "near", "close", "aside")    # their heights count from the head bone, or the tall lose their hair and the short are seen from above
 STILLS = {"face": ((18, 95, 7), (0, 5, 4), 28), "near": ((60, 150, 10), (0, 0, -15), 34), "front": ((50, 520, 115), (0, 0, 85), 20), "back": ((-70, -520, 125), (0, 0, 85), 20)}
 LAYERS = {"all": "body hair clothes", "hair": "body hair", "body": "body", "clothes": "clothes"}    # picture: what is seen in it. Hair once hidden stays hidden: it comes back tangled
 CLIPS = {"walk": ("Walk/MF_Unarmed_Walk_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 85), 20), "side": ((-520, 0, 105), (0, 0, 85), 20)}),
          "run": ("Jog/MF_Unarmed_Jog_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 84), 23), "side": ((-520, 0, 105), (0, 0, 84), 23)}),
-         "turn": (IDLE, {"front": ((0, 520, 115), (0, 0, 85), 20)})}
+         "turn": (IDLE, {"front": ((0, 520, 115), (0, 0, 85), 20)}),
+         "face": (IDLE, {"close": ((8, 80, 6), (0, 5, 4), 26), "aside": ((-62, 55, 6), (0, 5, 4), 26)})}
+# What the face does in the clip `face`: morph target (both sides, where it has two): (second, how much), ... between which it eases. It ends as it began: the clip loops.
+BLINK = lambda t: ((t, 0), (t + .09, 1), (t + .13, 1), (t + .30, 0))
+FACE = {"eyeBlink": (*BLINK(.35), *BLINK(2.05), *BLINK(4.95)),
+        "eyeLookOut_L": ((.8, 0), (.92, .55), (1.75, .55), (1.9, 0)), "eyeLookIn_R": ((.8, 0), (.92, .55), (1.75, .55), (1.9, 0)), "browOuterUp": ((.85, 0), (1.1, .3), (1.7, .3), (2., 0)),
+        "mouthSmile": ((2.1, 0), (2.6, .65), (3., .6), (3.3, .22), (4.5, .22), (4.9, .5), (5.6, 0)), "cheekSquint": ((2.2, 0), (2.6, .5), (3.2, .15), (4.6, .15), (4.9, .4), (5.5, 0)),
+        # "hello there"
+        "jawOpen": ((3.1, 0), (3.22, .28), (3.34, .14), (3.5, .26), (3.62, .09), (3.72, .09), (3.86, .27), (4.02, .12), (4.2, 0)),
+        "mouthFunnel": ((3.36, 0), (3.52, .45), (3.68, .1), (3.9, .1), (4.02, .25), (4.2, 0)), "mouthPucker": ((3.42, 0), (3.56, .3), (3.68, 0)), "mouthStretch": ((3.1, 0), (3.22, .12), (3.36, 0), (3.72, 0), (3.86, .12), (4., 0)),
+        "mouthUpperUp": ((2.2, 0), (2.6, .22), (3.0, .22), (3.22, .42), (3.4, .22), (3.66, .30), (3.86, .45), (4.1, .1), (4.9, .15), (5.5, 0)), "browInnerUp": ((3.05, 0), (3.3, .35), (3.9, .1), (4.3, 0))}    # the lip that rises shows the upper teeth, as in anybody who speaks
+FACE_LASTS = 6    # seconds
 GROUND = """float2 at = abs(frac(P.xy * SIZE / Every + .5) - .5) * Every;
 float2 soft = max(fwidth(P.xy * SIZE), .01);
 float2 line2 = 1 - smoothstep(.35, .35 + soft, at);
@@ -120,7 +132,9 @@ def scene():
         eye = spawn(unreal.SceneCapture2D, tag=f"eye{n}").capture_component2d
         film = unreal.RenderingLibrary.create_render_target2d(world, WIDE, HIGH, unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
         for k, v in dict(texture_target=film, capture_source=unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR, post_process_settings=fixed, capture_every_frame=False, capture_on_movement=False,
-                         always_persist_rendering_state=True).items():    # light and edges settle over frames
+                         always_persist_rendering_state=True,    # light and edges settle over frames
+                         # as in a game, but off in a capture unless one asks: without it the shadow hair throws is grain, one stray ray for every pixel, new in each frame
+                         show_flag_settings=[unreal.EngineShowFlagsSetting(show_flag_name="TemporalAA", enabled=True)]).items():
             eye.set_editor_property(k, v)
     blueprint = unreal.load_asset(BLUEPRINT)
     if not blueprint:
@@ -131,6 +145,17 @@ def scene():
                        (unreal.LODSyncComponent, "forced_lod", 0)):
         for i in range(len(person.get_components_by_class(kind))):
             person.get_components_by_class(kind)[i].set_editor_property(k, v)
+
+
+def eased(keys, t):
+    """Where a morph target stands at a second."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (a, x), (b, y) in zip(keys, keys[1:]):
+        if t <= b:
+            f = (t - a) / max(b - a, 1e-6)
+            return x + (y - x) * f * f * (3 - 2 * f)
+    return keys[-1][1]
 
 
 class Film:
@@ -159,7 +184,9 @@ class Film:
         scene()    # in here, so that the editor closes if it fails
         for name, anim, act in [("stills", IDLE, s.stills), *((n, CLIPS[n][0], s.clip) for n in CLIPS)]:
             if name in ONLY:    # a play of its own for each, with the person in its first pose from the start and every frame drawn: hair that is moved in a jump or unseen flies apart
-                s.spin = name == "turn"
+                s.spin, s.speaks = name == "turn", name == "face"
+                if s.speaks and not s.morphs():    # a MetaHuman's face moves by its rig
+                    continue
                 s.animate(anim)
                 yield from s.play()
                 yield from s.ready(name)
@@ -190,10 +217,10 @@ class Film:
 
     def parts(s):
         meshes = {c.get_name(): c for c in s.person.get_components_by_class(unreal.SkeletalMeshComponent)}
-        s.body = meshes["Body"]
+        s.body, s.epics = meshes["Body"], "Face" in meshes
         grooms = s.person.get_components_by_class(unreal.GroomComponent)
         s.hair = [g for g in grooms if g.get_name() == "Hair"]
-        s.layers = dict(body=[meshes["Body"], meshes["Face"], *(g for g in grooms if g not in s.hair)], hair=s.hair, clothes=[m for n, m in meshes.items() if n not in ("Body", "Face")])
+        s.layers = dict(body=[*(meshes[n] for n in ("Body", "Face") if n in meshes), *(g for g in grooms if g not in s.hair)], hair=s.hair, clothes=[m for n, m in meshes.items() if n not in ("Body", "Face")])
 
     def aim(s, views):
         s.now = dict(zip(views, s.eyes))
@@ -220,6 +247,13 @@ class Film:
             unreal.ImageWriteBlueprintLibrary.export_to_disk(eye.capture_component2d.get_editor_property("texture_target"), to, unreal.ImageWriteOptions(format=unreal.DesiredImageFormat.PNG, compression_quality=0, overwrite_file=True, async_=True))
             s.files.append(to)
 
+    def morphs(s):
+        person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
+        body = next(c.get_skeletal_mesh_asset() for c in person.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == "Body")
+        names = set(map(str, body.get_all_morph_target_names())) if hasattr(body, "get_all_morph_target_names") else set()
+        s.moves = {n: keys for m, keys in FACE.items() for n in (m, m + "_L", m + "_R") if n in names}
+        return s.moves
+
     def animate(s, anim):
         """Before play: the first pose is there from the start."""
         a = unreal.load_asset(ANIMS + anim)
@@ -228,6 +262,9 @@ class Film:
         person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
         body = next(c for c in person.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == "Body")
         s.length = a.get_play_length()
+        s.turns = 1
+        if s.speaks:    # whole turns of the animation, for as long as the face has something to do
+            s.turns = max(math.ceil(FACE_LASTS / s.length - .01), 1)
         s.count = max(round(s.length * FPS), 1)
         body.override_animation_data(a, True, True, s.length * (-SETTLE % s.count) / s.count, 0)    # it stands still but for what pose() says
         person.set_actor_rotation(unreal.Rotator(yaw=-360 * SETTLE / s.count if s.spin else 0), True)
@@ -239,6 +276,9 @@ class Film:
         s.body.set_position(s.length * at / s.count, False)
         n = min(int(at), s.count - 1)
         s.floor.set_actor_location(unreal.Vector(0, -(turns * (s.way[-1] - s.way[0]) + s.way[n] + (at - n) * (s.way[n + 1] - s.way[n]) - s.way[0]), 0), False, True)
+        if s.speaks:
+            for n, keys in s.moves.items():
+                s.body.set_morph_target(n, eased(keys, max(k, 0) / FPS), False)
         if s.spin:
             for a in (s.person, s.floor):    # as on a turntable
                 a.set_actor_rotation(unreal.Rotator(yaw=360 * k / s.count), True)
@@ -281,15 +321,28 @@ class Film:
             for layer, parts in s.layers.items():
                 for p in parts:
                     p.set_visibility(layer in seen.split(), False)
+            if not s.epics:
+                s.undress(seen.split())
             yield from s.rest(10)
             s.keep(f"unreal_layer_{name}{{}}")
         s.say("stills taken")
+
+    def undress(s, seen):
+        """The open route: its skin leaves out what clothes cover, for as long as they are on. Before Unreal 5.9 the clothes are slots of the body itself."""
+        slots = [str(x.material_slot_name).split(".")[0].split("_0")[0] for x in s.body.get_skeletal_mesh_asset().materials]
+        for i, slot in enumerate(slots):
+            s.body.create_dynamic_material_instance(i).set_scalar_parameter_value("Dressed", float("clothes" in seen and bool(s.layers["clothes"] or "clothes" in slots)))
+            if "clothes" in slots:
+                s.body.show_material_section(i, i, ("clothes" if slot in ("clothes", "shoes") else "body") in seen, 0)
+        if "clothes" in slots:
+            s.body.set_visibility("body" in seen or "clothes" in seen, False)
 
     def clip(s, name):
         for old in glob.glob(f"{glob.escape(FROM)}/frames/{name}_*.png"):
             os.remove(old)
         feet = []
-        for k in s.frames(s.count):
+        many = s.count * s.turns
+        for k in s.frames(many):
             if k is None:
                 yield
             elif k < 0:
@@ -297,10 +350,10 @@ class Film:
             else:
                 s.keep(f"frames/{name}_{{}}_{k:04d}")
                 feet.append(s.body.get_socket_location("foot_l").y)
-        if len(feet) != s.count or not s.spin and max(feet) - min(feet) < 20:
-            raise RuntimeError(f"{name}: {len(feet)} frames of {s.count}, or the feet do not move")
-        s.clips[name] = dict(frames=s.count, views=[f"frames/{name}_{v}_%04d.png" for v in s.now], leads=[f"frames/{name}_{v}_lead_%04d.png" for v in s.now])
-        s.say(f"{name}: {s.count} frames, {s.way[-1] - s.way[0]:.0f} cm")
+        if len(feet) != many or not s.spin and not s.speaks and max(feet) - min(feet) < 20:
+            raise RuntimeError(f"{name}: {len(feet)} frames of {many}, or the feet do not move")
+        s.clips[name] = dict(frames=many, views=[f"frames/{name}_{v}_%04d.png" for v in s.now], leads=[f"frames/{name}_{v}_lead_%04d.png" for v in s.now])
+        s.say(f"{name}: {many} frames, {s.way[-1] - s.way[0]:.0f} cm")
 
     def stop(s):
         level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
