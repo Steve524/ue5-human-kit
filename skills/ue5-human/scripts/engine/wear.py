@@ -19,6 +19,7 @@ OVER = .3    # centimetres that cloth lies over the skin at least, in every pose
 EDGE = 1.5    # skin this near to where a garment ends may show
 LOOSE = 7.    # a hem this near to the trousers hangs over them, however loose
 DEEP = 4.    # and this far from there, if no look past the cloth reaches it, it may be left out while the clothes are worn
+STANDING = 8    # turns more, at most, for somebody whose skin is still seen when they stand: steps pull the cloth in a fold every way, and that is how one is looked at longest
 COLLAR = 4.5    # and into a collar
 INSIDE = 8.    # and this far even where a look from the side might reach it, up a sleeve or a hem
 UNDER = .1    # and one layer over another
@@ -807,8 +808,10 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
         d.gone = lost(d, cut)
     over = OVER if cut is None else WIDE
     every, torn = list(d.moves), set()    # torn: where it was really through at the last look, not only near
-    for turn in range(turns):
-        looks = every if turn in (0, turns - 2, turns - 1) else [p for k, p in enumerate(every) if k % 2 == turn % 2 or p in torn]
+    for turn in range(turns + STANDING):
+        if turn >= turns and not d.sight("idle")["torn"][0]:
+            break
+        looks = ("rest", "idle") if turn >= turns else every if turn in (0, turns - 2, turns - 1) else [p for k, p in enumerate(every) if k % 2 == turn % 2 or p in torn]
         if turn == turns - 8:    # in a fold, pushed from both sides, it stands up in points
             for part, much in ((1, 8), (0, 3)):
                 d.q = soft(d.q, edges, much, .5, ~(gap & (d.part == part)))
