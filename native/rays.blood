@@ -68,6 +68,7 @@ priv fn strikes(r: Ray, t: Tri) -> f32 {
 /// How far along the ray a box begins, or 1e30 if it is missed. A little wide: what lies in the box is then tested itself.
 @inline
 priv fn enters(r: Ray, b: Box4) -> f32 {
+    if b.lo.to_array()[0] > b.hi.to_array()[0] { return 1e30 }    // nothing in it
     let little = std.simd.f32x4.splat(0.001)
     let p = (b.lo - little - r.from) * r.over
     let q = (b.hi + little - r.from) * r.over
@@ -144,8 +145,10 @@ pub fn bake_through(points: [f32], corners: [i32], spots: [f32], ways: [f32], fo
                 part[i * 6 + 4] = -1.0
                 part[i * 6 + 5] = 0.0
                 let near = t.tris[h.id]
-                let off = dot(p - h.at, whole(cross(near.b - near.a, near.c - near.a)))
-                if far > 2.0 * most + 0.01 || off < -0.03 && off < -0.5 * far - 0.01 { continue }
+                let n = cross(near.b - near.a, near.c - near.a)
+                let off = dot(p - h.at, whole(n))
+                // a sliver of a triangle does not tell which side is out: there the rays decide
+                if far > 2.0 * most + 0.01 || dot(n, n) > 0.00000001 && off < -0.03 && off < -0.5 * far - 0.01 { continue }
                 let behind = t.struck(Ray.of(p, scaled(way, -1.0)), most)
                 if behind.id == NOWHERE || faces(t.tris[behind.id], way) <= 0.2 { continue }
                 let before = t.struck(Ray.of(p, way), most * 2.0)

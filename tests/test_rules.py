@@ -130,7 +130,9 @@ def test_what_comes_through_cloth_is_what_every_ray_against_every_triangle_finds
     q = np.repeat(rng.uniform(0, 20, (500, 1, 3)), 3, 1).reshape(-1, 3) + rng.normal(0, 1.5, (1500, 3))
     corners, spots, ways, fold = np.arange(1500).reshape(-1, 3), rng.uniform(0, 20, (3000, 3)), rng.normal(0, 1, (3000, 3)), rng.choice([0., 2.], 3000)
     ways /= np.linalg.norm(ways, axis=1, keepdims=True)
-    ways[:3] = np.eye(3)    # straight along an axis
+    for k in range(3):    # straight along an axis, a little out from a triangle that faces that way
+        n = np.cross(q[1::3] - q[::3], q[2::3] - q[::3])
+        ways[k], spots[k] = np.eye(3)[k], q[(n[:, k] / np.linalg.norm(n, axis=1)).argmax() * 3:][:3].mean(0) + np.eye(3)[k] * .01
     out = np.empty((3000, 6), np.float32)
     bake.call("bake_through", bake.of(q), bake.of(corners, np.int32), bake.of(spots), bake.of(ways), fold, 3., out)
     near = np.empty((3000, 4), np.float32)
@@ -155,7 +157,7 @@ def test_what_comes_through_cloth_is_what_every_ray_against_every_triangle_finds
         through = behind < 9e9 and faces[f] > .2 and not (before < 9e9 and (faces[g] > 0 or before < fold[i]))
         assert (out[i, 4] == f and abs(out[i, 5] - behind) < 1e-4) if through else out[i, 4] == -1
         came += through
-    assert came > 50
+    assert came > 50 and (out[:3, 4] >= 0).any()
 
 
 # --- Person files -------------------------------------------------------------------------------------------------------------------------
