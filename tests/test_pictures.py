@@ -226,3 +226,71 @@ def test_a_check_of_an_open_person_runs_to_its_end_and_tells_the_likeness(tmp_pa
     monkeypatch.setattr(human, "alike", lambda *a: dict(what="likeness", ok=True, says="near"))
     human.check_open(argparse.Namespace(who="ada"), dict(assets=""), "ada.py", dict(packs=[], pictures=dict(front="a.png")))
     assert [f["what"] for f in json.loads((out / "measured.json").read_text())] == ["maps", "likeness"]
+
+
+@pytest.mark.parametrize("seen, tone, red", (((.565, .389, .340), .20, .72), ((.518, .314, .262), .42, .62)))
+def test_the_skin_of_a_picture_is_found_among_epics(seen, tone, red):
+    """Two MetaHumans of known settings, as their pictures show them."""
+    import meta_like
+    got = meta_like.skin_of(seen)
+    assert abs(got["tone"] - tone) < .1 and abs(got["red"] - red) < .16
+
+
+def test_pink_paint_is_not_taken_for_a_tan():
+    import meta_like
+    assert meta_like.skin_of((.621, .309, .273))["tone"] < .22    # a pale drawn face: as light in red as a MetaHuman of .16
+
+
+def standing(waist, thigh=.14):
+    """A body of boxes as rows see it: trunk, two legs, arms held off. Points, triangles, how much each is of an arm."""
+    quads, arm = [], []
+    def tube(x, wide, deep, low, high, of):
+        z = np.linspace(low, high, 60)
+        for a, b in zip(z, z[1:]):
+            w0, w1 = (wide(k) if callable(wide) else wide for k in (a, b))
+            for y in (-deep / 2, deep / 2):
+                quads.append([(x - w0 / 2, y, a), (x + w0 / 2, y, a), (x + w1 / 2, y, b), (x - w1 / 2, y, b)])
+            for s in (-1, 1):
+                quads.append([(x + s * w0 / 2, -deep / 2, a), (x + s * w0 / 2, deep / 2, a), (x + s * w1 / 2, deep / 2, b), (x + s * w1 / 2, -deep / 2, b)])
+            arm.extend([of] * 4)
+    tube(0, lambda z: .34 - (.34 - waist) * np.exp(-((z - 1.10) / .08) ** 2), .20, .82, 1.42, 0)
+    tube(0, .15, .18, 1.42, 1.72, 0)
+    for s in (-1, 1):
+        tube(s * .10, thigh, .15, 0, .84, 0), tube(s * .30, .08, .08, .80, 1.36, 1)
+    n = np.arange(len(quads) * 4).reshape(-1, 4)
+    return np.array(quads, float).reshape(-1, 3), np.concatenate([n[:, :3], n[:, [0, 2, 3]]]), np.repeat(arm, 4).astype(float)
+
+
+def test_a_waist_is_drawn_in_as_the_picture_has_it_and_the_rest_stays():
+    import figure
+    p, tris, arm = standing(.29)
+    like, t, _ = standing(.23)
+    q = figure.reshaped(p, arm, tris, figure.rows(like, t), figure.rows(like, t, True))
+    want, was, now = (figure.measures(figure.rows(a, tris))["waist"] for a in (like, p, q))
+    assert abs(now - want) < .35 * abs(was - want)
+    still = (arm > .5) | (p[:, 2] > 1.40) | (p[:, 2] < .05)
+    assert np.abs(q - p)[still].max() < .002 and np.abs(q - p).max() < .06
+
+
+def test_a_picture_without_legs_apart_reshapes_nobody():
+    import figure
+    p, tris, arm = standing(.29)
+    assert figure.reshaped(p, arm, tris, [[[-.1, .1]]] * 200) is None
+
+
+def test_hips_that_narrow_and_thighs_that_do_not_leave_no_step():
+    """Every number was right once, and each hip had a notch."""
+    import figure
+    p, tris, arm = standing(.29)
+    like, t, _ = standing(.23, .17)
+    q = figure.reshaped(p, arm, tris, figure.rows(like, t))
+    outer = (abs(p[:, 0]) > .15) & (arm < .5) & (p[:, 2] < 1.2)
+    moved, high = (abs(q[:, 0]) - abs(p[:, 0]))[outer], p[outer, 2]
+    line = np.array([moved[abs(high - z) < .012].mean() for z in np.arange(.15, 1.15, .02) if (abs(high - z) < .012).any()])
+    assert np.abs(np.diff(line)).max() < .006    # metres, from one hand's breadth to the next
+
+
+def test_a_straight_back_has_no_waist_to_lay_on_another():
+    import figure
+    p, tris, _ = standing(.34)
+    assert not figure.ladder(figure.rows(p, tris))["slim"] and figure.ladder(figure.rows(*standing(.23)[:2]))["slim"]

@@ -103,8 +103,8 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 **A MetaHuman from pictures (`engine/meta_like.py`)**
 - The face has the right shape but sits a centimetre too high or too far forward, and `likeness` fails with all points off the same way: Epic's `import_from_template` moves the head unless its alignment is NONE.
 - The points of the face finder agree better and better while the face gets less like the person: tried, by drawing the result and correcting it again. The finder draws every face towards an ordinary one and cannot see what is left. One pass is best.
-- Drawings ask for bodies Epic's does not reach: a waist of 10 hundredths of the height came out at 12. Say so, and do not turn the other girths to make up for it.
-- `clothes cover the skin` fails in `sit` with a tee tucked into a skirt on a very narrow waist: its cut edge comes through the waistband. A higher or a closer edge was tried and is worse. The knit passes.
+- Drawings ask for bodies Epic's measures do not reach: a waist of 10 hundredths of the height came out at 12. The points are moved the rest of the way (`figure.reshaped`). Do not start or end that within a few rows, and smooth the whole change, not each turn of it: hips got a step and the back a bump, with every number right. Look at them undressed (`unreal_layer_body.png`): clothes hid it. The chest was tried and is pinched: it stays Epic's.
+- `clothes cover the skin` comes to its limit in `sit` with a tee tucked into a skirt on a very narrow waist: its cut edge comes through the waistband. A higher or a closer edge was tried and is worse. The knit passes.
 - They look twenty years older than the picture: `wrinkles` and `marks` choose a whole scanned skin. Start from 0.
 
 **The open route in Unreal (`unreal/open_build.py`)**
