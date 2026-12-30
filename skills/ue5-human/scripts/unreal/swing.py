@@ -47,6 +47,7 @@ def groom(asset, swings, own_guides=True, off=.1):
 
 
 def settings(was=None):
-    """For the part of the blueprint that shows the hair. It begins anew when the person is put more than half a metre away between two pictures."""
+    """For the part of the blueprint that shows the hair. It begins anew when the person is put more than half a metre away between two pictures: Unreal looks for that
+    only while the two scales are not both 0. Where it names no shapes to fall on, Unreal takes those of the mesh it hangs on."""
     s = was or unreal.HairSimulationSettings()
     return put(s, simulation_setup=put(s.get_editor_property("simulation_setup"), local_simulation=True, local_bone="root", linear_velocity_scale=.1, angular_velocity_scale=.1, teleport_distance=50.))
