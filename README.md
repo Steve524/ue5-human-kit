@@ -21,7 +21,7 @@ The [open route](skills/ue5-human/OPEN.md) needs no Epic account: a free head wi
 
 ## Design a character with drawings
 
-For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to guide an original character's build, coloring and style. **It deletes local original uploads after successful verification unless you ask to keep them.** The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. Your agent can use the approved drawings to choose MetaHuman settings and compare the Unreal results by eye. Automatic fitting is still separate.
+For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to match a real person or guide an original design. The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. Your agent can use the approved drawings to choose MetaHuman settings and compare the Unreal results by eye. Automatic fitting is still separate.
 
 ## Install
 
@@ -66,13 +66,11 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag; MetaHu
 
 ## It checks its own work
 
-- **By measuring:** is every layer there, too many triangles, skin or holes in the clothes through whole steps of walk and run, missing credits.
+- **By measuring:** is every layer there, too many triangles, skin or holes in the clothes through whole steps of walk and run.
 - **By looking:** a second agent that did not build the person goes through the pictures and clips with a [fixed checklist](skills/ue5-human/REVIEW.md).
 
 ## Good to know
 
-- **Licences.** Clothes and accessories are CC BY or CC0. Each person comes with a `CREDITS.md`: ship it with your game. MetaHumans come under [Epic's terms](https://www.metahuman.com/license): use them in your game, but don't put the finished files in a public repo.
-- **Nobody real.** Faces are reshaped into new people. Please don't use it to copy real ones.
 - **Not yet:** lip sync, expressions for MetaHumans, swinging hair, accessories on the open route, dresses, belts, scarves, backpacks.
 - **Tested on** Windows 11 with Blender 5.3 and Unreal 5.9. Mac and Linux paths are in the code, but nobody has tried them.
 
