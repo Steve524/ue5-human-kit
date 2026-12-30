@@ -34,16 +34,14 @@ import sources
 import wear
 from ict import FACE, SKIN
 from mesh import alone, corners, corners_of, covered, edges, export, limit, nearest, pieces, pixels, places, point_colour, put, soft, tree_from, triangles
-from raster import blur, draw, noise, sample, spread
+from raster import blur, draw, ease, inside, noise, sample, spread, unit
 
 FOLDER, OUT, FILE = sys.argv[sys.argv.index("--") + 1:]
 WHO, SPEC = person.load(FILE)
 LOOK, TONE = SPEC["face"], SPEC["complexion"]
 EYES = person.EYES
 BEGAN = time.time()
-ease = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 grey = lambda a: a @ np.array((.2126, .7152, .0722), np.float32)
-unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
 
 def told(*words):
@@ -813,7 +811,7 @@ class Sheet:
         self.where = {name: self.wide(v) for name, v in zone(self.homes.reshape(-1, 3)).items()}
 
     def take(self, a):
-        return sum(a[self.tri * 3 + j] * self.b[:, j, None] for j in range(3)).astype(np.float32)
+        return inside(a, self.tri, self.b)
 
     def wide(self, few):
         return sample(few.reshape(*self.homes.shape[:2], -1).astype(np.float32), self.places)[:, 0]
@@ -1043,6 +1041,22 @@ def lacking(sheet, src, rgb, w, meant):
     return out
 
 
+def about(places, at, reach):
+    """Which of many places are in the box round one, as an index: one axis after the other, so that most are asked only once."""
+    near = np.nonzero(np.abs(places[..., 0] - at[0]) < reach)
+    for k in (1, 2):
+        keep = np.abs(places[(*near, k)] - at[k]) < reach
+        near = tuple(i[keep] for i in near)
+    return near
+
+
+def within(places, at, reach):
+    """Which places are nearer than that to one, and how far off they are."""
+    near, = about(places, at, reach)
+    d = np.linalg.norm(places[near] - at, axis=1)
+    return near[d < reach], d[d < reach]
+
+
 def living(sheet, colour, grain, light_):
     """What a soft picture leaves out of a skin: blood in nose, cheeks, ears and lids, a cooler jaw, blotches, small veins, moles, the lines of their years and an uneven gloss.
     By places on the plain head, so a nose is a nose on everybody, and by their seed, so that no two are alike. Gives a colour to multiply with, a height in metres and more or less roughness."""
@@ -1079,10 +1093,9 @@ def living(sheet, colour, grain, light_):
     if sheet.k == 0:
         for _ in range(int(rng.integers(5, 12))):
             at, wide, deep = V[rng.choice(face)], own(.0004, .0011) * (1.5 if rng.random() < .12 else 1), own(.25, .8)
-            d = np.linalg.norm(home - at, axis=1)
-            near = np.nonzero(d < .004)[0]
+            near, d = within(home, at, .004)
             if len(near):
-                on_it = ease(1.25, .55, d[near] / wide + .5 * (noise(home[near], .0011, DICE + 21, 2) - .5))
+                on_it = ease(1.25, .55, d / wide + .5 * (noise(home[near], .0011, DICE + 21, 2) - .5))
                 tint[near] += on_it[:, None] * BROWN * deep * max(colour, grain)
                 height[near] += on_it * .00010 * max(colour, grain)
         freckled = max(0, own(-.9, 1)) * ease(.10, .22, light_)
@@ -1090,9 +1103,8 @@ def living(sheet, colour, grain, light_):
             tint += (ease(.66, .80, noise(home, .0030, DICE + 31, 2)) * sheet.wide(np.maximum(cheeks, nose * .8) * (.6 + 1.2 * mist(.02, 6))) * freckled * .42 * colour)[:, None] * BROWN
         for _ in range(int(16 * OLD)):
             at, wide, deep = V[rng.choice(face)], own(.0014, .0042), own(.10, .30)
-            d = np.linalg.norm(home - at, axis=1)
-            near = np.nonzero(d < .010)[0]
-            tint[near] += (ease(1.4, .5, d[near] / wide + .9 * (noise(home[near], .0035, DICE + 22, 2) - .5)) * deep)[:, None] * BROWN * max(colour, .4)
+            near, d = within(home, at, .010)
+            tint[near] += (ease(1.4, .5, d / wide + .9 * (noise(home[near], .0035, DICE + 22, 2) - .5)) * deep)[:, None] * BROWN * max(colour, .4)
         # Gloss: brow, nose and chin shine, cheeks and temples do not.
         shine = sheet.wide(np.maximum.reduce([spot((0, -.10, .080), (.034, .04, .017)), spot((0, -.125, .012), (.013, .03, .024)), .5 * spot((0, -.11, -.066), (.012, .03, .010)), .6 * spot((.030, -.095, .042), (.016, .03, .006))]))
         rough += (.07 * sheet.wide(cheeks) - .15 * shine) * max(colour, grain)
@@ -1190,13 +1202,17 @@ def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks, seam):
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
     done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** (.04 * ease(.08, .25, at[..., 2])[..., None]), skin).astype(np.float32)
     for where, wide, much in joints:
-        d = ((at - where.astype(np.float32)) ** 2).sum(2)
-        done *= np.exp(np.exp(-d / wide ** 2)[..., None] * BLOOD * much * lacks)
+        near = about(at, where, 5 * wide)    # further off it is less than the last digit of a colour
+        d = ((at[near] - where.astype(np.float32)) ** 2).sum(1)
+        done[near] *= np.exp(np.exp(-d / wide ** 2)[..., None] * BLOOD * much * lacks)
     aged, relief = years_of_body(at, seen, bare, lacks)
     done = done * aged * bare + skin * (1 - bare)
     beside = np.zeros((size, size, 1), np.float32)
     y, x = np.nonzero(seen & (at[..., 2] > seam[:, 2].min() - .06) & (np.abs(at[..., 0]) < .22))
-    beside[y, x, 0] = ease(.050, .006, np.min([np.linalg.norm(at[y, x] - v, axis=1) for v in seam.astype(np.float32)], axis=0))
+    if len(y):
+        edge = seam.astype(np.float32)
+        near, _, _ = nearest(edge, np.repeat(np.arange(len(edge)), 3).reshape(-1, 3), at[y, x])    # each of its points as a triangle of no size
+        beside[y, x, 0] = ease(.050, .006, np.linalg.norm(at[y, x] - edge[near], axis=1))
     beside = beside * bare    # a strap that crosses the seam keeps its edge
     even = blur(np.concatenate([done * bare, bare], 2).astype(np.float32), size / 2048 * 9)
     done = done * (1 - beside) + even[..., :3] / np.maximum(even[..., 3:], 1e-3) * beside
