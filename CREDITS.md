@@ -73,3 +73,7 @@ Speaking (`speech.gif`):
 
 - Mila of the open route and Vera, a MetaHuman: as above
 - Which mouth is made when: heard by [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync) by Daniel Wolf, MIT
+
+Hair (`hair_swings.gif`):
+
+- An open person in Mila's skin and clothes, and Nora, a MetaHuman: as above

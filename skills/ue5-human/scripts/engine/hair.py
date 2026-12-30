@@ -53,6 +53,7 @@ BROWS = dict(
     arched=dict(high=.10, thick=.88, tail=.30, count=1800, length=.75),
     full=dict(high=.05, thick=1.15, tail=.42, count=2500, length=1.0),
 )
+LOOSE = ("bob", "long", "wavy")    # what swings by itself. Tied hair would come undone, curls and drawn hair lose their shape, short hair needs none
 UNDER = ("side", "back", "tied", "bob", "long", "wavy", "buzz")    # what a hat can press down. Curls, an afro and drawn hair keep their shape
 PRESSED = .55    # centimetres it then stands off the skull at most: accessories.py puts a hat 1.1 off it
 DYE = dict(melanin=.72, redness=.5, white=0)    # each 0 to 1: how dark, how red, how many of the strands have gone white
@@ -63,7 +64,7 @@ def wanted(hair, man=False):
     """What a person file's `hair` asks for, checked and filled: hair, beard and brows, each None or a dict with style and colours. Raises ValueError, which says what is wrong."""
     if not isinstance(hair, dict):
         raise ValueError("hair has to be a dict, such as dict(style='bob', melanin=.6)")
-    beside = ("beard", "brows")
+    beside = ("beard", "brows", "swing")    # the last is for person.py
     top = {k: v for k, v in hair.items() if k not in beside}
     out = {}
     for part, said, table in (("hair", top, STYLES), ("beard", hair.get("beard"), BEARDS), ("brows", hair.get("brows", "straight" if man else "arched"), BROWS)):

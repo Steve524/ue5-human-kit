@@ -207,7 +207,8 @@ def opened(path, said):
     tone = filled(said.pop("complexion", {}), SKIN_TONE, SKIN_TONE, "complexion")
     between("complexion", tone, 0, 2, ("red",))
     between("complexion", dict(red=tone["red"]), -1, 1)
-    hair = open_hair(said.pop("hair", {}), man)
+    asked, swing = swinging(said.pop("hair", {}))
+    hair = open_hair(asked, man)
     accessories = worn_too(said.pop("accessories", []), None)
     hats = [a for a in accessories if wardrobe()[a]["where"] == "skull"]
     style = (hair.get("hair") or {}).get("style") if isinstance(hair, dict) else None
@@ -231,7 +232,10 @@ def opened(path, said):
         out["skin"] = "system/skins/" + skin
     if hats and (out.get("headdress") or "hair" in out.get("bows", ())):
         raise Wrong(f"{hats[0]} and a {'headdress' if out.get('headdress') else 'bow in the hair'} do not go on one head: leave one out")
-    return {**out, "accessories": accessories, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair, "pictures": pictures}
+    if swing and style:
+        import hair as styles
+        swing = style in styles.LOOSE
+    return {**out, "swings": bool(swing and style and not covered(out, accessories)), "accessories": accessories, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair, "pictures": pictures}
 
 
 BOWS = ("back", "front", "hair")
@@ -330,7 +334,7 @@ def metahuman(path, said):
             filled(inside[k], known[k], {}, k)
     if "front" in pictures and "uneven" in inside["face"]:
         raise Wrong("face: uneven makes two sides unlike, but this face comes from pictures, which have their own. Leave it out; mix and the lengths in millimetres still work")
-    hair = said.pop("hair", {})
+    hair, swing = swinging(said.pop("hair", {}))
     chosen = grooms(hair)
     accessories = worn_too(said.pop("accessories", []), chosen["Hair"])
     out = clothed(said, IS_WORN, body["gender"] >= .5)
@@ -343,7 +347,7 @@ def metahuman(path, said):
         json.dumps(person)
     except (TypeError, ValueError):
         raise Wrong(f"{path}: face, skin, eyes and hair may only hold numbers, text, True or False, lists and dicts") from None
-    return {**dressed(out, dict(body, height=.5)), "preset": preset, "pictures": pictures, "grooms": chosen, "accessories": accessories, "person": person}
+    return {**dressed(out, dict(body, height=.5)), "preset": preset, "pictures": pictures, "grooms": chosen, "swings": swing and chosen["Hair"] in LOOSE and not covered(out, [a for a in accessories if a != "socks"]), "accessories": accessories, "person": person}
 
 
 def looks():
@@ -388,6 +392,24 @@ def wardrobe():
             raise
         return {}
     return accessories.WARDROBE
+
+
+# Epic's styles that hang loose enough to swing
+LOOSE = ("Hair_L_Straight", "Hair_L_StraightBangs", "Hair_M_BobStraight", "Hair_M_BobBangs", "Hair_M_Layered")
+
+
+def swinging(hair):
+    """`swing` out of what the file says of hair, and the rest of it."""
+    if not isinstance(hair, dict) or "swing" not in hair:
+        return hair, True
+    if not isinstance(hair["swing"], bool):
+        raise Wrong(f"hair: swing is {kind(hair['swing'])}, but it has to be True or False")
+    return {k: v for k, v in hair.items() if k != "swing"}, hair["swing"]
+
+
+def covered(out, accessories):
+    """Whether something lies on their hair: it would stay where it is while the hair swings through it."""
+    return bool(out.get("headdress")) or "hair" in out.get("bows", ()) or any(wardrobe()[a]["where"] == "skull" for a in accessories)
 
 
 def worn_too(names, hair):

@@ -350,7 +350,7 @@ def test_init_remembers_and_does_not_ask(tmp_path, monkeypatch):
 
 def test_a_haircut_or_a_shirt_repeats_neither_rig_nor_textures(tmp_path, monkeypatch):
     os.makedirs(tmp_path / "Engine" / "Build"), (tmp_path / "Engine" / "Build" / "Build.version").write_text(json.dumps(dict(MajorVersion=5, MinorVersion=9)))
-    APART = ("person", "grooms", "preset", "accessories")
+    APART = ("person", "grooms", "preset", "accessories", "swings")
     monkeypatch.setattr(human, "HUMANS", str(tmp_path))
 
     def stamps(quality="high", **change):
@@ -670,3 +670,29 @@ def test_a_download_that_breaks_off_leaves_nothing_and_tries_the_next(tmp_path, 
     with pytest.raises(SystemExit):
         human.download(str(tmp_path / "x.zip"), "http://one", "http://two")
     assert os.listdir(tmp_path) == [] and capsys.readouterr().out.count("fetching") == 2
+
+
+# --- Hair that swings ---------------------------------------------------------------------------------------------------------------------
+def open_person(tmp_path, more):
+    f = tmp_path / "ada.py"
+    f.write_text("skin = 'young_caucasian_female'\nface = dict(seed=1)\nbody = dict(gender=0)\n" + more, encoding="utf-8")
+    return person.load(str(f))[1]
+
+
+@pytest.mark.parametrize("more, swings", [('hair = dict(style="long")', True), ('hair = dict(style="bob", swing=False)', False), ('hair = dict(style="tied")', False), ('hair = dict(style="shag")', False), ("hair = {}", False),
+                                          ('hair = dict(style="long")\naccessories = ["cap"]', False), ('hair = dict(style="long")\naccessories = ["glasses"]', True), ('hair = dict(style="long")\nheaddress = True', False),
+                                          ('hair = dict(style="long")\nbows = ("hair",)', False)])
+def test_only_loose_hair_with_nothing_on_it_swings(tmp_path, more, swings):
+    assert open_person(tmp_path, more)["swings"] is swings
+
+
+@pytest.mark.parametrize("hair, more, swings", [("dict(style='Hair_L_Straight')", {}, True), ("dict(style='Hair_L_Straight', swing=False)", {}, False), ("dict(style='Hair_S_LowPonytail')", {}, False), ("{}", {}, False),
+                                                ("dict(style='Hair_L_Straight')", dict(accessories="['cap']"), False), ("dict(style='Hair_L_Straight')", dict(socks=".3"), True)])
+def test_the_same_for_a_metahuman(tmp_path, hair, more, swings):
+    spec = person.load(meta(tmp_path, hair=hair, **more))[1]
+    assert spec["swings"] is swings and "swing" not in spec["person"]["hair"]    # what goes to Unreal's dye knows no such word
+
+
+def test_swing_is_yes_or_no(tmp_path):
+    with pytest.raises(person.Wrong, match="swing"):
+        open_person(tmp_path, 'hair = dict(style="long", swing=1)')

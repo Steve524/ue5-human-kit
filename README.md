@@ -80,6 +80,10 @@ Everything about a person is in one short file, `humans/<name>.py`; the rest of 
 ![Body, body with hair, clothes alone, and all together](docs/layers.jpg)
 ![Glasses, hats and a bag on three open people and a MetaHuman](docs/accessories.jpg)
 
+![Loose hair before and now, on an open person and a MetaHuman](docs/hair_swings.gif)
+
+Long hair and bobs swing by themselves; tied, short and curly hair, and hair under a hat, goes with the head.
+
 Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can each be left out, so you can have a bare body, a body with hair, or the whole person. `init --quality light` makes lighter people for crowds.
 
 ## It checks its own work
@@ -89,7 +93,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can ea
 
 ## Good to know
 
-- **Not yet:** swinging hair, belts, scarves, backpacks.
+- **Not yet:** belts, scarves, backpacks.
 - **Works on** Windows, Mac (Apple processors) and Linux, with Blender 5.3. Unreal's part was tested on Windows 11 with 5.9.
 
 ## Working on the kit

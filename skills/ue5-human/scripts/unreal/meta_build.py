@@ -208,7 +208,8 @@ def body(said):
 
 # --- dress -----------------------------------------------------------------------------------------------------------------------------
 
-SWING = False    # whether hair has physics. Epic's throws longer hair up at every step
+import swing    # down here: what stands above this part is stamped with the body, which takes Epic's cloud to make anew
+
 # What is left of the clothes' triangles at each level. More than of the body's: cloth too coarse cuts its corners through the skin.
 SHARES = dict(high=(1., .6, .4, .25), light=(.4, .25, .15, .1))
 
@@ -405,48 +406,67 @@ def combed():
             edit.update_material_instance(m)
 
 
-def settle(groom):
-    """How this hair moves: with the skin of the head, and by itself only if SWING."""
+def settle(groom, swings):
+    """How this hair moves: with the skin of the head, and by itself only if it swings."""
     groom.set_editor_property("enable_global_interpolation", False)    # it asks for points on the face that are not there, and leaves the hair hanging
-    groups = []
-    for g in groom.get_editor_property("hair_groups_physics"):
-        solver = g.get_editor_property("solver_settings")
-        solver.set_editor_property("enable_simulation", SWING and solver.get_editor_property("enable_simulation"))
-        g.set_editor_property("solver_settings", solver)
-        groups.append(g)
-    groom.set_editor_property("hair_groups_physics", groups)
+    swing.groom(groom, swings, off=-4.)    # the shapes let_swing() makes are that much too stout
 
 
-def settled(character):
+def settled(character, swings):
     """Settles all hair they wear, what the preset chose too, before assembly binds a copy of it to this face: a finished one comes loose when it is changed.
     Epic's own files are changed in memory only."""
     for chosen in character.internal_collection.default_instance.get_slot_selections():
         if str(chosen.slot_name) in (*FOLDERS, "Peachfuzz"):
             named = chosen.selected_item.export_text().split(EPIC + "/")
             wardrobe = len(named) > 1 and unreal.load_asset(EPIC + "/" + named[1].split(".")[0])
-            settle(need(wardrobe, f"no wardrobe item for the {chosen.slot_name}: {chosen.selected_item.export_text()}").get_editor_property("principal_asset").load_synchronous().get_editor_property("groom"))
+            settle(need(wardrobe, f"no wardrobe item for the {chosen.slot_name}: {chosen.selected_item.export_text()}").get_editor_property("principal_asset").load_synchronous().get_editor_property("groom"), swings and str(chosen.slot_name) == "Hair")
 
 
-def moving():
-    """The finished person's hair that would still move by itself or hang on points that are not there."""
+def moving(swings):
+    """The finished person's hair that does not move as it should, or hangs on points that are not there."""
+    meant = parts()[1].get("Hair") if swings else None
     out = []
     for path in lib.list_assets(HOME + "/Grooms"):
         g = unreal.load_asset(path)
         if isinstance(g, unreal.GroomAsset):
-            swings = any(x.get_editor_property("solver_settings").get_editor_property("enable_simulation") for x in g.get_editor_property("hair_groups_physics"))
+            simulated = any(x.get_editor_property("solver_settings").get_editor_property("enable_simulation") for x in g.get_editor_property("hair_groups_physics"))
             forced = any(l.get_editor_property("simulation") == unreal.GroomOverrideType.ENABLE for x in g.get_editor_property("hair_groups_lod") for l in x.get_editor_property("lo_ds"))
-            say(g.get_name(), "physics", swings or forced, "face points", g.get_editor_property("enable_global_interpolation"))
-            if (swings or forced) and not SWING or g.get_editor_property("enable_global_interpolation"):
+            say(g.get_name(), "physics", simulated or forced, "face points", g.get_editor_property("enable_global_interpolation"))
+            if (simulated or forced) != (g == meant) or g.get_editor_property("enable_global_interpolation"):
                 out.append(g.get_name())
     return out
 
 
+def let_swing():
+    """On the blueprint's own part: a groom says how it swings, and this in relation to what, and what it may not go through.
+    Shapes made from their body, which ends at the neck: in Epic's own the head is larger than the skull, and hair stood up on the crown like a brush."""
+    blueprint = unreal.load_asset(BLUEPRINT)
+    body = need(parts()[0].get("Body"), "the blueprint has no body")
+    path = f"{HOME}/PHYS_{WHO}_hair"
+    if lib.does_asset_exist(path):
+        lib.delete_asset(path)
+    made = need(unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).create_physics_asset(body, False, 0), "Unreal made no shapes for the hair to fall on")
+    need(lib.rename_loaded_asset(made, path), f"could not name {path}")
+    shapes = unreal.load_asset(path)
+    system, tell = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem), unreal.SubobjectDataBlueprintFunctionLibrary
+    done = 0
+    for handle in system.k2_gather_subobject_data_for_blueprint(blueprint):
+        part = tell.get_object(tell.get_data(handle))
+        if isinstance(part, unreal.GroomComponent) and part.get_name().startswith("Hair"):
+            part.set_editor_property("simulation_settings", swing.settings(part.get_editor_property("simulation_settings")))
+            part.set_editor_property("physics_asset", shapes)
+            done += 1
+    need(done, "the blueprint has no part for the hair")
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+
+
 def dress(said):
     character = need(unreal.load_asset(SELF), f"there is no {SELF}: the stage before this one made none")
+    swings = bool(said.get("swings")) and os.environ["HUMAN_QUALITY"] == "high"
     for slot, style in said["grooms"].items():
         wardrobe = style and need(unreal.load_asset(f"{EPIC}/Optional/Grooms/Bindings/{FOLDERS[slot]}/WI_{style}"), f"there is no groom {style}")
         choose(character, slot, wardrobe)
-    settled(character)
+    settled(character, swings)
     tailor, person = Tailor(said), said["person"]
     layers = [tailor.outfit()] if os.path.exists(f"{FROM}/{WHO}_outfit.fbx") else []
     if person["accessories"]:
@@ -468,10 +488,12 @@ def dress(said):
             if HARMLESS not in str(e):
                 raise
     need(lib.does_asset_exist(BLUEPRINT), "assembly made no " + BLUEPRINT)
-    loose = moving()
+    loose = moving(swings)
     need(not loose, "assembly did not take over how the hair moves: " + ", ".join(loose))
     along(layers)
     combed()
+    if swings:
+        let_swing()
     for a in [*lib.list_assets(HOME), *lib.list_assets(SHARED)]:
         if a.split(".")[0] != SELF:    # it stays as the stage before left it: undressed
             need(lib.save_asset(a, False), "could not save " + a)

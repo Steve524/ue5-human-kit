@@ -60,4 +60,4 @@ The mesh of `BP_<who>` carries 53 morph targets with ARKit's names, left and rig
 
 ## Limits
 
-Close up a MetaHuman still looks better. At `light` the hair is made of cards, which look right from about 3 metres: nearer, long hair ends in a hard edge. Hair does not swing. No sleeveless tops yet. Skirts go with the legs by their bones: they do not blow, and somebody who sits down in a wide one holds its hem out in front. Before Unreal 5.9 the clothes come in one mesh with the body, as slots that can be hidden, and there are no glasses, hats or bags.
+Close up a MetaHuman still looks better. At `light` the hair is made of cards, which look right from about 3 metres: nearer, long hair ends in a hard edge. `bob`, `long` and `wavy` hair swings, but not under a hat, a headdress or a bow; `swing=False` in `hair` switches it off. No sleeveless tops yet. Skirts go with the legs by their bones: they do not blow, and somebody who sits down in a wide one holds its hem out in front. Before Unreal 5.9 the clothes come in one mesh with the body, as slots that can be hidden, and there are no glasses, hats or bags.
