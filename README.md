@@ -24,7 +24,7 @@ The [open route](skills/ue5-human/OPEN.md) needs no Epic account: a free head wi
 For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to match a real person or guide an original design. The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. On both routes the kit then [shapes the face and body to the drawings by itself](skills/ue5-human/OPEN.md#make-them-look-like-pictures) and shows you both side by side. Skin tone comes from the picture too; eyes and hair are still chosen by eye.
 
 ![Two people made from pictures: the picture, ours in Unreal, and both over one another](docs/like_pictures.jpg)
-![Two MetaHumans made from pictures, the same way](docs/meta_like_pictures.jpg)
+![Two MetaHumans made from pictures: the picture, ours, the body before and after its outline is followed, dressed, and moving](docs/meta_like_pictures.jpg)
 
 ## Install
 
