@@ -131,10 +131,10 @@ def cloth(g, colour, normal, masks, weave, laced=False):
     a = g.picture("ShirtThreads", weave, "normal", g.code("return UV*W.xy;", 2, UV=(uv, ""), W=(sw, "")))
     b = g.picture("TrousersThreads", weave, "normal", g.code("return UV*W.xy;", 2, UV=(uv, ""), W=(tw, "")))
     fuzz = g.node("Fresnel", exponent=3., base_reflect_fraction=0.)    # loose fibres catch the light at the edges
-    if laced:    # what is red in its vertex colour is lace or satin (trims.py), in a third colour; lace has holes
+    if laced:    # what is red in its vertex colour is lace or satin (trims.py), in a third colour; lace has holes, also a shirt's own, whose place on the picture tells it
         trim = g.colour("Trim", (.75, .73, .70, 1))
         g.out(g.code("float3 D=lerp(lerp(S,T,step(.5,V.g)),R,step(.5,V.r)); return D*C*3.7*K.g*(1+F*.6);", 3, S=(shirt, ""), T=(trousers, ""), R=(trim, ""), V=(v, "RGB"), C=(c, "RGB"), K=(k, "RGB"), F=(fuzz, "")), "BASE_COLOR")
-        g.out(g.code("return lerp(1,A,step(.5,V.r));", 1, V=(v, "RGB"), A=(c, "A")), "OPACITY_MASK")
+        g.out(g.code("return lerp(1,A,max(step(.5,V.r),step(.845,UV.x)*step(.78,UV.y)));", 1, V=(v, "RGB"), A=(c, "A"), UV=(uv, "")), "OPACITY_MASK")
         g.out(g.code("float2 w=(V.g>.5?B.xy*Q.z:A.xy*P.z)*(1-step(.5,V.r)); return normalize(float3(N.xy/max(N.z,.2)+w,1));", 3, V=(v, "RGB"), N=(n, "RGB"), A=(a, "RGB"), B=(b, "RGB"), P=(sw, ""), Q=(tw, "")), "NORMAL")
     else:
         g.out(g.code("return lerp(S,T,step(.5,V.g))*C*3.7*K.g*(1+F*.6);", 3, S=(shirt, ""), T=(trousers, ""), V=(v, "RGB"), C=(c, "RGB"), K=(k, "RGB"), F=(fuzz, "")), "BASE_COLOR")
@@ -147,7 +147,7 @@ def cloth(g, colour, normal, masks, weave, laced=False):
 
 def dressed_in(said, colours, *pictures):
     """The parent for somebody's clothes: with lace, satin and their colour for whoever wears any."""
-    if not (said.get("lace") or said.get("bows") or said.get("headdress")):
+    if not (said.get("frills") or said.get("lace") or said.get("bows") or said.get("headdress")):
         return parent("M_Cloth", cloth, *pictures)
     colours["Trim"] = (*said.get("trim_colour", (.75, .73, .70)), 1)
     return parent("M_ClothLace", lambda *a: cloth(*a, laced=True), *pictures)

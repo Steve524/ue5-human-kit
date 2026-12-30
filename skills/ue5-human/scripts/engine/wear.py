@@ -389,6 +389,8 @@ class Wearer:
         was, bones = pulls(whole)
         own[worn] = s.own(p[worn], was[worn], bones)
         hangs = skirted(whole)
+        if "Rides" in whole.data.attributes:    # ruffles move as the garment does that they are sewn to: with the skin beside it
+            hangs &= noted(whole, "Rides")[:, 0] < .5
         beside, free = own[hangs], np.zeros((int(hangs.sum()), len(s.names)), np.float32)
         for j, n in enumerate(bones):
             if was[hangs, j].any():
@@ -985,6 +987,18 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
     if "Still" in worn.data.attributes:
         still = noted(worn, "Still")[:, 0] > .5
         d.q[still] = rest[still]
+        if "Rides" in worn.data.attributes:    # ruffles go as the cloth goes that they are sewn to, or it is let out over them and they are gone
+            ride, cloth_ = np.nonzero(noted(worn, "Rides")[:, 0] > .5)[0], np.nonzero((d.part == 0) & ~still)[0]
+            near = tree(rest[cloth_])
+            for i in ride:
+                found = near.find_n(rest[i], 8)
+                k, w = cloth_[[x[1] for x in found]], np.array([1 / (x[2] + .3) for x in found])
+                d.q[i] = rest[i] + (w[:, None] * (d.q[k] - rest[k])).sum(0) / w.sum()
+            low = np.isin(np.arange(len(rest)), ride) & (rest[:, 2] < 115) & (abs(rest[:, 0]) < 30)    # and lace along a hem lies on what is under it
+            if low.any() and (d.kind == 1).any():
+                at = d.q.copy()
+                at[~low] += 1e4
+                d.q[low] = over_it(at, low, d.tree(d.q, d.kind == 1), 100.)[low]
     worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
     worn.data.update()
 

@@ -828,8 +828,9 @@ def workshop(have, kind="metahuman"):
 
 def made_here(worn):
     """The scripts behind the clothes that are nobody's model. Whoever wears none is not made anew when these change."""
-    laced = any(worn.get(k) for k in ("lace", "bows", "headdress"))
-    return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py"] * laced
+    laced = any(worn.get(k) for k in ("frills", "lace", "bows", "headdress"))
+    own = [str(worn.get(k))[len("made/"):] for k in ("shirt", "trousers", "shoes") if str(worn.get(k)).startswith("made/clothes/")]
+    return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py"] * laced + [f"{c}/{f}" for c in own for f in sorted(os.listdir(os.path.join(ENGINE, c)))]
 
 
 def stamps_meta(have, who, spec):

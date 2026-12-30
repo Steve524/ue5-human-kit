@@ -8,10 +8,12 @@ import math
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 import person
 from mesh import note, places, tree_of
 from paint import step
+from raster import blur
 
 SATIN, LACE = (.004, .055), (.066, .212)    # where on the picture, up it
 TILE = .050    # metres of lace across one tile, with two scallops
@@ -122,6 +124,102 @@ def sock_frills(flesh, high, left):
         ring = middle + way * np.interp(a / math.tau * WAYS, np.arange(WAYS + 1), np.r_[r, r[0]])[:, None] + (0, 0, high)
         sheets.append((lace_round(ring, way, np.array((0, 0, -1.)), .032), True, of_lace))
     return made("sock_lace", sheets, lambda p: {"calf_l": 1. * (p[:, 0] > 0), "calf_r": 1. * (p[:, 0] <= 0)}, left)
+
+
+def frills(shirt, path, left, sheet):
+    """The ruffles, lace and buttons that were drawn with a garment: every point has its place on the garment's picture and how far it stands off, so they come along wherever the cloth went.
+    sheet: from the garment's own picture to where that lies on everybody's. Returns one object, and where the buttons go, as (sideways, height)."""
+    me = shirt.data
+    me.calc_loop_triangles()
+    tri, loop = (np.array([getattr(t, k)[:] for t in me.loop_triangles]) for k in ("vertices", "loops"))
+    uv, p = np.array([u.uv[:] for u in me.uv_layers[0].data]), places(shirt).astype(float)
+    flat = np.c_[uv[loop].reshape(-1, 2), np.zeros(3 * len(loop))]
+    picture = BVHTree.FromPolygons(flat.tolist(), np.arange(len(flat)).reshape(-1, 3).tolist())
+    n = np.empty(len(p) * 3, np.float32)
+    me.vertices.foreach_get("normal", n)
+    n = n.reshape(-1, 3).astype(float)
+    e = np.array([x.vertices[:] for x in me.edges])
+    many = np.maximum(np.bincount(e.ravel(), minlength=len(p)), 1)[:, None]
+    for _ in range(6):    # over the small folds, not with each of them
+        n = n + np.stack([np.bincount(e[:, 0], n[e[:, 1], k], len(p)) + np.bincount(e[:, 1], n[e[:, 0], k], len(p)) for k in range(3)], 1) / many
+        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
+    names = [g.name for g in shirt.vertex_groups]
+    held = np.zeros((len(p), len(names)))
+    for v in me.vertices:
+        for g in v.groups:
+            held[v.index, g.group] = g.weight
+
+    def onto(spots):
+        at = np.empty((len(spots), 3), int)
+        w = np.empty((len(spots), 3))
+        for i, s in enumerate(sheet(spots[:, :2])):
+            q, _, f, _ = picture.find_nearest((*s, 0))
+            a, b, c = flat[3 * f:3 * f + 3, :2]
+            x = np.linalg.lstsq(np.stack([b - a, c - a], 1), np.array(q[:2]) - a, rcond=None)[0]
+            at[i], w[i] = tri[f], (1 - x.sum(), *x)
+        out = (n[at] * w[..., None]).sum(1)
+        out /= np.linalg.norm(out, axis=1, keepdims=True) + 1e-9
+        return (p[at] * w[..., None]).sum(1) + out * spots[:, 2:], (held[at] * w[..., None]).sum(1)
+    verts, faces, uvs, pull, laced, at = [], [], [], [], [], 0
+    with np.load(path) as d:
+        spots = onto(d["buttons"])[0]
+        for name in sorted(k for k in d.files if k != "buttons"):
+            g = d[name].astype(float)
+            rows, cols = g.shape[:2]
+            q, w = onto(g.reshape(-1, 3))
+            q = q.reshape(rows, cols, 3)
+            own = sheet(g.reshape(-1, 3)[:, :2]).reshape(rows, cols, 2)
+            first = 0 if name.startswith("lace") else rows - 2    # a ruffle is of the garment's cloth, with lace along its edge
+            for a, b, lace in ((0, first, False), (first, rows - 1, True)):
+                if a == b:
+                    continue
+                k = np.arange(a, b + 1)
+                i, j = np.mgrid[0:len(k) - 1, 0:cols - 1]
+                quad = np.stack([i * cols + j, (i + 1) * cols + j, (i + 1) * cols + j + 1, i * cols + j + 1], -1).reshape(-1, 4)
+                if lace:
+                    c, r = np.stack([j, j, j + 1, j + 1], -1).reshape(-1, 4), np.stack([i, i + 1, i + 1, i], -1).reshape(-1, 4) / (len(k) - 1)
+                    start = c.min(1, keepdims=True) // WAVES * WAVES
+                    top = LACE[0] + (LACE[1] - LACE[0]) * (.62 if first == 0 else .45)    # its lower part, with the scallops
+                    uvs.append(np.stack([left + (1 - left) * (.03 + .94 * (c - start) / WAVES), top - (top - LACE[0] - .001) * r], -1))
+                else:
+                    uvs.append(own[k].reshape(-1, 2)[quad])
+                verts.append(q[k].reshape(-1, 3))
+                pull.append(w.reshape(rows, cols, -1)[k].reshape(len(k) * cols, -1))
+                laced.append(np.full(len(quad), lace))
+                faces.append(quad + at)
+                at += len(k) * cols
+    verts, faces, uvs, pull = (np.concatenate(x) for x in (verts, faces, uvs, pull))
+    new = bpy.data.meshes.new("frills")
+    new.from_pydata(verts.tolist(), [], faces.tolist())
+    new.uv_layers.new(name="UVMap").data.foreach_set("uv", uvs.astype(np.float32).ravel())
+    o = bpy.data.objects.new("frills", new)
+    bpy.context.scene.collection.objects.link(o)
+    new.color_attributes.new("Parts", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.zeros(4 * len(verts), np.float32))
+    for k in ("Skirt", "Still", "Rides"):    # they keep these bones, and nothing pushes them but the cloth they are on
+        note(o, k, np.ones((len(verts), 3)))
+    for i, name in enumerate(names):
+        g = o.vertex_groups.new(name=name)
+        for k in np.nonzero(pull[:, i] > .004)[0]:
+            g.add([int(k)], float(pull[k, i]), "REPLACE")
+    new.shade_smooth()
+    print("FRILLS", 2 * len(faces), "triangles,", len(spots), "buttons")
+    return o, [(float(x), float(z)) for x, _, z in spots]
+
+
+def shaded(masks, path, sheet):
+    """The shade ruffles throw on the cloth they lie on, and on one another, painted into its picture (row 0 at the bottom): in soft light they looked printed on without it."""
+    size, dark = len(masks), np.zeros(masks.shape[:2], np.float32)
+    with np.load(path) as d:
+        for name in (k for k in d.files if k.startswith("frill")):
+            g = d[name].astype(float)
+            t = np.linspace(0, 1, 12)[:, None, None]
+            for row, much in ((g[-1], 1.), (g[-2], .5)):    # darkest under its edge
+                line = (row[None, :-1] * (1 - t) + row[None, 1:] * t).reshape(-1, 3)
+                x, y = (np.clip(sheet(line[:, :2]) * size, 0, size - 1)).astype(int).T
+                dark[y, x] = np.maximum(dark[y, x], much)
+    near, far = blur(dark, size / 300), blur(dark, size / 110)
+    shade = 1 - .55 * np.clip(near / max(near.max() * .5, 1e-6), 0, 1) * .6 - .55 * np.clip(far / max(far.max() * .6, 1e-6), 0, 1) * .4
+    masks[..., 1] *= shade
 
 
 def bow(at, out, up, wide, tails):
