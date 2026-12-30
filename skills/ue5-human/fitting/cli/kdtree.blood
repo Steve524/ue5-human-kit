@@ -1,0 +1,132 @@
+namespace fitcli
+
+@derive(Copy)
+priv struct KdNode {
+    min_x: f64
+    min_y: f64
+    min_z: f64
+    max_x: f64
+    max_y: f64
+    max_z: f64
+    start: u32
+    count: u32
+    left: i32
+    right: i32
+}
+
+priv fn build_kdtree(pts: [f64], mut order: [u64], start: u64, count: u64, mut nodes: Vec<KdNode>) -> i32 {
+    let f0 = order[start] * 3
+    let lo_x = pts[f0]
+    let hi_x = lo_x
+    let lo_y = pts[f0 + 1]
+    let hi_y = lo_y
+    let lo_z = pts[f0 + 2]
+    let hi_z = lo_z
+    for i in start..(start + count) {
+        let p = order[i] * 3
+        let px = pts[p]
+        let py = pts[p + 1]
+        let pz = pts[p + 2]
+        if px < lo_x { lo_x = px }
+        if px > hi_x { hi_x = px }
+        if py < lo_y { lo_y = py }
+        if py > hi_y { hi_y = py }
+        if pz < lo_z { lo_z = pz }
+        if pz > hi_z { hi_z = pz }
+    }
+    let idx = nodes.len().to_i32()
+    nodes.push(KdNode {
+        min_x: lo_x, min_y: lo_y, min_z: lo_z,
+        max_x: hi_x, max_y: hi_y, max_z: hi_z,
+        start: start.to_u32(), count: count.to_u32(), left: -1, right: -1,
+    })
+    if count <= 16 { return idx }
+    let dx = hi_x - lo_x
+    let dy = hi_y - lo_y
+    let dz = hi_z - lo_z
+    let axis: u64 = if dx >= dy && dx >= dz { 0 } else if dy >= dz { 1 } else { 2 }
+    let mid = (if axis == 0 { lo_x + hi_x } else if axis == 1 { lo_y + hi_y } else { lo_z + hi_z }) * 0.5
+    let i = start
+    let j = start + count
+    while i < j {
+        let v = pts[order[i] * 3 + axis]
+        if v < mid {
+            i += 1
+        } else {
+            j -= 1
+            let tmp = order[i]
+            order[i] = order[j]
+            order[j] = tmp
+        }
+    }
+    if i == start || i == start + count { return idx }
+    let l = build_kdtree(pts, mut order, start, i - start, mut nodes)
+    let r = build_kdtree(pts, mut order, i, start + count - i, mut nodes)
+    let n = nodes[idx.to_u64()]
+    nodes[idx.to_u64()] = KdNode { left: l, right: r, ..n }
+    idx
+}
+
+@inline
+priv fn box_dist2(n: KdNode, qx: f64, qy: f64, qz: f64) -> f64 {
+    let dx = if qx < n.min_x { n.min_x - qx } else if qx > n.max_x { qx - n.max_x } else { 0.0 }
+    let dy = if qy < n.min_y { n.min_y - qy } else if qy > n.max_y { qy - n.max_y } else { 0.0 }
+    let dz = if qz < n.min_z { n.min_z - qz } else if qz > n.max_z { qz - n.max_z } else { 0.0 }
+    dx * dx + dy * dy + dz * dz
+}
+
+/// For each query point in `queries` (m*3), find the nearest point in `cloud` (n*3).
+/// Returns `(distances, indices)`.
+pub fn nearest_points_3d(cloud: [f64], queries: [f64]) -> (Vec<f64>, Vec<i32>) {
+    let n = cloud.len() / 3
+    let m = queries.len() / 3
+    let dists: Vec<f64> = Vec.with_capacity(m)
+    let idxs: Vec<i32> = Vec.with_capacity(m)
+    if n == 0 || m == 0 { return (dists, idxs) }
+    let order: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n { order.push(i) }
+    let nodes: Vec<KdNode> = Vec.with_capacity(n / 8 + 16)
+    let root = build_kdtree(cloud, mut order.view_of_mut(), 0, n, mut nodes)
+    let stack: Vec<i32> = Vec.with_capacity(64)
+    for qi in 0..m {
+        let qx = queries[qi * 3]
+        let qy = queries[qi * 3 + 1]
+        let qz = queries[qi * 3 + 2]
+        let best_d2 = std.f64.INFINITY
+        let best_i: i32 = -1
+        stack.clear()
+        stack.push(root)
+        while stack.len() > 0 {
+            let ni = stack.pop() ?? break
+            let nd = nodes[ni.to_u64()]
+            if box_dist2(nd, qx, qy, qz) > best_d2 { continue }
+            if nd.left < 0 {
+                for k in nd.start.to_u64()..(nd.start.to_u64() + nd.count.to_u64()) {
+                    let pi = order[k]
+                    let p = pi * 3
+                    let ex = cloud[p] - qx
+                    let ey = cloud[p + 1] - qy
+                    let ez = cloud[p + 2] - qz
+                    let d2 = ex * ex + ey * ey + ez * ez
+                    if d2 < best_d2 || (d2 == best_d2 && pi.to_i32() < best_i) {
+                        best_d2 = d2
+                        best_i = pi.to_i32()
+                    }
+                }
+            } else {
+                let dl = box_dist2(nodes[nd.left.to_u64()], qx, qy, qz)
+                let dr = box_dist2(nodes[nd.right.to_u64()], qx, qy, qz)
+                if dl <= dr {
+                    if dr <= best_d2 { stack.push(nd.right) }
+                    if dl <= best_d2 { stack.push(nd.left) }
+                } else {
+                    if dl <= best_d2 { stack.push(nd.left) }
+                    if dr <= best_d2 { stack.push(nd.right) }
+                }
+            }
+        }
+        dists.push(best_d2.sqrt())
+        idxs.push(best_i)
+    }
+    (dists, idxs)
+}

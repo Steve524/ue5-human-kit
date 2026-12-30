@@ -1,0 +1,84 @@
+namespace fitnative
+
+/// Which of the evenly spaced windows (middles `at`, half as wide as `half`) hold p: first and last to try. Windows may overlap.
+@inline
+priv fn windows(p: f64, at: [f64], half: f64) -> (i64, i64) {
+    let step = at[1] - at[0]
+    let lo = std.num.max(((p - half - at[0]) / step).floor().to_i64() - 1, 0)
+    let hi = std.num.min(((p + half - at[0]) / step).ceil().to_i64() + 1, at.len().to_i64() - 1)
+    (lo, hi)
+}
+
+/// groom.py edge_(), for all windows in one pass: the outermost place in each that is still closed hair, not single strands.
+/// Values are counted in steps of 6. NaN where a window holds `least` points or fewer.
+@export("fit_window_edge")
+pub fn fit_window_edge(pos: [f64], val: [f64], use_: [u8], at: [f64], half: f64, least: u64, mut out: [f64]) -> i32 {
+    let n = at.len()
+    let most = 7.0
+    for i in 0..pos.len() { if use_[i] != 0 && val[i] > most { most = val[i] } }
+    let wide = (most / 6.0).to_u64() + 3
+    let count: Vec<u64> = Vec.filled(n * wide, 0)
+    let sum: Vec<u64> = Vec.filled(n, 0)
+    let top: Vec<f64> = Vec.filled(n, 0.0)
+    for i in 0..pos.len() {
+        if use_[i] == 0 { continue }
+        let (lo, hi) = windows(pos[i], at, half)
+        let j = lo
+        while j <= hi {
+            let w = j.to_u64()
+            if (pos[i] - at[w]).abs() < half {
+                count[w * wide + (val[i] / 6.0).to_u64()] += 1
+                sum[w] += 1
+                if val[i] > top[w] { top[w] = val[i] }
+            }
+            j += 1
+        }
+    }
+    for w in 0..n {
+        if sum[w] <= least { out[w] = 0.0 / 0.0; continue }
+        let bins = ((std.f64.max(top[w], 7.0) + 6.0) / 6.0).ceil().to_u64() - 1
+        let row = w * wide
+        if count[row + bins] > 0 {      // the last step takes in its far end
+            count[row + bins - 1] += count[row + bins]
+        }
+        let some: Vec<u64> = []
+        for b in 0..bins { if count[row + b] > 0 { some.push(count[row + b]) } }
+        some.sort_unstable()
+        let m = some.len()
+        let mid = (some[(m - 1) / 2] + some[m / 2]).to_f64() / 2.0
+        let need = std.f64.max(10.0, 0.12 * mid)
+        out[w] = 0.0
+        for b in 0..bins { if count[row + b].to_f64() >= need { out[w] = (b + 1).to_f64() * 6.0 } }
+    }
+    0
+}
+
+/// numpy.percentile (linear) of the values in each window; q from 0 to 1. NaN where a window holds `least` points or fewer.
+@export("fit_window_percentile")
+pub fn fit_window_percentile(pos: [f64], val: [f64], use_: [u8], at: [f64], half: f64, least: u64, q: f64, mut out: [f64]) -> i32 {
+    let n = at.len()
+    let held: Vec<Vec<f64>> = Vec.with_capacity(n)
+    for _ in 0..n { held.push([]) }
+    for i in 0..pos.len() {
+        if use_[i] == 0 { continue }
+        let (lo, hi) = windows(pos[i], at, half)
+        let j = lo
+        while j <= hi {
+            let w = j.to_u64()
+            if (pos[i] - at[w]).abs() < half { held[w].push(val[i]) }
+            j += 1
+        }
+    }
+    for w in 0..n {
+        let m = held[w].len()
+        if m <= least { out[w] = 0.0 / 0.0; continue }
+        held[w].sort_unstable()
+        let f = q * (m - 1).to_f64()
+        let lo = f.floor().to_u64()
+        let a = held[w][lo]
+        let b = held[w][std.num.min(lo + 1, m - 1)]
+        let t = f - f.floor()
+        out[w] = if t >= 0.5 { b - (b - a) * (1.0 - t) } else { a + (b - a) * t }
+    }
+    0
+}

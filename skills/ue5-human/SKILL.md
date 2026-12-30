@@ -18,6 +18,16 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 
 **Quality** is settled once too. `high` keeps the whole body under the clothes, so every layer comes off. `--quality light` is for crowds: far fewer triangles, and the skin that clothes cover is cut away. Buzz cuts and stubble are only painted on there, too pale, and `check` fails them: give a crowd longer hair and no stubble, or use `high`.
 
+## Defaults
+
+- **Match the references.** Approved drawings are the target, and the aim is a nearly identical result. Keep every distinctive feature, and go ahead without asking whether a close likeness is meant.
+- **No triangle limit.** Use what the visible detail needs, and report counts for information only. `light` is for crowds the user asks for.
+- **Resolve routine choices yourself.** Ask only when conflicting or missing information changes the result. If something technical prevents a match, name it briefly and get as close as possible.
+
+## Fit an approved turnaround
+
+`pictures` in the person's file shapes face, body and skin tone to drawings by itself, on both routes: start there. When that is not close enough and the drawings have to be met almost exactly, follow [the experimental fitting workflow](fitting/README.md) and its [lessons](fitting/LESSONS.md). It needs a separate workshop project and Python environment. Keep its private outputs outside the kit. The normal description workflow below has no fitting dependencies.
+
 ## Make a person
 
 1. **Settle who it is.** Age, build, clothes, and at least three things that set them apart from the people already in `humans/`. If the user's references disagree, ask which one rules what. For a requested likeness, match the person's features to the supplied references. If they want a known fictional character, take the type (long nose, moustache, lined face) and make someone new. Done when the file's first lines describe them.

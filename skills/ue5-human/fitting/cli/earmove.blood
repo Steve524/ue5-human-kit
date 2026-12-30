@@ -1,0 +1,105 @@
+namespace fitcli.earmove
+
+/// Exact port of fitting/tools/earmove.py CLI:
+/// earmove <work> <who> [--roster <file>] [--heads-dir <dir>] [--posture <file>]
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let args = std.os.args()
+            if args.len() < 2 {
+                std.sys.Stdio.eprintln("usage: earmove <work> <who> [--roster <file>] [--heads-dir <dir>] [--posture <file>]")
+                return 2
+            }
+            let work = args[0]
+            let who = args[1]
+            let roster_path = std.path.join(work, "roster/$who.py")
+            let heads_dir = std.path.join(work, "heads")
+            let posture_path = std.path.join(work, "posture.json")
+            let i: u64 = 2
+            while i + 1 < args.len() {
+                if args[i] == "--roster" { roster_path = args[i + 1].clone() }
+                else if args[i] == "--heads-dir" { heads_dir = args[i + 1].clone() }
+                else if args[i] == "--posture" { posture_path = args[i + 1].clone() }
+                i += 2
+            }
+
+            let roster = fitcli.parse_py_or_json(std.sys.Fs.read_text(roster_path)?)?
+            let table = roster.get_view("ear_move") ?? fail fitcli.CliError { msg: "roster missing ear_move" }
+            let tx: Vec<f64> = []
+            let ty: Vec<f64> = []
+            for r in 0..table.len() {
+                let row = table.at_view(r) ?? fail fitcli.CliError { msg: "bad ear_move row" }
+                let x = (row.at_view(0) ?? fail fitcli.CliError { msg: "bad row[0]" }).as_f64() ?? fail fitcli.CliError { msg: "row[0] not num" }
+                let y = (row.at_view(1) ?? fail fitcli.CliError { msg: "bad row[1]" }).as_f64() ?? fail fitcli.CliError { msg: "row[1] not num" }
+                tx.push(x)
+                ty.push(y)
+            }
+            fitcli.sort_pairs(mut tx, mut ty)
+            let slopes = fitcli.pchip_slopes(tx, ty)
+
+            let e = fitcli.read_eye_height(work, who)?
+            let face = fitcli.read_vec3_f32(std.path.join(work, "ward/posed_${who}_face_v.bin"))?
+            let abs_x: Vec<f64> = []
+            let y_near: Vec<f64> = []
+            for v in 0..(face.len() / 3) {
+                if (face[v * 3 + 2] - e).abs() < 2.0 {
+                    abs_x.push(face[v * 3].abs())
+                    y_near.push(face[v * 3 + 1])
+                }
+            }
+            let abs_sorted = abs_x.clone()
+            let x97 = fitcli.percentile_linear(mut abs_sorted, 0.97)
+            let ey_sum = 0.0
+            let ey_cnt: u64 = 0
+            for v in 0..abs_x.len() {
+                if abs_x[v] > x97 {
+                    ey_sum += y_near[v]
+                    ey_cnt += 1
+                }
+            }
+            if ey_cnt == 0 { fail fitcli.CliError { msg: "no ear vertices found" } }
+            let ey = ey_sum / ey_cnt.to_f64()
+
+            let g = 0.4
+            let ox = -12.0
+            let oy = ey - 6.0
+            let oz = e + tx[0] - g
+            let nx = ((12.0 - ox) / g).ceil().to_u64() + 1
+            let ny = (((ey + 6.0) - oy) / g).ceil().to_u64() + 1
+            let nz = (((e + tx[tx.len() - 1] + g) - oz) / g).ceil().to_u64() + 1
+
+            let grid: Vec<f64> = Vec.filled(nx * ny * nz * 3, 0.0)
+            let tmin = tx[0]
+            let tmax = tx[tx.len() - 1]
+            for ix in 0..nx {
+                let gx = ox + ix.to_f64() * g
+                let wx = fitcli.smoothstep(5.2, 6.8, gx.abs())
+                if wx == 0.0 { continue }
+                for iy in 0..ny {
+                    let gy = oy + iy.to_f64() * g
+                    let dy = gy - ey
+                    let wy = fitcli.smoothstep(-5.5, -3.0, dy) * (1.0 - fitcli.smoothstep(2.2, 5.5, dy))
+                    if wy == 0.0 { continue }
+                    for iz in 0..nz {
+                        let gz = oz + iz.to_f64() * g
+                        let u = gz - e
+                        if u > tmin && u < tmax {
+                            let val = fitcli.pchip_eval(tx, ty, slopes, u) * wx * wy
+                            let idx = ((ix * ny + iy) * nz + iz) * 3 + 2
+                            grid[idx] = val
+                        }
+                    }
+                }
+            }
+
+            fitcli.append_push3(work, who, heads_dir, posture_path, ox, oy, oz, g, nx, ny, nz, grid)?
+            std.sys.Stdio.write_out("$who lattice [$nx $ny $nz] ear at ${fitcli.round_dec(ey, 1.0)}\n")?
+            0
+        } catch {
+            fitcli.CliError { msg } => { std.sys.Stdio.eprintln("earmove error: $msg"); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("earmove io error at $path: $kind"); 1 }
+            std.Malformed { at } => { std.sys.Stdio.eprintln("earmove utf8 error at $at"); 1 }
+            std.json.Bad { at, expected, .. } => { std.sys.Stdio.eprintln("earmove json error at $at: expected $expected"); 1 }
+        }
+    }
+}

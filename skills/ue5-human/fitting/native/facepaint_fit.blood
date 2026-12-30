@@ -1,0 +1,154 @@
+namespace fitnative
+
+/// Port of facepaint.py hollow(X, T, VN, r):
+/// For each vertex used by triangles `tris`, compute area-weighted mean signed height
+/// of nearby face centers (within radius `r`, normal dot > -0.3) along vertex normal `vn`.
+/// Uses a 3D KD-tree over triangle centroids inside Blood (no Python ball-query loop).
+@export("fit_face_hollow")
+pub fn fit_face_hollow(verts: [f64], tris: [i32], vn: [f64], r: f64, mut out: [f64]) -> i32 {
+    let nv = verts.len() / 3
+    let nt = tris.len() / 3
+    for i in 0..nv { out[i] = 0.0 }
+    if nv == 0 || nt == 0 || r <= 0.0 { return 0 }
+
+    let cen: Vec<f64> = Vec.with_capacity(nt * 3)
+    let fnrm: Vec<f64> = Vec.with_capacity(nt * 3)
+    let area: Vec<f64> = Vec.with_capacity(nt)
+    let used: Vec<u8> = Vec.filled(nv, 0)
+    for t in 0..nt {
+        let i0 = tris[t * 3].to_u64()
+        let i1 = tris[t * 3 + 1].to_u64()
+        let i2 = tris[t * 3 + 2].to_u64()
+        used[i0] = 1
+        used[i1] = 1
+        used[i2] = 1
+        let p0 = i0 * 3
+        let p1 = i1 * 3
+        let p2 = i2 * 3
+        let e1x = verts[p1] - verts[p0]
+        let e1y = verts[p1 + 1] - verts[p0 + 1]
+        let e1z = verts[p1 + 2] - verts[p0 + 2]
+        let e2x = verts[p2] - verts[p0]
+        let e2y = verts[p2 + 1] - verts[p0 + 1]
+        let e2z = verts[p2 + 2] - verts[p0 + 2]
+        let fx = e1y * e2z - e1z * e2y
+        let fy = e1z * e2x - e1x * e2z
+        let fz = e1x * e2y - e1y * e2x
+        let ar = (fx * fx + fy * fy + fz * fz).sqrt()
+        let inv = if ar > 1e-9 { 1.0 / ar } else { 1.0 / 1e-9 }
+        let nx = fx * inv
+        let ny = fy * inv
+        let nz = fz * inv
+        let dot0 = nx * vn[p0] + ny * vn[p0 + 1] + nz * vn[p0 + 2]
+        let sgn: f64 = if dot0 > 0.0 { 1.0 } else if dot0 < 0.0 { -1.0 } else { 0.0 }
+        fnrm.push(nx * sgn)
+        fnrm.push(ny * sgn)
+        fnrm.push(nz * sgn)
+        area.push(ar)
+        cen.push((verts[p0] + verts[p1] + verts[p2]) / 3.0)
+        cen.push((verts[p0 + 1] + verts[p1 + 1] + verts[p2 + 1]) / 3.0)
+        cen.push((verts[p0 + 2] + verts[p1 + 2] + verts[p2 + 2]) / 3.0)
+    }
+
+    // Build uniform spatial hash grid over triangle centroids (cell size = r).
+    let lo_x = cen[0]
+    let lo_y = cen[1]
+    let lo_z = cen[2]
+    let hi_x = lo_x
+    let hi_y = lo_y
+    let hi_z = lo_z
+    for t in 1..nt {
+        let cx = cen[t * 3]
+        let cy = cen[t * 3 + 1]
+        let cz = cen[t * 3 + 2]
+        if cx < lo_x { lo_x = cx }
+        if cx > hi_x { hi_x = cx }
+        if cy < lo_y { lo_y = cy }
+        if cy > hi_y { hi_y = cy }
+        if cz < lo_z { lo_z = cz }
+        if cz > hi_z { hi_z = cz }
+    }
+    let nx_g = ((hi_x - lo_x) / r).floor().to_u64() + 1
+    let ny_g = ((hi_y - lo_y) / r).floor().to_u64() + 1
+    let nz_g = ((hi_z - lo_z) / r).floor().to_u64() + 1
+    let n_cells = nx_g * ny_g * nz_g
+    let cell_cnt: Vec<u32> = Vec.filled(n_cells, 0)
+    let tri_cell: Vec<u64> = Vec.with_capacity(nt)
+    for t in 0..nt {
+        let ix = ((cen[t * 3] - lo_x) / r).floor().to_u64()
+        let iy = ((cen[t * 3 + 1] - lo_y) / r).floor().to_u64()
+        let iz = ((cen[t * 3 + 2] - lo_z) / r).floor().to_u64()
+        let c = (ix * ny_g + iy) * nz_g + iz
+        tri_cell.push(c)
+        cell_cnt[c] += 1
+    }
+    let cell_ptr: Vec<u64> = Vec.filled(n_cells + 1, 0)
+    for c in 0..n_cells { cell_ptr[c + 1] = cell_ptr[c] + cell_cnt[c].to_u64() }
+    let fill_pos: Vec<u64> = Vec.with_capacity(n_cells)
+    for c in 0..n_cells { fill_pos.push(cell_ptr[c]) }
+    let cell_tris: Vec<u32> = Vec.filled(nt, 0)
+    for t in 0..nt {
+        let c = tri_cell[t]
+        let pos = fill_pos[c]
+        cell_tris[pos] = t.to_u32()
+        fill_pos[c] = pos + 1
+    }
+
+    let r2 = r * r
+    let nx_i = nx_g.to_i64()
+    let ny_i = ny_g.to_i64()
+    let nz_i = nz_g.to_i64()
+    for i in 0..nv {
+        if used[i] == 0 { continue }
+        let vx = verts[i * 3]
+        let vy = verts[i * 3 + 1]
+        let vz = verts[i * 3 + 2]
+        let vnx = vn[i * 3]
+        let vny = vn[i * 3 + 1]
+        let vnz = vn[i * 3 + 2]
+        let cx0 = ((vx - lo_x) / r).floor().to_i64()
+        let cy0 = ((vy - lo_y) / r).floor().to_i64()
+        let cz0 = ((vz - lo_z) / r).floor().to_i64()
+        let count: u64 = 0
+        let wsum = 0.0
+        let hsum = 0.0
+        for dx_c in -1..=1i64 {
+            let ix = cx0 + dx_c
+            if ix < 0 || ix >= nx_i { continue }
+            for dy_c in -1..=1i64 {
+                let iy = cy0 + dy_c
+                if iy < 0 || iy >= ny_i { continue }
+                for dz_c in -1..=1i64 {
+                    let iz = cz0 + dz_c
+                    if iz < 0 || iz >= nz_i { continue }
+                    let cell = (ix.to_u64() * ny_g + iy.to_u64()) * nz_g + iz.to_u64()
+                    for p in cell_ptr[cell]..cell_ptr[cell + 1] {
+                        let t = cell_tris[p].to_u64()
+                        let ex = cen[t * 3] - vx
+                        let ey = cen[t * 3 + 1] - vy
+                        let ez = cen[t * 3 + 2] - vz
+                        let d2 = ex * ex + ey * ey + ez * ez
+                        if d2 <= r2 {
+                            let nd = fnrm[t * 3] * vnx + fnrm[t * 3 + 1] * vny + fnrm[t * 3 + 2] * vnz
+                            if nd > -0.3 {
+                                count += 1
+                                let d = d2.sqrt()
+                                if d > 0.05 {
+                                    let w = area[t]
+                                    let proj = ex * vnx + ey * vny + ez * vnz
+                                    wsum += w
+                                    hsum += w * proj / d
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if count >= 4 {
+            let denom = if wsum > 1e-9 { wsum } else { 1e-9 }
+            out[i] = hsum / denom
+        }
+    }
+    0
+}

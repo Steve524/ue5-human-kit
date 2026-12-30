@@ -1,0 +1,165 @@
+namespace fitnative
+
+/// Thresholds an OpenCV uint8 LAB image (w * h * 3) against a 3-channel background LAB value.
+/// Matches limbs.py / sheets.py mask(): (|dL|*0.7 + |da|*1.6 + |db|*1.6) > 24.0
+@export("fit_mask_threshold")
+pub fn fit_mask_threshold(lab: [u8], bg: [f32], w: u64, h: u64, mut out: [u8]) -> i32 {
+    let b0 = bg[0].to_f64()
+    let b1 = bg[1].to_f64()
+    let b2 = bg[2].to_f64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, w * 32) { k, part =>
+            let base = k * w * 32
+            for j in 0..part.len() {
+                let p = (base + j) * 3
+                let d0 = (lab[p].to_f64() - b0).abs()
+                let d1 = (lab[p + 1].to_f64() - b1).abs()
+                let d2 = (lab[p + 2].to_f64() - b2).abs()
+                part[j] = if d0 * 0.7 + d1 * 1.6 + d2 * 1.6 > 24.0 { 1 } else { 0 }
+            }
+        }
+    }
+    0
+}
+
+/// Thresholds an OpenCV uint8 LAB image (w * h * 3) against paper LAB value.
+/// Matches outline.py cut(): (|da|+|db| > 9) | (dL < -45) | (|dL|*0.35 + |da|+|db| > tol)
+@export("fit_cut_threshold")
+pub fn fit_cut_threshold(lab: [u8], bg: [f32], w: u64, h: u64, tol: f32, mut out: [u8]) -> i32 {
+    let b0 = bg[0].to_f64()
+    let b1 = bg[1].to_f64()
+    let b2 = bg[2].to_f64()
+    let t = tol.to_f64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, w * 32) { k, part =>
+            let base = k * w * 32
+            for j in 0..part.len() {
+                let p = (base + j) * 3
+                let d0 = lab[p].to_f64() - b0
+                let dc = (lab[p + 1].to_f64() - b1).abs() + (lab[p + 2].to_f64() - b2).abs()
+                let hit = dc > 9.0 || d0 < -45.0 || d0.abs() * 0.35 + dc > t
+                part[j] = if hit { 1 } else { 0 }
+            }
+        }
+    }
+    0
+}
+
+/// Rectangular binary morphology (erode when dilate == 0, dilate otherwise).
+@export("fit_morph")
+pub fn fit_morph(src: [u8], w: u64, h: u64, kw: u64, kh: u64, dilate: i32, mut out: [u8]) -> i32 {
+    let rx = kw / 2
+    let ry = kh / 2
+    let is_dil = dilate != 0
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, w * 16) { k, part =>
+            let y_from = k * 16
+            let rows = part.len() / w
+            for dy in 0..rows {
+                let y = y_from + dy
+                let y0 = if y > ry { y - ry } else { 0 }
+                let y1 = std.num.min(h, y + ry + 1)
+                for x in 0..w {
+                    let x0 = if x > rx { x - rx } else { 0 }
+                    let x1 = std.num.min(w, x + rx + 1)
+                    let val: u8 = if is_dil { 0 } else { 1 }
+                    for yy in y0..y1 {
+                        let off = yy * w
+                        for xx in x0..x1 {
+                            let s: u8 = if src[off + xx] != 0 { 1 } else { 0 }
+                            if is_dil {
+                                if s != 0 { val = 1 }
+                            } else {
+                                if s == 0 { val = 0 }
+                            }
+                        }
+                    }
+                    part[dy * w + x] = val
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Extracts contiguous non-zero runs of length >= min_len (inclusive).
+@export("fit_segs")
+pub fn fit_segs(row: [u8], min_len: u64, mut starts: [i32], mut ends: [i32]) -> i32 {
+    let n = row.len()
+    let cap = starts.len()
+    let count: u64 = 0
+    let inside = false
+    let start: u64 = 0
+    for i in 0..n {
+        let on = row[i] != 0
+        if on && !inside {
+            start = i
+            inside = true
+        } else if !on && inside {
+            if i - start >= min_len && count < cap {
+                starts[count] = start.to_i32()
+                ends[count] = i.to_i32()
+                count += 1
+            }
+            inside = false
+        }
+    }
+    if inside && n - start >= min_len && count < cap {
+        starts[count] = start.to_i32()
+        ends[count] = n.to_i32()
+        count += 1
+    }
+    count.to_i32()
+}
+
+/// Exact channel-wise median of n uint8 3-channel pixels (O(n) via 256-bin histogram).
+@export("fit_median_u8_3")
+pub fn fit_median_u8_3(samples: [u8], n: u64, mut out: [f32]) -> i32 {
+    if n == 0 {
+        out[0] = 0.0
+        out[1] = 0.0
+        out[2] = 0.0
+        return 0
+    }
+    let lo_idx = (n - 1) / 2
+    let hi_idx = n / 2
+    for c in 0..3 {
+        let hist: [u64; 256] = [0; 256]
+        for i in 0..n {
+            let v = samples[i * 3 + c].to_u64()
+            hist[v] += 1
+        }
+        let acc: u64 = 0
+        let lo_val: u64 = 0
+        let hi_val: u64 = 0
+        let got_lo = false
+        for v in 0..256 {
+            acc += hist[v]
+            if !got_lo && acc > lo_idx {
+                lo_val = v
+                got_lo = true
+            }
+            if acc > hi_idx {
+                hi_val = v
+                break
+            }
+        }
+        out[c] = ((lo_val + hi_val).to_f64() * 0.5).to_f32()
+    }
+    0
+}
+
+/// Marks columns where the sum over the first `rows` rows strictly exceeds `thresh`.
+@export("fit_col_active")
+pub fn fit_col_active(mask: [u8], w: u64, h: u64, rows: u64, thresh: f32, mut out: [u8]) -> i32 {
+    let rmax = std.num.min(rows, h)
+    let th = thresh.to_f64()
+    for x in 0..w {
+        let sum: u64 = 0
+        for y in 0..rmax {
+            if mask[y * w + x] != 0 { sum += 1 }
+        }
+        out[x] = if sum.to_f64() > th { 1 } else { 0 }
+    }
+    0
+}

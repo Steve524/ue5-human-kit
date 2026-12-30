@@ -1,0 +1,5 @@
+Package {
+    name: "fitnative"
+    caps: [.Scheduler]
+    ffi: Ffi { symbols: ["fit_*"] }
+}

@@ -1,6 +1,7 @@
 """Check portrait and body drawings without modifying the package."""
 
 import argparse
+import importlib.util
 import itertools
 import os
 from pathlib import Path
@@ -9,17 +10,45 @@ import cv2
 import numpy as np
 
 
+def _load_native():
+    path = Path(__file__).resolve().parent / "portraitnative.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("portraitnative", path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod if getattr(mod, "LIB", None) is not None else None
+
+
+_NATIVE = _load_native()
+
+
+def _median_bgr(samples):
+    if _NATIVE is not None:
+        return _NATIVE.median_u8_3(samples)
+    return np.median(samples, 0)
+
+
 def mask(im):
-    bg = np.median(np.concatenate([im[:40].reshape(-1, 3), im[:, :6].reshape(-1, 3)]), 0)
-    lab = cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype(int)
-    b = cv2.cvtColor(np.uint8([[bg]]), cv2.COLOR_BGR2LAB)[0, 0].astype(int)
-    d = np.abs(lab - b)
+    bg = _median_bgr(np.concatenate([im[:40].reshape(-1, 3), im[:, :6].reshape(-1, 3)]))
+    lab = cv2.cvtColor(im, cv2.COLOR_BGR2LAB)
+    b = cv2.cvtColor(np.uint8([[bg]]), cv2.COLOR_BGR2LAB)[0, 0]
+    if _NATIVE is not None:
+        m = _NATIVE.mask_threshold(lab, b)
+        m = _NATIVE.morph_open(m, 3, 3)
+        return _NATIVE.morph_close(m, 5, 5)
+    lab_i = lab.astype(int)
+    d = np.abs(lab_i - b.astype(int))
     m = ((d[..., 0] * 0.7 + d[..., 1] * 1.6 + d[..., 2] * 1.6) > 24).astype("u1")
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3)))
     return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5)))
 
 
 def segs(r):
+    if _NATIVE is not None:
+        return _NATIVE.segs(r, 4)
     d = np.diff(np.r_[0, r.astype(int), 0])
     a, b = np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]
     return [(x, y) for x, y in zip(a, b) if y - x > 4]
@@ -27,17 +56,22 @@ def segs(r):
 
 def cut(img, tol=20, white=False):
     """person against plain paper; the soft shadow under the feet is paper too (same hue, only darker)"""
-    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(int)
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
     e = np.concatenate([lab[:12].reshape(-1, 3), lab[:, :8].reshape(-1, 3), lab[:, -8:].reshape(-1, 3)])
-    p = np.median(e, 0)
-    d = lab - p
-    m = (
-        (np.abs(d[..., 1:]).sum(2) > 9)
-        | (d[..., 0] < -45)
-        | (np.abs(d[..., 0]) * 0.35 + np.abs(d[..., 1:]).sum(2) > tol)
-    )
-    m = cv2.morphologyEx(m.astype("u1"), cv2.MORPH_OPEN, np.ones((3, 3)))
-    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5)))
+    p = _median_bgr(e)
+    if _NATIVE is not None:
+        m = _NATIVE.cut_threshold(lab, p, tol)
+        m = _NATIVE.morph_open(m, 3, 3)
+        m = _NATIVE.morph_close(m, 5, 5)
+    else:
+        d = lab.astype(int) - p.astype(int)
+        m = (
+            (np.abs(d[..., 1:]).sum(2) > 9)
+            | (d[..., 0] < -45)
+            | (np.abs(d[..., 0]) * 0.35 + np.abs(d[..., 1:]).sum(2) > tol)
+        )
+        m = cv2.morphologyEx(m.astype("u1"), cv2.MORPH_OPEN, np.ones((3, 3)))
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5)))
     if not white:
         return m
     # white cloth on cream: whatever the paper cannot reach from the edges without crossing a drawn line is person too
@@ -52,7 +86,10 @@ def cut(img, tol=20, white=False):
                     g, f, (x, y), 0, (2, 2, 2), (2, 2, 2), 4 | cv2.FLOODFILL_MASK_ONLY | (2 << 8)
                 )
     r = (f[1:-1, 1:-1] != 2).astype("u1")
-    r = cv2.morphologyEx(r, cv2.MORPH_OPEN, np.ones((5, 5)))
+    if _NATIVE is not None:
+        r = _NATIVE.morph_open(r, 5, 5)
+    else:
+        r = cv2.morphologyEx(r, cv2.MORPH_OPEN, np.ones((5, 5)))
     r[: int(0.2 * h)] = 0
     r[int(0.47 * h) :] = 0  # shirt only: lower down it would close the gap between the legs
     return np.maximum(m, r)
@@ -86,8 +123,8 @@ def tell(ok, what, found, fix=""):
 
 
 def paper(im):
-    return np.median(
-        np.concatenate([im[:12].reshape(-1, 3), im[:, :6].reshape(-1, 3), im[:, -6:].reshape(-1, 3)]), 0
+    return _median_bgr(
+        np.concatenate([im[:12].reshape(-1, 3), im[:, :6].reshape(-1, 3), im[:, -6:].reshape(-1, 3)])
     )
 
 
@@ -96,13 +133,17 @@ def groups(im, n):
     m = mask(im)
     h = len(m)
     for part in (0.92, 0.8, 0.7, 0.6, 0.5):
-        g = segs(
-            cv2.morphologyEx(
-                (m[: int(h * part)].sum(0) > 0.014 * h).astype("u1")[None],
-                cv2.MORPH_CLOSE,
-                np.ones((1, 9)),
-            )[0]
-        )
+        if _NATIVE is not None:
+            col = _NATIVE.col_active(m, int(h * part), 0.014 * h)
+            g = segs(_NATIVE.morph_close(col[None], 9, 1)[0])
+        else:
+            g = segs(
+                cv2.morphologyEx(
+                    (m[: int(h * part)].sum(0) > 0.014 * h).astype("u1")[None],
+                    cv2.MORPH_CLOSE,
+                    np.ones((1, 9)),
+                )[0]
+            )
         g = sorted(sorted(g, key=lambda s: s[0] - s[1])[:n])
         if len(g) == n and min(b - a for a, b in g) > 0.25 * max(b - a for a, b in g):
             return g
@@ -136,6 +177,8 @@ def load(folder, name, views, wide=False):
 
 
 def turned(M):
+    if _NATIVE is not None:
+        return _NATIVE.turned(np.asarray(M, dtype=np.float32))
     return (
         np.degrees(np.arctan2(M[0, 2], M[2, 2])),
         np.degrees(np.arcsin(-M[1, 2])),
@@ -330,9 +373,12 @@ def same(folder, name, views, detector):
                 continue
             t = turned(a[1])[0] - turned(b[1])[0]
             a, b = a[0][:468, :2], b[0][:468, :2]
-            a, b = a - a.mean(0), b - b.mean(0)
-            k = (a * b).sum() / (b * b).sum()
-            e = np.linalg.norm(a - b * k, axis=1).mean() / np.ptp(a[:, 1]) * 100
+            if _NATIVE is not None:
+                e = _NATIVE.procrustes_error(a, b)
+            else:
+                a, b = a - a.mean(0), b - b.mean(0)
+                k = (a * b).sum() / (b * b).sum()
+                e = np.linalg.norm(a - b * k, axis=1).mean() / np.ptp(a[:, 1]) * 100
             tell(
                 e < (1.5 if v == "side" else 0.6) and abs(t) < 4,
                 f"{name}-{v} against the sheet",

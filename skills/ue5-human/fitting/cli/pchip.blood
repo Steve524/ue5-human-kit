@@ -1,0 +1,208 @@
+namespace fitcli
+
+@inline
+pub fn smoothstep(a: f64, b: f64, v: f64) -> f64 {
+    let raw = (v - a) / (b - a)
+    let t = if raw < 0.0 { 0.0 } else if raw > 1.0 { 1.0 } else { raw }
+    t * t * (3.0 - 2.0 * t)
+}
+
+@inline
+pub fn round_dec(v: f64, digits: f64) -> f64 {
+    let s = std.f64.pow(10.0, digits)
+    let r = (v * s).round_ties_even() / s
+    if r == 0.0 { 0.0 } else { r }
+}
+
+pub fn percentile_linear(mut vals: Vec<f64>, q: f64) -> f64 {
+    let n = vals.len()
+    if n == 0 { return 0.0 }
+    vals.sort_unstable()
+    if n == 1 { return vals[0] }
+    let pos = q * (n - 1).to_f64()
+    let lo = pos.floor().to_u64()
+    let hi = if lo + 1 < n { lo + 1 } else { n - 1 }
+    let frac = pos - lo.to_f64()
+    vals[lo] + (vals[hi] - vals[lo]) * frac
+}
+
+/// Fritsch-Carlson monotone cubic Hermite interpolation (matches scipy.interpolate.PchipInterpolator).
+/// Assumes `tx` is strictly increasing with length >= 2.
+pub fn pchip_slopes(tx: [f64], ty: [f64]) -> Vec<f64> {
+    let n = tx.len()
+    let d: Vec<f64> = Vec.filled(n, 0.0)
+    if n < 2 { return d }
+    if n == 2 {
+        let s = (ty[1] - ty[0]) / (tx[1] - tx[0])
+        d[0] = s
+        d[1] = s
+        return d
+    }
+    let hk: Vec<f64> = Vec.with_capacity(n - 1)
+    let mk: Vec<f64> = Vec.with_capacity(n - 1)
+    for k in 0..(n - 1) {
+        let h = tx[k + 1] - tx[k]
+        hk.push(h)
+        mk.push((ty[k + 1] - ty[k]) / h)
+    }
+    for k in 1..(n - 1) {
+        if mk[k - 1] == 0.0 || mk[k] == 0.0 || (mk[k - 1] > 0.0) != (mk[k] > 0.0) {
+            d[k] = 0.0
+        } else {
+            let w1 = 2.0 * hk[k] + hk[k - 1]
+            let w2 = hk[k] + 2.0 * hk[k - 1]
+            let whmean = (w1 / mk[k - 1] + w2 / mk[k]) / (w1 + w2)
+            d[k] = 1.0 / whmean
+        }
+    }
+    // Endpoints (scipy PCHIP _edge_case)
+    let d0 = ((2.0 * hk[0] + hk[1]) * mk[0] - hk[0] * mk[1]) / (hk[0] + hk[1])
+    if (d0 > 0.0) != (mk[0] > 0.0) {
+        d[0] = 0.0
+    } else if (mk[0] > 0.0) != (mk[1] > 0.0) && d0.abs() > 3.0 * mk[0].abs() {
+        d[0] = 3.0 * mk[0]
+    } else {
+        d[0] = d0
+    }
+    let dn = ((2.0 * hk[n - 2] + hk[n - 3]) * mk[n - 2] - hk[n - 2] * mk[n - 3]) / (hk[n - 2] + hk[n - 3])
+    if (dn > 0.0) != (mk[n - 2] > 0.0) {
+        d[n - 1] = 0.0
+    } else if (mk[n - 2] > 0.0) != (mk[n - 3] > 0.0) && dn.abs() > 3.0 * mk[n - 2].abs() {
+        d[n - 1] = 3.0 * mk[n - 2]
+    } else {
+        d[n - 1] = dn
+    }
+    d
+}
+
+pub fn pchip_eval(tx: [f64], ty: [f64], slopes: [f64], x: f64) -> f64 {
+    let n = tx.len()
+    if n == 0 { return 0.0 }
+    if n == 1 { return ty[0] }
+    let xc = if x < tx[0] { tx[0] } else if x > tx[n - 1] { tx[n - 1] } else { x }
+    let k: u64 = 0
+    for i in 0..(n - 1) {
+        if xc <= tx[i + 1] || i == n - 2 {
+            k = i
+            break
+        }
+    }
+    let h = tx[k + 1] - tx[k]
+    let t = (xc - tx[k]) / h
+    let t2 = t * t
+    let t3 = t2 * t
+    (2.0 * t3 - 3.0 * t2 + 1.0) * ty[k]
+        + (t3 - 2.0 * t2 + t) * h * slopes[k]
+        + (-2.0 * t3 + 3.0 * t2) * ty[k + 1]
+        + (t3 - t2) * h * slopes[k + 1]
+}
+
+/// Sort (x, y) pairs ascending by x in place.
+pub fn sort_pairs(mut xs: Vec<f64>, mut ys: Vec<f64>) {
+    let n = xs.len()
+    for i in 1..n {
+        let kx = xs[i]
+        let ky = ys[i]
+        let j = i
+        while j > 0 && xs[j - 1] > kx {
+            xs[j] = xs[j - 1]
+            ys[j] = ys[j - 1]
+            j -= 1
+        }
+        xs[j] = kx
+        ys[j] = ky
+    }
+}
+
+/// Append a push3 lattice entry (`{f, o, s, grid}`) to `heads/<who>.json`.
+pub fn append_push3(
+    work: str,
+    who: str,
+    heads_dir: str,
+    posture_path: str,
+    ox: f64, oy: f64, oz: f64,
+    step: f64,
+    nx: u64, ny: u64, nz: u64,
+    grid: [f64],
+) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, CliError } {
+    let post_text = std.sys.Fs.read_text(posture_path)?
+    let post_doc = std.json.Value.parse(post_text)?
+    let wp = post_doc.get_view(who) ?? fail CliError { msg: "missing posture for $who" }
+    let fwd = (wp.get_view("fwd") ?? fail CliError { msg: "missing fwd for $who" }).as_f64()
+        ?? fail CliError { msg: "fwd not number" }
+    let _ = work
+
+    let head_path = std.path.join(heads_dir, "$who.json")
+    let head_text = std.sys.Fs.read_text(head_path)?
+    let head_doc = std.json.Value.parse(head_text)?
+
+    // Build grid nested array [nx][ny][nz][3]
+    let gx: buf<std.json.Value> = std.buf.new()
+    for i in 0..nx {
+        let gy: buf<std.json.Value> = std.buf.new()
+        for j in 0..ny {
+            let gz: buf<std.json.Value> = std.buf.new()
+            for k in 0..nz {
+                let base = ((i * ny + j) * nz + k) * 3
+                let cell: buf<std.json.Value> = std.buf.new()
+                cell.push(std.json.Value.from_f64(round_dec(grid[base], 3.0)))
+                cell.push(std.json.Value.from_f64(round_dec(grid[base + 1], 3.0)))
+                cell.push(std.json.Value.from_f64(round_dec(grid[base + 2], 3.0)))
+                gz.push(std.json.Value.List { items: move cell })
+            }
+            gy.push(std.json.Value.List { items: move gz })
+        }
+        gx.push(std.json.Value.List { items: move gy })
+    }
+    let origin: buf<std.json.Value> = std.buf.new()
+    origin.push(std.json.Value.from_f64(ox))
+    origin.push(std.json.Value.from_f64(oy))
+    origin.push(std.json.Value.from_f64(oz))
+
+    let entry_ob = std.json.object()
+    entry_ob.push("f", std.json.Value.from_f64(fwd))
+    entry_ob.push("o", std.json.Value.List { items: move origin })
+    entry_ob.push("s", std.json.Value.from_f64(step))
+    entry_ob.push("grid", std.json.Value.List { items: move gx })
+    let entry = entry_ob.finish()
+
+    let push3: buf<std.json.Value> = std.buf.new()
+    let ob = std.json.object()
+    match head_doc {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let k = keys.get(i)
+                if k == "push3" {
+                    let old_v = values.get(i)
+                    match old_v {
+                        .List { items } => {
+                            for j in 0..items.len() {
+                                push3.push(items.get(j).clone())
+                            }
+                        }
+                        _ => fail CliError { msg: "push3 must be list" }
+                    }
+                } else {
+                    ob.push(k, values.get(i).clone())
+                }
+            }
+        }
+        _ => fail CliError { msg: "head json must be object" }
+    }
+    push3.push(move entry)
+    ob.push("push3", std.json.Value.List { items: move push3 })
+    let encoded = std.json.Value.encode(ob.finish())
+    std.sys.write_text(head_path, encoded)?
+}
+
+/// Extract eye height e = (h["22"][2] + h["18"][2]) / 2 + 0.12 from fit_<who>.json.
+pub fn read_eye_height(work: str, who: str) -> f64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, CliError } {
+    let text = std.sys.Fs.read_text(std.path.join(work, "fit_$who.json"))?
+    let doc = std.json.Value.parse(text)?
+    let handles = doc.get_view("handles") ?? fail CliError { msg: "missing handles" }
+    let h22 = handles.get_view("22") ?? fail CliError { msg: "missing handle 22" }
+    let h18 = handles.get_view("18") ?? fail CliError { msg: "missing handle 18" }
+    let z22 = (h22.at_view(2) ?? fail CliError { msg: "missing 22[2]" }).as_f64() ?? fail CliError { msg: "22[2] not num" }
+    let z18 = (h18.at_view(2) ?? fail CliError { msg: "missing 18[2]" }).as_f64() ?? fail CliError { msg: "18[2] not num" }
+    (z22 + z18) * 0.5 + 0.12
+}

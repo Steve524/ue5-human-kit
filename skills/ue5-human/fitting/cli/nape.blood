@@ -1,0 +1,224 @@
+namespace fitcli.nape
+
+priv fn interp1(x: f64, xs: [f64], ys: [f64]) -> f64 {
+    let n = xs.len()
+    if n == 0 { return 0.0 }
+    if x <= xs[0] { return ys[0] }
+    if x >= xs[n - 1] { return ys[n - 1] }
+    for i in 0..(n - 1) {
+        if x <= xs[i + 1] {
+            let dx = xs[i + 1] - xs[i]
+            if dx == 0.0 { return ys[i] }
+            let t = (x - xs[i]) / dx
+            return ys[i] + t * (ys[i + 1] - ys[i])
+        }
+    }
+    ys[n - 1]
+}
+
+priv fn reflect_idx(idx: i64, n: i64) -> u64 {
+    if n <= 1 { return 0 }
+    let i = idx
+    while i < 0 || i >= n {
+        if i < 0 { i = -i - 1 }
+        if i >= n { i = 2 * n - 1 - i }
+    }
+    i.to_u64()
+}
+
+priv fn gauss1d(src: [f64], sigma: f64) -> Vec<f64> {
+    let n = src.len()
+    let rad = (4.0 * sigma + 0.5).to_i64()
+    let klen = (2 * rad + 1).to_u64()
+    let kern: Vec<f64> = Vec.with_capacity(klen)
+    let sum = 0.0
+    let inv2s2 = -0.5 / (sigma * sigma)
+    for k in -rad..=rad {
+        let kf = k.to_f64()
+        let v = (kf * kf * inv2s2).exp()
+        kern.push(v)
+        sum += v
+    }
+    for j in 0..klen { kern[j] /= sum }
+    let out: Vec<f64> = Vec.with_capacity(n)
+    let ni = n.to_i64()
+    for i in 0..n {
+        let acc = 0.0
+        for k in -rad..=rad {
+            let idx = reflect_idx(i.to_i64() + k, ni)
+            acc += src[idx] * kern[(k + rad).to_u64()]
+        }
+        out.push(acc)
+    }
+    out
+}
+
+priv fn round_to(v: f64, digits: f64) -> f64 {
+    let s = std.f64.pow(10.0, digits)
+    let r = (v * s).round_ties_even() / s
+    if r == 0.0 { 0.0 } else { r }
+}
+
+priv fn clamp01(v: f64) -> f64 {
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+/// Exact port of fitting/tools/nape.py CLI:
+/// nape <work> <who> [--heads-dir <dir>]
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let args = std.os.args()
+            if args.len() < 2 {
+                std.sys.Stdio.eprintln("usage: nape <work> <who> [--heads-dir <dir>]")
+                return 2
+            }
+            let work = args[0]
+            let who = args[1]
+            let heads_dir = if args.len() >= 4 && args[2] == "--heads-dir" {
+                args[3].clone()
+            } else {
+                std.path.join(work, "heads")
+            }
+            let head_path = std.path.join(heads_dir, "$who.json")
+            let head_text = std.sys.Fs.read_text(head_path)?
+            let head_doc = std.json.Value.parse(head_text)?
+
+            let fit_text = std.sys.Fs.read_text(std.path.join(work, "fit_$who.json"))?
+            let fit_doc = std.json.Value.parse(fit_text)?
+            let handles = fit_doc.get_view("handles") ?? fail fitcli.CliError { msg: "missing handles" }
+            let h64 = handles.get_view("64") ?? fail fitcli.CliError { msg: "missing handle 64" }
+            let zh = (h64.at_view(2) ?? fail fitcli.CliError { msg: "missing handle 64[2]" }).as_f64()
+                ?? fail fitcli.CliError { msg: "handle 64[2] not number" }
+
+            let body = fitcli.read_vec3_f32(std.path.join(work, "shape/${who}_body_v.bin"))?
+            let face = fitcli.read_vec3_f32(std.path.join(work, "shape/${who}_face_v.bin"))?
+            let vy: Vec<f64> = Vec.with_capacity((body.len() + face.len()) / 3)
+            let vz: Vec<f64> = Vec.with_capacity((body.len() + face.len()) / 3)
+            for i in 0..(body.len() / 3) {
+                if body[i * 3].abs() < 12.0 {
+                    vy.push(body[i * 3 + 1])
+                    vz.push(body[i * 3 + 2])
+                }
+            }
+            for i in 0..(face.len() / 3) {
+                if face[i * 3].abs() < 12.0 {
+                    vy.push(face[i * 3 + 1])
+                    vz.push(face[i * 3 + 2])
+                }
+            }
+
+            let zs: Vec<f64> = Vec.with_capacity(44)
+            let zcur = zh - 21.0
+            while zcur < zh + 1.0 - 1e-9 {
+                zs.push(zcur)
+                zcur += 0.5
+            }
+            let n = zs.len()
+            let back: Vec<f64> = Vec.with_capacity(n)
+            for i in 0..n {
+                let z0 = zs[i]
+                let min_y = std.f64.INFINITY
+                for j in 0..vz.len() {
+                    if (vz[j] - z0).abs() < 0.6 && vy[j] < min_y {
+                        min_y = vy[j]
+                    }
+                }
+                if min_y.is_infinite() {
+                    fail fitcli.CliError { msg: "empty slice at z=$z0" }
+                }
+                back.push(min_y)
+            }
+
+            let zn = zh - 2.0
+            let span = 18.5
+            let yn = interp1(zn, zs, back)
+            let yb = interp1(zn - span, zs, back)
+            let diff: Vec<f64> = Vec.with_capacity(n)
+            for i in 0..n {
+                let u = clamp01((zn - zs[i]) / span)
+                let want = if zs[i] < zn { yn + (yb - yn) * u * u * (3.0 - 2.0 * u) } else { back[i] }
+                diff.push(want - back[i])
+            }
+            let shifts = gauss1d(diff, 1.2)
+            for i in 0..n {
+                shifts[i] *= clamp01((zs[i] - zs[0]) / 2.0)
+            }
+
+            let old_z: Vec<f64> = []
+            let old_s: Vec<f64> = []
+            let old_b: Vec<f64> = []
+            let has_old = false
+            if head_doc.get_view("nape") is .Some(old_val) {
+                if old_val.len() > 0 {
+                    has_old = true
+                    for i in 0..old_val.len() {
+                        let row = old_val.at_view(i) ?? fail fitcli.CliError { msg: "bad nape row" }
+                        let rz = (row.at_view(0) ?? fail fitcli.CliError { msg: "bad nape[0]" }).as_f64() ?? fail fitcli.CliError { msg: "nape[0] not num" }
+                        let rs = (row.at_view(1) ?? fail fitcli.CliError { msg: "bad nape[1]" }).as_f64() ?? fail fitcli.CliError { msg: "nape[1] not num" }
+                        let rb = (row.at_view(2) ?? fail fitcli.CliError { msg: "bad nape[2]" }).as_f64() ?? fail fitcli.CliError { msg: "nape[2] not num" }
+                        old_z.push(rz)
+                        old_s.push(rs)
+                        old_b.push(rb)
+                    }
+                }
+            }
+
+            let nape_items: buf<std.json.Value> = std.buf.new()
+            for i in 0..n {
+                let tot = shifts[i] + (if has_old { interp1(zs[i], old_z, old_s) } else { 0.0 })
+                let b0 = if has_old { interp1(zs[i], old_z, old_b) } else { back[i] }
+                let row: buf<std.json.Value> = std.buf.new()
+                row.push(std.json.Value.from_f64(round_to(zs[i], 2.0)))
+                row.push(std.json.Value.from_f64(round_to(tot, 3.0)))
+                row.push(std.json.Value.from_f64(round_to(b0, 2.0)))
+                nape_items.push(std.json.Value.List { items: move row })
+            }
+
+            // Rebuild head JSON object, preserving all other keys.
+            let ob = std.json.object()
+            match head_doc {
+                .Object { keys, values } => {
+                    for i in 0..keys.len() {
+                        let k = keys.get(i)
+                        if k != "nape" {
+                            ob.push(k, values.get(i).clone())
+                        }
+                    }
+                }
+                _ => fail fitcli.CliError { msg: "head json must be object" }
+            }
+            ob.push("nape", std.json.Value.List { items: move nape_items })
+            let out_json = std.json.Value.encode(ob.finish())
+            std.sys.write_text(head_path, out_json)?
+
+            let msg = "$who nape to back ${round_to(yn - yb, 1.0)} cm; shift ["
+            let i: u64 = 0
+            while i < n {
+                if i > 0 { msg.push(", ") }
+                msg.push("${round_to(shifts[i], 1.0)}")
+                i += 3
+            }
+            msg.push("]\n")
+            std.sys.Stdio.write_out(msg)?
+            0
+        } catch {
+            fitcli.CliError { msg } => {
+                std.sys.Stdio.eprintln("nape error: $msg")
+                1
+            }
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("nape io error at $path: $kind")
+                1
+            }
+            std.Malformed { at } => {
+                std.sys.Stdio.eprintln("nape utf8 error at $at")
+                1
+            }
+            std.json.Bad { at, expected, .. } => {
+                std.sys.Stdio.eprintln("nape json error at $at: expected $expected")
+                1
+            }
+        }
+    }
+}

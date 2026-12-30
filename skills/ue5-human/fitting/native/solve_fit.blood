@@ -1,0 +1,143 @@
+namespace fitnative
+
+pub fn solve_dense_linear(a: [f64], b: [f64], n: u64, mut x: [f64]) -> i32 {
+    if n == 0 { return 0 }
+    let m: Vec<f64> = Vec.with_capacity(n * n)
+    for i in 0..(n * n) { m.push(a[i]) }
+    let rhs: Vec<f64> = Vec.with_capacity(n)
+    for i in 0..n { rhs.push(b[i]) }
+    for col in 0..n {
+        let piv = col
+        let best = m[col * n + col].abs()
+        for r in (col + 1)..n {
+            let v = m[r * n + col].abs()
+            if v > best {
+                best = v
+                piv = r
+            }
+        }
+        if best <= 1e-30 { return -1 }
+        if piv != col {
+            for c in col..n {
+                let tmp = m[col * n + c]
+                m[col * n + c] = m[piv * n + c]
+                m[piv * n + c] = tmp
+            }
+            let tb = rhs[col]
+            rhs[col] = rhs[piv]
+            rhs[piv] = tb
+        }
+        let diag = m[col * n + col]
+        for r in (col + 1)..n {
+            let f = m[r * n + col] / diag
+            if f == 0.0 { continue }
+            m[r * n + col] = 0.0
+            for c in (col + 1)..n {
+                m[r * n + c] -= f * m[col * n + c]
+            }
+            rhs[r] -= f * rhs[col]
+        }
+    }
+    let i = n
+    while i > 0 {
+        i -= 1
+        let s = rhs[i]
+        for c in (i + 1)..n {
+            s -= m[i * n + c] * x[c]
+        }
+        x[i] = s / m[i * n + i]
+    }
+    0
+}
+
+/// Dense linear system solver A * x = b via Gaussian elimination with partial pivoting.
+/// `a` is (n x n) row-major (copied internally), `b` has length `n`, `x` receives solution.
+/// Returns 0 on success, -1 if singular.
+@export("fit_solve_linear")
+pub fn fit_solve_linear(a: [f64], b: [f64], n: u64, mut x: [f64]) -> i32 {
+    solve_dense_linear(a, b, n, mut x)
+}
+
+/// Assemble solve.py Jacobian G (m x k) = einsum("kij,ij->ki", Bu[:, inv], D).T * sd.
+/// `bu` is (k x nu x 3), `inv` has length `m`, `dirs` is (m x 3), `sd` has length `k`,
+/// `g` receives (m x k) row-major.
+@export("fit_solve_jacobian")
+pub fn fit_solve_jacobian(bu: [f64], k: u64, nu: u64, inv: [i32], dirs: [f64], sd: [f64], mut g: [f64]) -> i32 {
+    let m = inv.len()
+    let stride = nu * 3
+    for i in 0..m {
+        let u = inv[i].to_u64()
+        let dx = dirs[i * 3]
+        let dy = dirs[i * 3 + 1]
+        let dz = dirs[i * 3 + 2]
+        let grow = i * k
+        let uoff = u * 3
+        for j in 0..k {
+            let b = j * stride + uoff
+            g[grow + j] = (bu[b] * dx + bu[b + 1] * dy + bu[b + 2] * dz) * sd[j]
+        }
+    }
+    0
+}
+
+/// Full solve.py Gauss-Newton normal equations + solve:
+/// A = (G*w)^T (G*w) + lam*I + smo*(L^T L)
+/// rhs = (G*w)^T (y*w) - lam*x - smo*(L^T (L x))
+/// Solves A * dx = rhs into `dx`. Returns 0 on success, -1 if singular.
+@export("fit_solve_step")
+pub fn fit_solve_step(
+    g: [f64], m: u64, k: u64,
+    w: [f64], y: [f64],
+    lmat: [f64], ml: u64,
+    x: [f64],
+    lam: f64, smo: f64,
+    mut dx: [f64],
+) -> i32 {
+    let a: Vec<f64> = Vec.filled(k * k, 0.0)
+    let rhs: Vec<f64> = Vec.filled(k, 0.0)
+    // Accumulate (G*w)^T (G*w) and (G*w)^T (y*w)
+    for r in 0..m {
+        let wr = w[r]
+        let w2 = wr * wr
+        let grow = r * k
+        let wy2 = y[r] * w2
+        for i in 0..k {
+            let gi = g[grow + i]
+            if gi == 0.0 { continue }
+            rhs[i] += gi * wy2
+            let arow = i * k
+            let giw = gi * w2
+            for j in i..k {
+                a[arow + j] += giw * g[grow + j]
+            }
+        }
+    }
+    // Accumulate smo * (L^T L) and -smo * L^T (L x)
+    if smo != 0.0 && ml > 0 {
+        for r in 0..ml {
+            let lrow = r * k
+            let lx = 0.0
+            for i in 0..k { lx += lmat[lrow + i] * x[i] }
+            let slx = smo * lx
+            for i in 0..k {
+                let li = lmat[lrow + i]
+                if li == 0.0 { continue }
+                rhs[i] -= li * slx
+                let arow = i * k
+                let sli = smo * li
+                for j in i..k {
+                    a[arow + j] += sli * lmat[lrow + j]
+                }
+            }
+        }
+    }
+    // Mirror upper triangle to lower and add ridge term lam*I, -lam*x
+    for i in 0..k {
+        a[i * k + i] += lam
+        rhs[i] -= lam * x[i]
+        for j in (i + 1)..k {
+            a[j * k + i] = a[i * k + j]
+        }
+    }
+    solve_dense_linear(a, rhs, k, mut dx)
+}
