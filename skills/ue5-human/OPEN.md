@@ -20,8 +20,8 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
 
 5. **Give them hair.** `style`, `beard` and `brows` are named at the top of `scripts/engine/hair.py`; `melanin`, `redness` and `white` set the colour, `length`, `volume` and `recede` the cut.
 
-6. **Dress them,** as in SKILL.md, with the same clothes, bows and headdress. Only here there are also socks: a MetaHuman's skin is Epic's, and they are painted on it. In full:
-   - `socks = .20` and `socks_colour`: how high they reach, in metres. They are painted on, like the underwear, so no shoe lets them through.
+6. **Dress them,** as in SKILL.md, with the same clothes and trimmings. In full:
+   - `socks = .20` and `socks_colour`: how high they reach, in metres. Here they are painted on, like the underwear, so no shoe lets them through; a MetaHuman's are a layer of their own.
    - `bows = ("back", "front", "hair")`, any of them: the first two are tied at a skirt's waist, the last sits at the back of the head.
    - `headdress = True`: a band from ear to ear with lace that stands up from it.
 

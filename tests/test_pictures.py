@@ -186,3 +186,18 @@ def test_heavy_legs_are_measured_one_by_one():
     import figure
     body = [[[-.13, .13]]] * 108 + [[[-.128, -.01], [.01, .128]]] * 92
     assert figure.measures(body)["thigh"] == pytest.approx(11.8)
+
+
+def test_a_shadow_that_joins_the_feet_does_not_close_the_legs():
+    pytest.importorskip("cv2")
+    import figure
+    import pictures
+    im = np.full((1100, 700, 3), 230, np.uint8)
+    im[50:550, 250:450] = 60    # head and trunk
+    im[520:1050, 250:335] = im[520:1050, 365:450] = 60
+    im[300:320, 340:352] = 230    # a pale button
+    im[1035:1055, 230:470] = 150    # the shadow
+    on = pictures.person(im, "body")
+    assert not on[800, 350] and on[310, 345] and on[800, 300]
+    legs = pictures.rows(im, "body")[150]
+    assert len(legs) == 2 and figure.stretches(on[800]) == [(250, 335), (365, 450)]

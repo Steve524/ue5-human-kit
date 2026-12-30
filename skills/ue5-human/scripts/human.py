@@ -850,7 +850,7 @@ def stamps_meta(have, who, spec):
     body = stamp(said([version(have), *(person[k] for k in ("preset", "face", "skin", "eyes", "body"))]), first, *looks, *by_them)
     on_head = on_hair(spec["body_is"], spec.get("grooms", {}).get("Hair"))
     outfit = stamp(body.encode(), said([spec["body_is"], *on_head] if on_head else spec["body_is"]), *there(ENGINE, *made_here(spec["body_is"]), "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
-    accessories = stamp(outfit.encode(), said(person["accessories"]), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
+    accessories = stamp(outfit.encode(), said(person["accessories"]), *([said([person["socks"], person.get("socks_colour")])] if person.get("socks") else []), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
     dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py"), *looks)
     return dict(pictures=read, body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
 

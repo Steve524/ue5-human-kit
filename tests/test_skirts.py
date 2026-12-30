@@ -99,3 +99,11 @@ def test_a_bow_on_a_metahuman_is_made_anew_with_the_hair(monkeypatch):
     who = dict(preset="Sunita", face={}, skin={}, eyes={}, body={}, hair={}, accessories=[])
     outfit = lambda style, **worn: human.stamps_meta({}, "ada", dict(person=who, body_is=dict(shirt="a", **worn), grooms=dict(Hair=style)))["outfit"]
     assert outfit("a") == outfit("b") and outfit("a", headdress=True) != outfit("b", headdress=True)
+
+
+def test_a_metahumans_socks_are_a_layer_of_their_own(tmp_path):
+    spec = meta(tmp_path, 'socks = .3\nsocks_colour = (.8, .8, .8)\naccessories = ["glasses"]\n')
+    assert spec["person"]["accessories"] == ["glasses", "socks"] and spec["person"]["socks"] == .3
+    assert not any("socks" in piece for _, piece in person.packs(spec))
+    with pytest.raises(person.Wrong, match="not in the wardrobe"):
+        meta(tmp_path, 'accessories = ["socks"]')

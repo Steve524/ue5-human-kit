@@ -196,7 +196,11 @@ def sew(spec, meta, skirt, left):
     out, flesh = [], meta.flesh
     whole = lambda bone: lambda p: {bone: np.ones(len(p))}
     if spec.get("socks") and spec.get("lace"):
-        out.append(sock_frills(flesh, spec["socks"], left))
+        high = spec["socks"]
+        if "grooms" in spec:    # a MetaHuman's reach so high on their own leg, and here they stand as tall as the mannequin
+            near = np.argsort(abs(meta.rest[:, 2] - high) + 9 * (meta.w[:, [n.startswith("calf") for n in meta.names]].sum(1) < .9))[:60]
+            high = float(places(flesh)[near, 2].mean())
+        out.append(sock_frills(flesh, high, left))
     for where in spec.get("bows", ()):
         if where == "hair":
             at, way = on_the_head(flesh, spec)((0, 1, .30))

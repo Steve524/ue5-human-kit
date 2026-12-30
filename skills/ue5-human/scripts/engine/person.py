@@ -54,7 +54,7 @@ IS = dict(shirt="tee", trousers="slim_jeans", shoes="sneakers", shirt_colour=(.4
           slack=dict(shirt=.05), socks=.20, socks_colour=(.6, .6, .58), lace=True, bows=(), headdress=True, trim_colour=(.75, .73, .70), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
 
 # The same for a MetaHuman. What shapes or paints MakeHuman's skin has no place there.
-SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone", "socks", "socks_colour")
+SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone")
 IS_WORN = {k: v for k, v in IS.items() if k not in SKIN_ONLY}
 IS_META_BODY = dict(IS_BODY, height=168.)    # in centimetres
 TALL = (140, 210)
@@ -319,6 +319,8 @@ def metahuman(path, said):
     out = clothed(said, IS_WORN, body["gender"] >= .5)
     trimmed(dressed(out, dict(body, height=.5)), dict(hair=chosen["Hair"]))
     on_epics_hair(out, chosen["Hair"], accessories)
+    if out.get("socks"):    # a layer of their own: Epic's skin is not to be painted on
+        accessories.append("socks")
     person = dict(preset=preset, **inside, hair=hair, body=body, **{k: v for k, v in out.items() if k in IS_WORN}, accessories=accessories)
     try:
         json.dumps(person)
@@ -420,4 +422,4 @@ def skin_of(body):
 def packs(spec):
     """The garments and skin of theirs, as (pack, piece): what to download and whom to credit."""
     known = wardrobe() if spec.get("accessories") else {}
-    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p and not p.startswith("made/")] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ())]
+    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p and not p.startswith("made/")] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ()) if n in known]
