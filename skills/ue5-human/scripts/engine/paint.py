@@ -317,7 +317,7 @@ def cloth(at, seen, original, bumps, spec, part):
     h, w = seen.shape
     old, place, folds, hollow, rim, seam, along, metres = at[..., :2], at[..., 2:5], at[..., 5:7], at[..., 7], at[..., 8], at[..., 9], at[..., 10], at[..., 11:13]
     kind = spec["cloth"][part]
-    c, whole = np.ones((h, w), np.float32), np.ones((h, w), np.float32)
+    c, whole = np.ones((h, w), np.float32), np.ones((h, w, 1), np.float32)
     if original:  # what the garment's own picture shows
         a = load(original, True, 2048)
         luma = a[..., :3] @ np.array([.3, .55, .15], np.float32)

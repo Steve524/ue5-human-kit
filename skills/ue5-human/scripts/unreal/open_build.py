@@ -236,7 +236,9 @@ def tresses(g):
     lock = g.code("float2 p=U*float2(70,70),i=floor(p),f=frac(p);f=f*f*(3-2*f);\n#define H(q) frac(sin(dot(q,float2(127.1,311.7)))*43758.5453)\nreturn lerp(lerp(H(i),H(i+float2(1,0)),f.x),lerp(H(i+float2(0,1)),H(i+1),f.x),f.y)-.5;", 1, U=(a, "Root UV"))
     g.link(g.code("return saturate(M+(S-.5)*V+K*V*1.1);", 1, M=(melanin, ""), S=(a, "Seed"), V=(number(g, "Uneven", .22), ""), K=(lock, "")), "", own, "Melanin")
     g.link(g.code("return saturate(R*(.8+.4*frac(S*7.3)));", 1, R=(redness, ""), S=(a, "Seed")), "", own, "Redness")
-    g.out(g.code("return lerp(C*lerp(.55,1,smoothstep(0,.35,L)),float3(.25,.235,.22),step(frac(S*13.7+.31),W));", 3, C=(own, ""), S=(a, "Seed"), W=(white, ""), L=(a, "U")), "BASE_COLOR")
+    # dyed ends: how far comes with the strands as their colour, which Unreal hands over as its square root
+    ends = g.code("return lerp(C,T*(.6+.8*S),saturate(K.r*K.r)*D);", 3, C=(own, ""), T=(g.colour("Tips", (.3, .03, .035, 1)), ""), S=(a, "Seed"), K=(a, "BaseColor"), D=(number(g, "Dyed", 0.), ""))
+    g.out(g.code("return lerp(C*lerp(.55,1,smoothstep(0,.35,L)),float3(.25,.235,.22),step(frac(S*13.7+.31),W));", 3, C=(ends, ""), S=(a, "Seed"), W=(white, ""), L=(a, "U")), "BASE_COLOR")
     g.out(g.code("return R+(S-.5)*.08;", 1, R=(number(g, "Rough", .42), ""), S=(a, "Seed")), "ROUGHNESS")
     g.out(number(g, "Shine", .3), "SPECULAR")
     g.out(number(g, "Scatter", .3), "METALLIC")    # in hair this pin is how much light goes from strand to strand
@@ -325,10 +327,7 @@ def wear(said, hair):
             return worn(slot, parent("M_OpenLash"), maps)
         if slot == "clothes":
             return cloth(said)
-        maps.pop("Masks", None)
-        bumped = "Normal" in maps
-        base = K["parent"]("M_ShoesBumped", K["shoe_bumped"], plain("colour"), plain("normal")) if bumped else K["parent"]("M_Shoes", K["shoe"], plain("colour"))
-        return worn(slot, base, maps)
+        return worn(slot, K["shod"](maps, lambda k: plain(k.lower())), maps)
     return for_slot
 
 
@@ -401,7 +400,8 @@ def tones(said):
 
 
 def strand_material(part, said):
-    return worn(part, parent("M_OpenHair"), {}, {}, dict(tones(said), **(dict(Shine=.12, Rough=.55, Scatter=.2) if part == "brows" else {})))    # no other hair shades a brow, and it shone grey
+    tips = said.get("tips")
+    return worn(part, parent("M_OpenHair"), {}, dict(Tips=(*tips, 1)) if tips else {}, dict(tones(said), Dyed=float(bool(tips)), **(dict(Shine=.12, Rough=.55, Scatter=.2) if part == "brows" else {})))    # no other hair shades a brow, and it shone grey
 
 
 def grown(part, said):
@@ -441,6 +441,7 @@ def grown(part, said):
         g.set_editor_property("advanced_settings", s)
         looks.append(g)
     groom.set_editor_property("hair_groups_rendering", looks)
+    bend = override.ENABLE if said.get("rests") else override.DISABLE    # what lies on the shoulders goes with them: hair_grow.py grew guides there
     levels = []
     for n in range(len(looks)):
         lods = []
@@ -449,7 +450,7 @@ def grown(part, said):
             share, thick = STRANDS[min(i, len(STRANDS) - 1)] if i < len(STRANDS) else (.25 / (i - 1), 2.2 * (i - 1))
             l = unreal.HairLODSettings()
             for k, v in dict(curve_decimation=share if strand else 1., vertex_decimation=1. if i == 0 else .6, thickness_scale=thick if strand else 1., screen_size=SIZES[i], visible=True, geometry_type=kinds.STRANDS if strand else kinds.CARDS,
-                             simulation=override.DISABLE, global_interpolation=override.DISABLE).items():    # it goes with the skin it grows from, and not by itself: physics throws it up at every step
+                             simulation=override.DISABLE, global_interpolation=bend).items():    # it goes with the skin it grows from, and not by itself: physics throws it up at every step
                 l.set_editor_property(k, v)
             lods.append(l)
         h = unreal.HairGroupsLOD()
@@ -466,7 +467,7 @@ def grown(part, said):
                     c.set_editor_property(k, v)
                 rows.append(c)
         groom.set_editor_property("hair_groups_cards", rows)
-    groom.set_editor_property("enable_global_interpolation", False)
+    groom.set_editor_property("enable_global_interpolation", bool(said.get("rests")))
     still = []
     for g in groom.get_editor_property("hair_groups_physics"):
         s = g.get_editor_property("solver_settings")
@@ -488,12 +489,12 @@ def cards(name):
     return m, worn(name.rsplit("_", 1)[-1] + "_cards", parent("M_OpenCards"), maps)
 
 
-def bound(groom, body):
-    """Ties the hair to the skin it grows from, in the pose both were made in."""
+def bound(groom, body, points=100):
+    """Ties the hair to the skin it grows from, in the pose both were made in. points: of the skin, by which it is bent where it goes with the shoulders."""
     path = f"{HOME}/{groom.get_name()}_Binding"
     if lib.does_asset_exist(path):
         lib.delete_asset(path)
-    return keep(need(unreal.GroomLibrary.create_new_groom_binding_asset_with_path(path, groom, body, 100, None, 0), f"Unreal did not bind {groom.get_name()} to the head"))
+    return keep(need(unreal.GroomLibrary.create_new_groom_binding_asset_with_path(path, groom, body, points, None, 0), f"Unreal did not bind {groom.get_name()} to the head"))
 
 
 # --- the person --------------------------------------------------------------------------------------------------------------------------
@@ -612,7 +613,7 @@ def main():
     parts = [p for p in HAIRY if there(f"{WHO}_{p}.abc") and (QUALITY == "high" or p == "brows" or there(f"{WHO}_{p}_cards.fbx"))]    # brows are a few strands at any quality; a shaved head is its scalp
     for p in parts:
         groom = grown(p, hair.get(p, hair.get("hair", {})))
-        layers[HAIRY[p]] = (unreal.GroomComponent, dict(groom_asset=groom, binding_asset=bound(groom, meshes["Body"]), cast_shadow=p != "brows"))    # so few hairs throw no shadow, only grain
+        layers[HAIRY[p]] = (unreal.GroomComponent, dict(groom_asset=groom, binding_asset=bound(groom, meshes["Body"], 180 if hair.get(p, {}).get("rests") else 100), cast_shadow=p != "brows"))    # so few hairs throw no shadow, only grain
     step("hair")
     assembled(layers)
     step("blueprint")

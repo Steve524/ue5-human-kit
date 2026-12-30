@@ -34,6 +34,76 @@ def joints(rig, scale=1.):
     return {b.name: b.head_local * scale for b in rig.data.bones}
 
 
+def room(p, boots, flesh, gap=.004, low=.07):
+    """The shafts of boots (`p`: where their points are) set round the leg and let out evenly at each height until it fits in with `gap` metres to spare. Metres."""
+    faces, out, skin = triangles(boots)[0], p.copy(), places(flesh)
+    leg = BVHTree.FromPolygons(skin.tolist(), triangles(flesh)[0].tolist())
+    turns = [Vector((math.cos(a), math.sin(a), 0)) for a in np.arange(24) / 24 * math.tau]
+    for sign in (1, -1):
+        mine = p[:, 0] * sign > 0
+        ramp, above = np.clip((p[mine, 2] - low) / .06, 0, 1), skin[skin[:, 0] * sign > 0]
+        ramp = (ramp * ramp * (3 - 2 * ramp))[:, None]
+        for step in ("set", "let out"):
+            boot, levels, there, wall = BVHTree.FromPolygons(out.tolist(), faces.tolist()), [], [], []
+            for z in np.arange(low, p[mine, 2].max(), .005):
+                near = above[abs(above[:, 2] - z) < .015, :2]
+                middle = (near.min(0) + near.max(0)) / 2
+                a, b = ([t.ray_cast(Vector((*middle, z)), way, .12)[3] for way in turns] for t in (leg, boot))
+                if None not in b:    # the rim is not level: up there it goes as the last whole ring does
+                    levels.append((z, *middle))
+                    there.append([0 if x is None else x for x in a])
+                    wall.append(b)
+            levels, there, wall = np.array(levels), np.array(there), np.array(wall)
+            at = lambda v: np.interp(p[mine, 2], levels[:, 0], v)
+            if step == "set":
+                ring = wall[..., None] * np.array([w[:2] for w in turns])
+                off = soft_line((ring.min(1) + ring.max(1)) / 2)
+                out[mine, :2] -= np.stack([at(off[:, k]) for k in (0, 1)], 1) * ramp
+            else:
+                need = np.maximum(there + gap - wall, 0).max(1)
+                need = np.maximum(need, soft_line(need[:, None])[:, 0])
+                x = out[mine, :2] - np.stack([at(levels[:, k]) for k in (1, 2)], 1)
+                out[mine, :2] += x / (np.linalg.norm(x, axis=1, keepdims=True) + 1e-9) * at(need)[:, None] * ramp
+        print("WEAR shaft set over by mm", (off[::6] * 1000).round(1).tolist(), "let out by", (need[::6] * 1000).round(1).tolist())
+    return out
+
+
+def unlaced(o, trousers, many=200):
+    """Takes off boots the laces and eyelets that trousers cover: they came out through the cuffs. They are the small pieces above the sole. Metres."""
+    bm, cuffs = bmesh.new(), places(trousers)
+    bm.from_mesh(o.data)
+    bm.verts.ensure_lookup_table()
+    label = islands(len(bm.verts), np.array([[v.index for v in e.verts] for e in bm.edges]))
+    p, out = np.array([v.co for v in bm.verts]), []
+    for k in np.nonzero(np.bincount(label) * (np.bincount(label) < many))[0]:
+        mine = np.nonzero(label == k)[0]
+        q = p[mine]
+        beside = cuffs[(cuffs[:, 0] * q[0, 0] > 0) & (np.linalg.norm(cuffs[:, :2] - q[:, :2].mean(0), axis=1) < .05)]
+        if q[:, 2].min() > .075 and len(beside) and q[:, 2].max() > beside[:, 2].min() - .004:
+            out += mine.tolist()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in out], context="VERTS")
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def shell(o):
+    """Of boots only the faces that an eye sees from outside, as a tree: what lies next to their lining or under a flap is not outside them. Metres."""
+    p, tri = places(o), triangles(o)[0]
+    every = BVHTree.FromPolygons(p.tolist(), tri.tolist())
+    n = np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
+    n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
+    seen = [every.ray_cast(Vector(m + w * .0004), Vector(w), .12)[0] is None for m, w in zip(p[tri].mean(1), n)]
+    return BVHTree.FromPolygons(p.tolist(), tri[seen].tolist())
+
+
+def soft_line(v, times=8):
+    """Values along a line, (n, k), each eased towards its neighbours."""
+    for _ in range(times):
+        wide = np.pad(v, ((1, 1), (0, 0)), mode="edge")
+        v = (wide[:-2] + 2 * v + wide[2:]) / 4
+    return v
+
+
 def pulls(o):
     w = np.zeros((len(o.data.vertices), len(o.vertex_groups)), np.float32)
     for v in o.data.vertices:
@@ -389,6 +459,8 @@ class Wearer:
         was, bones = pulls(whole)
         own[worn] = s.own(p[worn], was[worn], bones)
         hangs = skirted(whole)
+        if "Rides" in whole.data.attributes:    # ruffles move as the garment does that they are sewn to: with the skin beside it
+            hangs &= noted(whole, "Rides")[:, 0] < .5
         beside, free = own[hangs], np.zeros((int(hangs.sum()), len(s.names)), np.float32)
         for j, n in enumerate(bones):
             if was[hangs, j].any():
@@ -533,6 +605,27 @@ def bent(rig, names, pose):
     return out
 
 
+def stiff(worn):
+    """Which points are of this kit's own boots."""
+    return noted(worn, "Stiff")[:, 0] > .5 if "Stiff" in worn.data.attributes else np.zeros(len(worn.data.vertices), bool)
+
+
+def booted(body, worn):
+    """Which points of the skin are the foot in such boots. It stands on the floor, as deep as their sole, and came out between the treads: it has to be left out."""
+    return in_boots(places(body), places(worn)[stiff(worn)])
+
+
+def in_boots(p, q):
+    """The same for points of a foot or a sock (p) and of the boots (q), in centimetres."""
+    out = np.zeros(len(p), bool)
+    for sign in (1, -1):
+        boot = q[q[:, 0] * sign > 0, 2]
+        if len(boot):
+            top = np.percentile(boot, 99)
+            out |= (p[:, 0] * sign > 0) & (p[:, 2] < top - (8 if top > 20 else 1))    # less, where the shaft was cut off in a trouser leg
+    return out
+
+
 class Dressed:
     """A MetaHuman and what it wears, in centimetres, to be looked at in any pose: what lies under what, and what comes out through it."""
 
@@ -563,9 +656,11 @@ class Dressed:
         back = lambda t, v, w, r: (lambda h: h[1] is not None and h[1].dot(Vector(w)) > 0)(t.ray_cast(Vector(v), -Vector(w), r))
         ends = s.open = s.openings()
         shown = lambda v: ends and ends.find(v)[2] < edge
+        s.stiff, s.booted = stiff(worn), booted(body, worn)    # neither drawn nor cleared
         s.under = {"skin": np.array([i for i, (v, w) in enumerate(zip(s.p, n)) if (hit(every, v, w, 6.) or back(every, v, w, reach)) and not shown(v)], int)}
         if "narrow" in rig:    # MakeHuman's thighs touch, and no look from there meets the cloth: what is not under it, but is only a patch far from any opening, is under it too
             s.under["skin"] = np.nonzero(s.closed(np.isin(np.arange(len(s.p)), s.under["skin"]), edge))[0]
+        s.under["skin"] = s.under["skin"][~s.booted[s.under["skin"]]]
         for a, b in ((2, 1), (1, 0), (0, 1)):    # shoes under trousers, trousers under a shirt, or the shirt tucked into them
             t, hem = s.tree(s.q, s.kind == b), s.ends(s.kind == b) if a == 2 else None
             s.under[a, b] = np.array([i for i in np.nonzero(part == a)[0] if t and (hit(t, s.q[i], m[i], 6.) or hem and hem.find(s.q[i])[2] > reach and back(t, s.q[i], m[i], reach))], int)    # a boot may be out already; right at the hem it is to be seen
@@ -916,8 +1011,9 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
                     if .02 < far < 2:
                         need[i] = max(need[i], min(step, far))
         print("WEAR let out", int((need > 0).sum()), "points of", len(need), "by up to", round(float(need.max()), 2), "cm")
+        need[d.stiff] = 0
         size = np.linalg.norm(toward, axis=1, keepdims=True)
-        size[d.part == 2] = 0    # but a shoe swells
+        size[d.part == 2] = 0    # but a shoe swells, if it is not a stiff one
         push = np.where(size > 1e-6, toward / np.maximum(size, 1e-6), ways) * need[:, None]
         for part, k in [(part, k) for part in range(3) for k in np.unique(wall)]:
             these = np.nonzero((d.part == part) & free & (wall == k))[0]
@@ -985,6 +1081,18 @@ def let_out(rig, body, worn, cut=None, turns=18, step=.5, most=4.):
     if "Still" in worn.data.attributes:
         still = noted(worn, "Still")[:, 0] > .5
         d.q[still] = rest[still]
+        if "Rides" in worn.data.attributes:    # ruffles go as the cloth goes that they are sewn to, or it is let out over them and they are gone
+            ride, cloth_ = np.nonzero(noted(worn, "Rides")[:, 0] > .5)[0], np.nonzero((d.part == 0) & ~still)[0]
+            near = tree(rest[cloth_])
+            for i in ride:
+                found = near.find_n(rest[i], 8)
+                k, w = cloth_[[x[1] for x in found]], np.array([1 / (x[2] + .3) for x in found])
+                d.q[i] = rest[i] + (w[:, None] * (d.q[k] - rest[k])).sum(0) / w.sum()
+            low = np.isin(np.arange(len(rest)), ride) & (rest[:, 2] < 115) & (abs(rest[:, 0]) < 30)    # and lace along a hem lies on what is under it
+            if low.any() and (d.kind == 1).any():
+                at = d.q.copy()
+                at[~low] += 1e4
+                d.q[low] = over_it(at, low, d.tree(d.q, d.kind == 1), 100.)[low]
     worn.data.vertices.foreach_set("co", d.q.astype(np.float32).ravel())
     worn.data.update()
 
@@ -1010,8 +1118,9 @@ def hidden_skin(rig, body, worn):
     out[ids] = covered(d.p[ids] - ways[ids] * .3, ways[ids], d.tree(d.q), 15.)
     if "narrow" in rig and d.open:    # an open person's is only left out while they are dressed, and nobody looks in so far
         out[ids] |= np.array([d.open.find(v)[2] > (INSIDE if v[2] < 138 else COLLAR) for v in d.p[ids]])
+    out |= d.booted
     if d.hangs.any():    # but no leg under a skirt
-        return (d.closed(out, DEEP) & (d.p[:, 2] > d.split + 4))[d.skin].all(1)
+        return (d.closed(out, DEEP) & (d.p[:, 2] > d.split + 4) | d.booted)[d.skin].all(1)
     return d.closed(out, DEEP)[d.skin].all(1)    # what is left as an island far from any opening is under cloth too, though it may have come through: an armpit
 
 

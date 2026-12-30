@@ -15,7 +15,8 @@ EYES = np.array((0, -.1100, 1.6655))    # between the fronts of the eyes, on eve
 
 # name: (where it lies in packs/, or where a woman's and where a man's does, its weave, how much too big it is cut, how deep its hem is, whatever else it needs)
 # picture, bumps and folds: how much of the garment's own photograph, of its relief and of the fine folds of its hanging is painted, 0 to 1. longer: metres added to its length. lined: its openings are turned in. level: its hem is
-# cut in arches. wide_neck: a woman's undershirt has no straps under it.
+# cut in arches. wide_neck: a woman's undershirt has no straps under it. shaped: it keeps the shape it was drawn in, and is not hung. frills: with ruffles, lace and buttons of its own (frills.npz beside it). over: worn over a skirt, not in it.
+# made/clothes/: in the folder clothes beside this file, drawn for this kit.
 SHIRTS = dict(
     tee=(("shirts01/clothes/joepal_crude_t-shirt_female", "shirts01/clothes/toigo_basic_tucked_t-shirt"), "pique", .03, .012, dict(seams=dict(shirt=0), longer=.075, lined=True, wide_neck=True)),
     polo=("shirts01/clothes/namuhekam_male_polo_shirt", "pique", .035, .015, dict(seams=dict(shirt=.45), bumps=dict(shirt=0))),
@@ -24,6 +25,7 @@ SHIRTS = dict(
     knit=("shirts02/clothes/mindfront_knitted_sweater_01", "knit", .06, 0, dict(longer=.045, rib=dict(shirt=.05), seams=dict(shirt=0))),
     sweater=("shirts02/clothes/janexx_old_female_sweater", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0), picture=dict(shirt=0), bumps=dict(shirt=0), level=True)),    # its own picture has patches and a fox
     fisherman=("shirts01/clothes/toigo_fisherman_sweater", "knit", .06, 0, dict(rib=dict(shirt=.05), seams=dict(shirt=0))),
+    puff_blouse=("made/clothes/puff_blouse", "pique", .02, 0, dict(seams=dict(shirt=0), longer=.115, shaped=True, frills=True, over=True, bumps=dict(shirt=1.))),
     blouse=("shirts03/clothes/elvs_ruffle_sleeve_peasant_blouse_1", "pique", .05, .012, dict(seams=dict(shirt=0))),
 )
 TROUSERS = dict(
@@ -41,6 +43,7 @@ SHOES = dict(
     ankle_boots="shoes01/clothes/toigo_ankle_boots_male", ankle_boots_slim="shoes01/clothes/toigo_ankle_boots_female", flats="shoes01/clothes/toigo_flats", ballet_flats="shoes01/clothes/toigo_ballet_flats",
     sneakers="shoes02/clothes/culturalibre_sneakers", running="shoes02/clothes/punkduck_running_shoes_01", tennis="shoes02/clothes/punkduck_tennis_shoes",
     oxford="shoes02/clothes/mindfront_shoes_oxford_male", biker_boots="shoes03/clothes/mindfront_shoes_biker_boots_male", winter_boots="shoes03/clothes/punkduck_winter_boots",
+    lace_boots="made/clothes/lace_boots",
 )
 # Assumed by gender. dark: how much the materials darken the painted skin. shade and tone: how light and what colour it is painted.
 WOMAN = dict(dark=.48, shade=.76, tone=(.95, .86, .82), shoulders=(.166, .230), shirt="tee", trousers="slim_jeans", shoes="sneakers")
@@ -51,7 +54,7 @@ BODY = dict(gender=None, age=.5, muscle=.5, weight=.5, height=.5, proportions=.5
 RULE = lambda c, sat, X, Y, Z: c < .3
 IS_BODY = dict(gender=0., age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, race=(0., 0., 1.))
 IS = dict(shirt="tee", trousers="slim_jeans", shoes="sneakers", shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.), button=(.30, .26, .20), plaid=.080, plaid_line=True, stripes=.0042, mud=.5,
-          slack=dict(shirt=.05), socks=.20, socks_colour=(.6, .6, .58), lace=True, bows=(), headdress=True, trim_colour=(.75, .73, .70), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
+          slack=dict(shirt=.05), socks=.20, socks_colour=(.6, .6, .58), sock_ruffles=1, lace=True, bows=(), headdress=True, trim_colour=(.75, .73, .70), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
 
 # The same for a MetaHuman. What shapes or paints MakeHuman's skin has no place there.
 SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone")
@@ -230,6 +233,11 @@ def trimmed(out, hair):
     skirt = str(out["trousers"]).startswith("made/skirts/")
     if "socks" in out and not .08 <= out["socks"] <= .60:
         raise Wrong(f"socks = {out['socks']} has to be how high they reach, in metres, from .08 to .60")
+    layers = out.get("sock_ruffles", 1)
+    if not 1 <= layers <= 4:
+        raise Wrong(f"sock_ruffles = {layers} has to be how many layers of lace each sock has, from 1 to 4")
+    if layers > 1 and not (out.get("lace") and out.get("socks", 0) >= .10 + .04 * layers):
+        raise Wrong(f"sock_ruffles = {layers} needs lace = True and socks of at least {.10 + .04 * layers:.2f}")
     for b in out.get("bows", ()):
         if b not in BOWS:
             raise Wrong(f"bows: {b!r} is no place for one. Choose from: {', '.join(BOWS)}")

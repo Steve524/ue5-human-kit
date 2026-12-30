@@ -263,10 +263,8 @@ class Tailor:
 
     def other(s, slot, name):
         """Shoes, and whatever else is one thing with one picture."""
-        pictures = {k: v for k, v in s.pictures(name).items() if k != "Masks"}
-        bumped = "Normal" in pictures
-        parent = s.k["parent"]("M_ShoesBumped", s.k["shoe_bumped"], s.start("colour"), s.start("normal")) if bumped else s.k["parent"]("M_Shoes", s.k["shoe"], s.start("colour"))
-        return s.k["worn"](slot, parent, pictures, {})
+        pictures = s.pictures(name)
+        return s.k["worn"](slot, s.k["shod"](pictures, lambda k: s.start(k.lower())), pictures, {})
 
     def mesh(s, name, wear):
         """One layer on MetaHuman's skeleton. wear: the material for a slot's name."""
@@ -454,7 +452,8 @@ def dress(said):
     if person["accessories"]:
         layers += need(optional("meta_accessories"), "this kit has no meta_accessories.py").bring(WHO, person, FROM).values()
     for mesh in layers:
-        under = f"{WHO}_hidden" if mesh.get_name() == f"{WHO}_outfit" and os.environ["HUMAN_QUALITY"] == "light" else None    # in a crowd nobody is undressed; high keeps the whole body
+        under = f"{WHO}_hidden" if os.environ["HUMAN_QUALITY"] == "light" else f"{WHO}_feet"    # in a crowd nobody is undressed; high keeps the whole body, but for feet that stand in the sole of a boot
+        under = under if mesh.get_name() == f"{WHO}_outfit" and os.path.exists(f"{FROM}/{under}.png") else None
         choose(character, "SkeletalMesh", item(mesh, covers=under and tailor.hidden(under)))
     how = unreal.MetaHumanCharacterEditorBuildParameters()
     how.pipeline_type, how.pipeline_quality = unreal.MetaHumanDefaultPipelineType.OPTIMIZED, getattr(unreal.MetaHumanQualityLevel, QUALITY[os.environ["HUMAN_QUALITY"]])

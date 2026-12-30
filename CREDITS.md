@@ -52,3 +52,9 @@ From pictures, and in skirts (`like_pictures.jpg`, `skirts.jpg`, `skirt_walk.gif
 - knitted sweater 01: by [Mindfront](http://www.makehumancommunity.org/node/660), CC BY, altered to fit
 - shoes biker boots male: by [Mindfront](http://www.makehumancommunity.org/node/624), CC BY, altered to fit
 - ballet flats: by [MargaretToigo](http://www.makehumancommunity.org/node/1734), CC0, altered to fit
+
+In the kit's own clothes (`drawn_clothes.jpg`):
+
+- The woman in black: a head from ICT-FaceKit, MIT, and body and skin from MakeHuman, CC0, as above
+- The woman in blue: a MetaHuman, made with Epic Games' MetaHuman Creator from the presets Vivian and Jelena, under the [Unreal Engine licence](https://www.unrealengine.com/eula)
+- Haircut, blouse, skirt, socks, boots, lace, bow and headdress: made by this kit

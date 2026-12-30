@@ -34,7 +34,7 @@ import skirts
 import trims
 import wear
 from poses import ARMS_DOWN
-from mesh import attribute, corners, export, limit, pieces, places, read, soft, tree_of, triangles
+from mesh import attribute, corners, export, limit, note, pieces, places, put, read, soft, tree_of, triangles
 from raster import draw, spread
 
 FOLDER, OUT, FILE, *BARE = sys.argv[sys.argv.index("--") + 1:]    # BARE: a MetaHuman's body from Unreal, to dress that one instead
@@ -53,6 +53,8 @@ def services():
 
 
 def find(path):
+    if path.startswith("made/"):
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), path[len("made/"):])
     if os.path.isdir(os.path.join(PACKS, path)):
         return os.path.join(PACKS, path)
     raise SystemExit("missing " + path)
@@ -63,7 +65,7 @@ def maps(folder, kind=".mhmat"):
     found = {}
     for f in sorted(glob.glob(os.path.join(folder, "*" + kind))):
         for line in open(f, encoding="utf-8", errors="ignore"):
-            m = re.match(r"\s*(diffuse|normalmap)Texture\s+(.+?)\s*$", line)
+            m = re.match(r"\s*(diffuse|normalmap|masks)Texture\s+(.+?)\s*$", line)
             if m:
                 p = os.path.join(folder, os.path.basename(m[2]))
                 if os.path.exists(p):
@@ -758,7 +760,7 @@ def paint_clothes(name, spec, made, meta):
 
 def trim(spec):
     """Whether they wear anything of trims.py's."""
-    return bool(spec.get("lace") or spec.get("bows") or spec.get("headdress"))
+    return bool(spec.get("frills") or spec.get("lace") or spec.get("bows") or spec.get("headdress"))
 
 
 def hemline(s):
@@ -1196,7 +1198,7 @@ def make(name, spec, humans, targets):
     for path, slot in ((spec["trousers"], "trousers"), (spec["shirt"], "shirt"), (spec["shoes"], "shoes")):
         if not path:    # goes without
             continue
-        if path.startswith("made/"):
+        if path.startswith("made/skirts/"):
             parts.append((None, slot, path))
             continue
         folder = find(path)
@@ -1248,7 +1250,9 @@ def make(name, spec, humans, targets):
     meta = metahuman.Meta(BARE[0], skeleton) if BARE else None    # or the open person's own, as soon as their body is finished
     done, kinds, worn = [], [], {}
     skirt = None
-    tucked = bool(spec["shirt"] and (spec.get("tucked") or (spec["trousers"] or "").startswith("made/skirts/")))
+    drawn = (spec["shoes"] or "").startswith("made/")    # this kit's own: stiff, light enough, and with nothing to sew
+    legged = bool(spec["trousers"]) and not spec["trousers"].startswith("made/skirts/")
+    tucked = bool(spec["shirt"] and (spec.get("tucked") or (spec["trousers"] or "").startswith("made/skirts/") and not spec.get("over")))
     for o, slot, folder in [(body, "skin", None), *parts]:
         if o is None:    # a skirt is made round the finished body: there is nothing to fit or to hang
             low, hi, skirt = skirts.sew(meta.flesh, wear.in_arm(meta.w, meta.names), folder.split("/")[-1], bool(spec.get("lace")))
@@ -1261,10 +1265,14 @@ def make(name, spec, humans, targets):
             o.matrix_basis = Matrix()
         w = weights(o, bones)
         p = places(o)
+        if slot == "shoes" and drawn:    # held by three places of the foot, whose weights say nothing about a sole or a shaft
+            w[:] = 0
+            for s, sign in (("_l", 1), ("_r", -1)):
+                w[p[:, 0] * sign > 0, bones.index("foot" + s)] = 1
         q = np.einsum("vb,bij,vj->vi", w, every, np.concatenate([p, np.ones((len(p), 1), np.float32)], 1))[:, :3]
         flags = np.zeros((len(p), 4), np.float32)
         flags[:, 3] = slot not in ("shirt", "trousers")
-        if slot == "shoes":  # tuck the tops of boots into the trousers
+        if slot == "shoes" and (legged or not drawn):  # tuck the tops of boots into the trousers
             for sign in (1, -1):
                 mine = (q[:, 0] * sign > 0) & (q[:, 2] > .085)
                 middle = np.array([sign * .141, .012])
@@ -1354,7 +1362,8 @@ def make(name, spec, humans, targets):
             if slot == "trousers":
                 wear.zip_up(o)
             meta.follow(o)    # only now: its open seams were sewn where they lay side by side
-            if slot == "shirt" and not tucked:
+            shaped = slot == "shirt" and bool(spec.get("shaped"))
+            if slot == "shirt" and not tucked and not shaped:
                 meta.fall(o, spec["slack"]["shirt"])
             count = sum(len(f.vertices) - 2 for f in o.data.polygons)
             if count < (4700 if slot == "trousers" else 5600):
@@ -1374,16 +1383,17 @@ def make(name, spec, humans, targets):
             bpy.ops.object.select_all(action="DESELECT")
             under = [meta.flesh, *(x for x, k in zip(done, kinds) if k == "trousers" and not skirt)]
             pad = padded(*under, hi) if len(under) > 1 and not tucked else None
-            hang(hi, [pad] if pad else under, slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
+            if not shaped:
+                hang(hi, [pad] if pad else under, slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
             meta.outside(hi)
             if pad:
                 bpy.data.objects.remove(pad)
-            if slot == "shirt" and not tucked:    # it has sagged into the small of the back
+            if slot == "shirt" and not tucked and not shaped:    # it has sagged into the small of the back
                 meta.fall(hi, spec["slack"]["shirt"])
-            if slot == "shirt":  # the crumples under a chest, which cloth of this weight doesn't make
+            if slot == "shirt" and not shaped:  # the crumples under a chest, which cloth of this weight doesn't make
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] < -.02) * paint.step(1.10, 1.17, q[:, 2]) * paint.step(1.40, 1.34, q[:, 2]) * (abs(q[:, 0]) < .20) * (abs(q[:, 0]) > (.012 if spec.get("buttons") else 0)), 40)
-            if slot == "shirt" and opened and not tucked:    # and a ridge like a belt over the small of the back
+            if slot == "shirt" and opened and not tucked and not shaped:    # and a ridge like a belt over the small of the back
                 q = places(hi)
                 smooth_part(hi, (q[:, 1] > .0) * paint.step(.90, .96, q[:, 2]) * paint.step(1.20, 1.12, q[:, 2]) * (abs(q[:, 0]) < .20), 60)
             hi.data.shade_smooth()
@@ -1398,13 +1408,16 @@ def make(name, spec, humans, targets):
             thin(o, free, most)
             worn[slot] = (o, hi, folder)
         elif slot == "shoes":
-            weld(o, .0002)
-            sew(o, .004)
+            if not drawn:
+                weld(o, .0002)
+                sew(o, .004)
             p = places(o)
             low = p[:, 2].min()
             p[:, 2] = np.where(p[:, 2] < .045, (p[:, 2] - low) * .045 / (.045 - low), p[:, 2])  # its sole on the floor: the ankle's height is the mannequin's, a thick sole went through
             o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
             p = meta.shoe(p, feet)
+            if drawn and not legged:
+                p = wear.room(p, o, meta.flesh)
             o.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
             low = 0.
             if "boots_male" in folder or "boots_female" in folder:  # a sole that sticks out, with a line above it
@@ -1417,9 +1430,12 @@ def make(name, spec, humans, targets):
             flags = np.zeros((len(p), 4), np.float32)
             flags[:, 0], flags[:, 3] = np.clip((p[:, 2] - low) / .16, 0, 1), 1  # how high above the sole
             o.data.color_attributes["Parts"].data.foreach_set("color", flags.ravel())
+            if drawn:
+                note(o, "Stiff", np.ones((len(p), 3)))
             keep = .35 + .65 * paint.step(.02, .05, p[:, 2] - low)
             keep[[i for i in rims(o, 9) if p[i, 2] > .30]] = 0  # the top edge stays as it is
-            thin(o, keep, 9000)
+            if not drawn:
+                thin(o, keep, 9000)
         kinds.append(slot)
         o.data.shade_smooth()
         done.append(o)
@@ -1427,20 +1443,33 @@ def make(name, spec, humans, targets):
             files = maps(folder)
             if "diffuse" in files:
                 paint.save(OUT, f"{name}_{slot}_colour", paint.load(files["diffuse"], size=1024))
-            if "normalmap" in files:
-                paint.save(OUT, f"{name}_{slot}_normal", paint.load(files["normalmap"], size=1024))
+            for kind, map_ in (("normal", "normalmap"), ("masks", "masks")):    # masks: how rough, whether metal, and what light reaches
+                old_ = os.path.join(OUT, f"{name}_{slot}_{kind}.png")
+                if map_ in files:
+                    paint.save(OUT, f"{name}_{slot}_{kind}", paint.load(files[map_], size=None if drawn else 1024))
+                elif os.path.exists(old_):    # of the shoes worn before
+                    os.remove(old_)
     by = dict(zip(kinds, done))
     booted = "shoes" in by and "trousers" in by
-    boots = tree_of(by["shoes"]) if booted else None
+    if booted and drawn and legged:
+        wear.unlaced(by["shoes"], by["trousers"])
+    boots = (wear.shell if drawn else tree_of)(by["shoes"]) if booted else None
     for o in worn["trousers"][:2] if booted else ():  # cuffs go round the shoes
         p = places(o)
-        for i in np.nonzero(p[:, 2] < .21)[0]:
-            q, n, _, d = boots.find_nearest(Vector(p[i]))
-            out = (Vector(p[i]) - q).dot(n)
-            if d < .05 and out < .008:
-                n = Vector((n.x, n.y, 0))
-                if n.length > .2:
-                    p[i] += np.array(n.normalized()) * min(.012, .008 - out)
+        for _ in range(6 if drawn else 1):    # a chunky one has more to go round, and the cloth beside goes along, or it crumples
+            push = {}
+            for i in np.nonzero(p[:, 2] < .21)[0]:
+                q, n, _, d = boots.find_nearest(Vector(p[i]))
+                out = (Vector(p[i]) - q).dot(n)
+                if d < .05 and out < .008:
+                    n = Vector((n.x, n.y, 0))
+                    if n.length > .2:
+                        push[i] = np.array(n.normalized()) * min(.012, .008 - out)
+            ids = np.array(list(push), int)
+            if drawn and push:
+                p = p + wear.drawn(p, ids, np.array(list(push.values())), .05)
+            elif push:
+                p[ids] += np.array(list(push.values()))
         e = np.array([x.vertices for x in o.data.edges])
         low = paint.step(.24, .17, p[:, 2])[:, None]
         for _ in range(3):  # no spikes where the shoe pushed
@@ -1457,11 +1486,11 @@ def make(name, spec, humans, targets):
         bpy.data.objects.remove(hi)
         low.data.uv_layers[0].data.foreach_set("uv", sheet_uv(corners(low, 0), part).astype(np.float32).ravel())
     if skirt and "shirt" in by:
-        skirt.tuck(by["shirt"], wear.in_arm(*wear.pulls(by["shirt"])))
+        (skirt.tuck if tucked else skirt.under)(by["shirt"], wear.in_arm(*wear.pulls(by["shirt"])))
     # Skin.
     if opened and "shirt" in worn and "trousers" in worn and not tucked:
         over_the_waist(by["shirt"], by["trousers"])
-    tidy(done, kinds, tucked)
+    tidy(done, kinds, tucked or bool(skirt))
     if not BARE:    # a MetaHuman has its own
         paint_skin(name, spec, body)
     body.data.uv_layers.remove(body.data.uv_layers["Old"])
@@ -1470,12 +1499,25 @@ def make(name, spec, humans, targets):
         print("FACING", name, part, "inside out:", round(wrong, 3), "was", round(by[part]["facing"], 3))
         if wrong > by[part]["facing"] + .06:
             raise SystemExit("a garment is inside out: not publishing this one")
+        if part == "shirt" and spec.get("frills"):    # sewn on before its own edges are turned in
+            frilled = trims.frills(by["shirt"], os.path.join(worn[part][2], "frills.npz"), (int(paint.SIZE * STRIP) + 8) / paint.SIZE, lambda uv: sheet_uv(uv, "shirt"))
         hems(by[part], neck=.002 if opened and not spec.get("buttons") else None)    # under a folded collar it covers the slit where that is sewn on
     if tucked and not skirt:
         tuck(by["shirt"])
     for o in finish_shirt(name, spec, by["shirt"], .035) if "shirt" in by else ():
         done.append(o)
         kinds.append("shirt")
+    if "shirt" in by and spec.get("frills"):
+        lace, spots = frilled
+        masks = paint.load(sheet_file(name, "masks"))[..., :3].copy()
+        trims.shaded(masks, os.path.join(worn["shirt"][2], "frills.npz"), lambda uv: sheet_uv(uv, "shirt"))
+        paint.save(OUT, f"{name}_clothes_masks", masks)
+        if by.get("trousers"):    # what hangs from the hem lies on what is beneath
+            q = places(lace)
+            low = (q[:, 2] < places(by["shirt"])[:, 2].min() + .09) & (abs(q[:, 0]) < .30)
+            put(lace, wear.over_it(q, low, tree_of(by["trousers"]), 1.))
+        done += [lace, buttons(name, dict(spec, button=spec.get("button", tuple(1.6 * c for c in spec["shirt_colour"]))), by["shirt"], spots, .0066)]
+        kinds += ["shirt"] * 2
     if trim(spec) and worn:
         left = (int(paint.SIZE * STRIP) + 8) / paint.SIZE
         more = [skirts.lace(skirt, skirt.style, left)] if skirt and spec.get("lace") and skirt.style.get("ruffle") else []
@@ -1672,6 +1714,8 @@ def main():
         if BARE:
             export(OUT, name + "_outfit", worn, meta.rig)
             paint.save(OUT, name + "_hidden", meta.hide)
+            if meta.feet is not None:
+                paint.save(OUT, name + "_feet", meta.feet)
         else:
             put_on(name, meta, worn)
     if BARE and dressed:    # an open person is measured with their head on: measure.py
