@@ -10,6 +10,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
+import bake
 import poses
 from mesh import covered, limit, nearest, noted, places, put, soft, triangles
 from raster import draw
@@ -573,11 +574,19 @@ def zip_up(o, top=.25, wide=.045):
 
 def through(p, ways, q, faces, reach, fold):
     """Points that have come out through the cloth (q, faces): there is none before them, along their own way out, and some behind. As (point, face, how far out)."""
-    near, share, far = nearest(q.astype(np.float32), faces.astype(np.int32), p.astype(np.float32))    # most lie well under it, and that is told at once
+    if bake.LIB:
+        found = np.empty((len(p), 6), np.float32)
+        bake.call("bake_through", bake.of(q), bake.of(faces, np.int32), bake.of(p), bake.of(ways), bake.of(fold, float), float(reach), found)
+        v, w = found[:, 1].astype(float), found[:, 2].astype(float)
+        near, share, far = found[:, 0].astype(int), np.stack([1 - v - w, v, w], 1), found[:, 3]
+    else:
+        near, share, far = nearest(q.astype(np.float32), faces.astype(np.int32), p.astype(np.float32))    # most lie well under it, and that is told at once
     a, b, c = (q[faces[near, k]] for k in range(3))
     n = np.cross(b - a, c - a)
     out_ = ((p - (np.stack([a, b, c], 1) * share[..., None]).sum(1)) * n).sum(1) / (np.linalg.norm(n, axis=1) + 1e-12)
     maybe = np.nonzero((far < 2 * reach) & ~((out_ < -.02) & (out_ < -.5 * far)))[0]
+    if bake.LIB:
+        return [(i, int(found[i, 4]), float(found[i, 5])) for i in maybe if found[i, 4] >= 0]
     if not len(maybe):
         return []
     tree, out = BVHTree.FromPolygons(q.tolist(), faces.tolist()), []
