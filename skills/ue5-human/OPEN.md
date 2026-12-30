@@ -43,7 +43,7 @@ pictures = dict(front="pictures/ada_front.png", three="pictures/ada_three.png", 
 
 | Picture | What it gives | What it has to be |
 |---|---|---|
-| `front` | the face, the colour of skin and lips | looking into the camera, mouth closed, even light, 250 pixels or more from forehead to chin |
+| `front` | the face, how far the eyes are open, the colour of skin, lips and eyes, the size of the irises, and a line drawn along the upper lids | looking into the camera, mouth closed, even light, 250 pixels or more from forehead to chin |
 | `three` | cheeks and nose in depth | about 45 degrees aside, either way |
 | `side` | the profile | exactly from the side, on a plain ground, nothing before the face |
 | `body` | weight and the girth of chest, waist, hips, thighs and calves | whole, from the front, plain ground, legs apart, arms held off, tight clothes: loose ones count as body |
@@ -52,7 +52,8 @@ pictures = dict(front="pictures/ada_front.png", three="pictures/ada_three.png", 
 `front` alone is enough, and so is `body` alone. Each more picture brings the face nearer. One picture shows one view: cut a wide sheet apart. The first time, `check` fetches MediaPipe, which finds the face (about 300 MB); the pictures never leave the computer.
 
 - Leave out `seed`, `own`, `like_body` and `uneven`. The lengths in millimetres still work, on top of the pictures: `ears=2`.
-- Choose `skin`, `hair` and the colour of the `eyes` yourself, by the pictures. `complexion = dict(makeup=0)` leaves out the colour of lips, cheeks and lids.
+- Choose `skin` and `hair` yourself, by the pictures. The eyes take their colour from the front picture; `eyes = dict(colour=...)` overrules it. `complexion = dict(makeup=0)` leaves out the colour of lips, cheeks and lids and the line along them. For a drawn face `complexion = dict(freckles=0, pores=.4, life=.4)` keeps the skin as clean as the drawing.
+- The size and colour of the irises and the line along the lids are for open people only: a MetaHuman's eyes and make-up are Epic's own, set by `eyes` and `skin`.
 - `check` ends with `likeness` and writes `<who>_beside.jpg`: the picture, the head still bald, and both over one another with the points found on each. `import` does the same in Unreal, with hair and light, as `unreal_beside.jpg`. **Look at both:** the number knows the features, not the ears, the hair or the skin.
 - Not from pictures: ears, hair, how tall they are and how long their limbs are. Everybody stands on the mannequin's bones.
 

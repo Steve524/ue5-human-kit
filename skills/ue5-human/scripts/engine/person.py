@@ -202,7 +202,9 @@ def opened(path, said):
     between("face", dict(apart=face["apart"]), .027, .037)
     if face["seed"] < 0:
         raise Wrong(f"face: seed = {face['seed']} has to be 0 or more")
-    eyes = filled(said.pop("eyes", {}), IS_EYES, EYES_ARE, "eyes")
+    eyes = said.pop("eyes", {})
+    seen = "front" in pictures and isinstance(eyes, dict) and "colour" not in eyes    # then it is read off the picture
+    eyes = dict(filled(eyes, IS_EYES, EYES_ARE, "eyes"), seen=seen)
     between("eyes", dict(white=eyes["white"], **{f"colour[{i}]": c for i, c in enumerate(eyes["colour"])}))
     tone = filled(said.pop("complexion", {}), SKIN_TONE, SKIN_TONE, "complexion")
     between("complexion", tone, 0, 2, ("red",))

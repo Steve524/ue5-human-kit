@@ -134,6 +134,65 @@ def test_a_fringe_is_not_taken_for_skin():
     assert np.allclose(pictures.colours(im, at)["skin"], want, atol=.02)
 
 
+def eyed(line, iris=1.):
+    """A drawn pair of eyes, blue first, and the finder's points for it. line: how thick the line along the upper lids is, in pixels."""
+    cv2 = pytest.importorskip("cv2")
+    import pictures
+    im, at = np.full((600, 600, 3), (150, 170, 225), np.uint8), np.full((478, 2), 300.)
+    at[pictures.TOP], at[pictures.CHIN] = (300, 60), (300, 560)
+    at[[50, 280, 205, 425]] = (200, 400), (400, 400), (210, 420), (390, 420)
+    for way, x, middle, lid in ((-1, 180, 468, (133, 173, 157, 158, 159, 160, 161, 246, 33)), (1, 420, 473, (362, 398, 384, 385, 386, 387, 388, 466, 263))):
+        t = np.linspace(-1, 1, 9)
+        edge = np.stack([x + way * t * 50, 300 - 26 * np.cos(t * np.pi / 2)], 1)
+        low = np.stack([x + way * t[::-1] * 50, 300 + 18 * np.cos(t * np.pi / 2)], 1)
+        cv2.fillPoly(im, [np.concatenate([edge, low]).astype(np.int32)], (235, 235, 235))
+        r = int(24 * iris)
+        inside = np.zeros(im.shape[:2], np.uint8)
+        cv2.fillPoly(inside, [np.concatenate([edge, low]).astype(np.int32)], 1)
+        disc = cv2.circle(np.zeros_like(inside), (x, 300), r, 1, -1) & inside
+        im[disc > 0] = (60, 110, 90)
+        if line:
+            cv2.fillPoly(im, [np.concatenate([edge, edge[::-1] - (0, line)]).astype(np.int32)], (12, 10, 12))
+            end = edge[-1] - (way * 12, 8 + line / 2)
+            cv2.line(im, tuple(end.astype(int).tolist()), (int(end[0] + way * 34), int(end[1] + 4)), (12, 10, 12), max(2, line // 2))
+        at[list(lid)], at[middle] = edge, (x, 300)
+        at[middle + 1:middle + 5] = np.array((x, 300)) + 23 * np.array(((1, 0), (0, 1), (-1, 0), (0, -1)))
+    return pictures, im, at
+
+
+def test_a_line_drawn_along_the_lids_is_measured():
+    pictures, im, at = eyed(line=12)
+    im[230:290, 172:182] = (30, 25, 30)    # a strand of hair across one of them
+    found = pictures.liner(im, at)
+    assert found and len(found) == 2
+    for top, low in found:
+        thick = np.array(low)[10:45, 1] - np.array(top)[10:45, 1]
+        assert 9 < np.median(thick) < 18 and thick.max() < 22
+
+
+def test_bare_lids_have_no_line():
+    pictures, im, at = eyed(line=0)
+    assert pictures.liner(im, at) is None
+    pictures, im, at = eyed(line=2)    # lashes
+    assert pictures.liner(im, at) is None
+
+
+@pytest.mark.parametrize("iris", (1., 1.25))
+def test_an_iris_is_as_large_as_it_is_drawn(iris):
+    pictures, im, at = eyed(line=0, iris=iris)
+    got = pictures.irises(im, at)
+    assert abs(got["size"] - 24 * iris / 240) < .008
+    assert got["colour"][1] > got["colour"][0]    # green stays green
+
+
+def test_eyes_take_the_pictures_colour_unless_told(tmp_path):
+    _, spec = person.load(written(tmp_path, 'pictures = dict(front="a.png")\n', "a.png"))
+    assert spec["eyes"]["seen"]
+    _, spec = person.load(written(tmp_path, 'pictures = dict(front="a.png")\neyes = dict(colour=(.1, .1, .1))\n', "a.png"))
+    assert not spec["eyes"]["seen"]
+    assert not person.load(written(tmp_path, "face = dict(seed=2)\n"))[1]["eyes"]["seen"]
+
+
 def test_a_busy_ground_is_refused():
     pytest.importorskip("cv2")
     import pictures
