@@ -1,4 +1,7 @@
 """People made from pictures: the parts that need neither Blender nor the face finder."""
+import argparse
+import contextlib
+import json
 import os
 import sys
 
@@ -201,3 +204,25 @@ def test_a_shadow_that_joins_the_feet_does_not_close_the_legs():
     assert not on[800, 350] and on[310, 345] and on[800, 300]
     legs = pictures.rows(im, "body")[150]
     assert len(legs) == 2 and figure.stretches(on[800]) == [(250, 335), (365, 450)]
+
+
+@pytest.mark.parametrize("lacking", ([], ["shoes02/x"]))
+def test_a_check_of_an_open_person_runs_to_its_end_and_tells_the_likeness(tmp_path, monkeypatch, lacking):
+    """Everything heavy is left out: what is tried is that check_open() still has all it calls, and that no finding gets lost."""
+    import human
+    out = tmp_path / "ada"
+    out.mkdir()
+    fine = [dict(what="maps", ok=True, says="all there")]
+    (out / "measured.json").write_text(json.dumps(fine))
+    (out / "ada_unreal.json").write_text("{}")
+    for name in ("need_packs", "need_face", "staged", "write_credits", "twice"):
+        monkeypatch.setattr(human, name, lambda *a, **k: None)
+    monkeypatch.setattr(human, "HUMANS", str(tmp_path))
+    monkeypatch.setattr(human, "stamps_open", lambda *a: dict(checked="x"))
+    monkeypatch.setattr(human, "workshop", lambda *a: contextlib.nullcontext("p"))
+    monkeypatch.setattr(human, "open_credits", lambda *a: ([], lacking))
+    monkeypatch.setattr(human, "judged_open", lambda *a: [])
+    monkeypatch.setattr(human, "in_one", lambda have: False)
+    monkeypatch.setattr(human, "alike", lambda *a: dict(what="likeness", ok=True, says="near"))
+    human.check_open(argparse.Namespace(who="ada"), dict(assets=""), "ada.py", dict(packs=[], pictures=dict(front="a.png")))
+    assert [f["what"] for f in json.loads((out / "measured.json").read_text())] == ["maps", "likeness"]
