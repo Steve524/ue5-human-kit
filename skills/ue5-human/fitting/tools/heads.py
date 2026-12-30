@@ -3,7 +3,9 @@ Needs hd/<who>_baldside.png and hd/<who>_baldfront.png (hd/bald.py: the drawing 
 
 import sys, os, json, numpy as np, cv2
 from scipy.interpolate import RBFInterpolator
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from roster import table
+import fitnative
 
 H, W = sys.argv[1:3]
 os.chdir(H)
@@ -19,6 +21,11 @@ EAR = table("ear_heads")[W]
 
 
 def pap(im):
+    if fitnative.LIB is not None:
+        L = fitnative.bgr_to_lab(im)
+        b = np.median(L[:12].reshape(-1, 3), 0)
+        d = fitnative.lab_diff_mask(fitnative.gauss2d_aniso(L, 1.0), b, 0.7, 1.6, 1.6, 20.0)
+        return fitnative.morph_close(fitnative.morph_open(d, 5, 5), 25, 25)
     L = cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4")
     b = np.median(L[:12].reshape(-1, 3), 0)
     d = np.abs(cv2.GaussianBlur(L, (0, 0), 1) - b)
@@ -51,9 +58,11 @@ from scipy.ndimage import median_filter, gaussian_filter1d
 
 AN = np.radians(np.arange(22, 206, 6))
 m_ = np.array([ray(B, a) for a in AN])
-d_ = gaussian_filter1d(
-    median_filter(np.clip(np.array([ray(A, a) for a in AN]) - m_, -45, 45), 5, mode="nearest"), 1.0
-)
+raw_d = np.clip(np.array([ray(A, a) for a in AN]) - m_, -45, 45)
+if fitnative.LIB is not None:
+    d_ = fitnative.gauss1d_axis(fitnative.median_axis(raw_d, 5, mode="nearest"), 1.0, mode="reflect")
+else:
+    d_ = gaussian_filter1d(median_filter(raw_d, 5, mode="nearest"), 1.0)
 for a, m, d in zip(AN, m_, d_):
     u = np.array([np.cos(a), -np.sin(a)])
     src.append(c + u * m)
@@ -108,9 +117,12 @@ Z = np.arange(zc - 22, zc + 22, 1.0)
 g = np.stack(np.meshgrid(Y, Z, indexing="ij"), -1)
 G = f(g.reshape(-1, 2)).reshape(g.shape)
 G = np.clip(G, -3.5, 3.5)
-from scipy.ndimage import gaussian_filter
+if fitnative.LIB is not None:
+    G_ = np.stack([fitnative.gauss2d_aniso(G[..., i], 2.0, mode="nearest") for i in (0, 1)], -1)
+else:
+    from scipy.ndimage import gaussian_filter
 
-G_ = np.stack([gaussian_filter(G[..., i], 2.0, mode="nearest") for i in (0, 1)], -1)
+    G_ = np.stack([gaussian_filter(G[..., i], 2.0, mode="nearest") for i in (0, 1)], -1)
 k_ = np.clip((-1 - Y) / 3, 0, 1)[:, None, None]
 G = G * (1 - k_) + G_ * k_  # no notch at the back of the skull
 zb = zc - 1.5 - (front_ - 600) / PC

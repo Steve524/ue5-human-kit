@@ -3,7 +3,16 @@ A new check must fail on the version he marked and pass on the corrected one. Sh
 
 from roster import table
 import sys, os, json, numpy as np
-from scipy.ndimage import gaussian_filter1d as g1
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fitnative
+
+
+def g1(arr, s):
+    if fitnative.LIB is not None:
+        return fitnative.gauss1d(arr, s)
+    from scipy.ndimage import gaussian_filter1d
+
+    return gaussian_filter1d(arr, s)
 
 H, WHO = sys.argv[1], sys.argv[2]
 TEX = f"{H}/tex"

@@ -2,9 +2,10 @@
 
 import sys, os, json, numpy as np, cv2
 
-sys.path[:0] = [".", "."]
+sys.path[:0] = [".", ".", os.path.dirname(os.path.abspath(__file__))]
 from scipy.interpolate import RBFInterpolator
 from roster import table
+import fitnative
 
 R = os.path.dirname(os.path.abspath(__file__))
 os.chdir(sys.argv[1])
@@ -44,8 +45,12 @@ st = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 
 
 def mk(q):
     a = (np.abs(q.astype(int) - np.median(q[:30].reshape(-1, 3), 0)).sum(2) > 45).astype("u1")
-    a = cv2.morphologyEx(a, cv2.MORPH_CLOSE, np.ones((9, 9)))
-    n, L, S, _ = cv2.connectedComponentsWithStats(a)
+    if fitnative.LIB is not None:
+        a = fitnative.morph_close(a, 9, 9)
+        n, L, S = fitnative.cc2d_with_stats(a)
+    else:
+        a = cv2.morphologyEx(a, cv2.MORPH_CLOSE, np.ones((9, 9)))
+        n, L, S, _ = cv2.connectedComponentsWithStats(a)
     return L == 1 + np.argmax(S[1:, 4])
 
 
@@ -230,26 +235,50 @@ if (
         dg = np.asarray(A.sum(1)).ravel()
         on = dg > 0
         L = sp.diags(1 / np.maximum(dg, 1)) @ A
-        k = (np.exp(-((cKDTree(c).query(V[:, 1:])[0] / reach) ** 2)) * st(0.3, 1.5, np.abs(V[:, 0])))[:, None]
-        k[k < 0.03] = 0
-        W = V.copy()
-        for i in range(turns):
-            W[on] += (0.6 * k * (L @ W - W))[on]
-        D = W - V
-        q = np.nonzero(on & ((k[:, 0] > 0) | (cKDTree(c).query(V[:, 1:])[0] < reach * 3)))[0]
-        s_ = 0.35
-        o0 = np.r_[-10, V[q, 1:].min(0) - 0.5]
-        hi = np.r_[10, V[q, 1:].max(0) + 0.5]
-        sh = np.ceil((hi - o0) / s_).astype(int) + 1
-        G = np.stack(np.meshgrid(*[np.arange(m) for m in sh], indexing="ij"), -1).reshape(-1, 3) * s_ + o0
-        dd, ii = cKDTree(V[q]).query(G, 8)
-        wt = np.exp(-((dd / 0.35) ** 2)) + 1e-9
-        Gr = (
-            (D[q][ii] * wt[..., None]).sum(1) / wt.sum(1)[:, None] * (1 - st(0.8, 1.8, dd[:, 0]))[:, None]
-        ).reshape(*sh, 3)
-        from scipy.ndimage import map_coordinates
+        if fitnative.LIB is not None:
+            dc = fitnative.nearest_2d(c, V[:, 1:])
+            k = (np.exp(-((dc / reach) ** 2)) * st(0.3, 1.5, np.abs(V[:, 0])))[:, None]
+            k[k < 0.03] = 0
+            W = V.copy()
+            for _ in range(turns):
+                W[on] += (0.6 * k * (L @ W - W))[on]
+            D = W - V
+            q = np.nonzero(on & ((k[:, 0] > 0) | (dc < reach * 3)))[0]
+            s_ = 0.35
+            o0 = np.r_[-10, V[q, 1:].min(0) - 0.5]
+            hi = np.r_[10, V[q, 1:].max(0) + 0.5]
+            sh = np.ceil((hi - o0) / s_).astype(int) + 1
+            G = np.stack(np.meshgrid(*[np.arange(m) for m in sh], indexing="ij"), -1).reshape(-1, 3) * s_ + o0
+            dd0 = fitnative.nearest_pt(V[q], G)[0]
+            Gr = (
+                fitnative.idw_points(V[q], D[q], G, k=8, sigma=0.35, eps=1e-9, mode=1)
+                * (1 - st(0.8, 1.8, dd0))[:, None]
+            ).reshape(*sh, 3)
+            cx = (X - o0) / s_
+            u = np.stack(
+                [fitnative.map_coords_3d_mode(Gr[..., j], cx, mode="constant", cval=0.0) for j in range(3)], 1
+            )
+        else:
+            k = (np.exp(-((cKDTree(c).query(V[:, 1:])[0] / reach) ** 2)) * st(0.3, 1.5, np.abs(V[:, 0])))[:, None]
+            k[k < 0.03] = 0
+            W = V.copy()
+            for i in range(turns):
+                W[on] += (0.6 * k * (L @ W - W))[on]
+            D = W - V
+            q = np.nonzero(on & ((k[:, 0] > 0) | (cKDTree(c).query(V[:, 1:])[0] < reach * 3)))[0]
+            s_ = 0.35
+            o0 = np.r_[-10, V[q, 1:].min(0) - 0.5]
+            hi = np.r_[10, V[q, 1:].max(0) + 0.5]
+            sh = np.ceil((hi - o0) / s_).astype(int) + 1
+            G = np.stack(np.meshgrid(*[np.arange(m) for m in sh], indexing="ij"), -1).reshape(-1, 3) * s_ + o0
+            dd, ii = cKDTree(V[q]).query(G, 8)
+            wt = np.exp(-((dd / 0.35) ** 2)) + 1e-9
+            Gr = (
+                (D[q][ii] * wt[..., None]).sum(1) / wt.sum(1)[:, None] * (1 - st(0.8, 1.8, dd[:, 0]))[:, None]
+            ).reshape(*sh, 3)
+            from scipy.ndimage import map_coordinates
 
-        u = np.stack([map_coordinates(Gr[..., j], ((X - o0) / s_).T, order=1, cval=0.0) for j in range(3)], 1)
+            u = np.stack([map_coordinates(Gr[..., j], ((X - o0) / s_).T, order=1, cval=0.0) for j in range(3)], 1)
         print(
             w, "evened, most", np.abs(u).max(0).round(2), "wanted", np.abs(D).max(0).round(2), "lattice", sh
         )

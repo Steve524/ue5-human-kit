@@ -6,7 +6,7 @@ import sys, os, pprint, numpy as np, cv2
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path += [HERE, HERE + "/bench"]
-import lm, limbs, outline
+import lm, limbs, outline, fitnative
 
 HEADS, FIGURES = ("front", "three", "side"), ("front", "three", "side", "back")
 FACE_H, BODY_H = 887, 1024  # the sizes the scripts were tuned on
@@ -28,11 +28,12 @@ def groups(im, n):
     m = limbs.mask(im)
     h = len(m)
     for part in (0.92, 0.8, 0.7, 0.6, 0.5):
-        g = limbs.segs(
-            cv2.morphologyEx(
-                (m[: int(h * part)].sum(0) > 0.014 * h).astype("u1")[None], cv2.MORPH_CLOSE, np.ones((1, 9))
-            )[0]
-        )
+        row = (m[: int(h * part)].sum(0) > 0.014 * h).astype("u1")[None]
+        if fitnative.LIB is not None:
+            closed = fitnative.morph_close(row, 9, 1)[0]
+        else:
+            closed = cv2.morphologyEx(row, cv2.MORPH_CLOSE, np.ones((1, 9)))[0]
+        g = limbs.segs(closed)
         g = sorted(sorted(g, key=lambda s: s[0] - s[1])[:n])
         if len(g) == n and min(b - a for a, b in g) > 0.25 * max(b - a for a, b in g):
             return g
@@ -66,7 +67,10 @@ def turned(M):
 
 def even(name, im, P):
     """light on both cheeks, and under the jaw against the cheeks"""
-    L = cv2.cvtColor(cv2.GaussianBlur(im, (0, 0), 4), cv2.COLOR_BGR2LAB)[..., 0].astype(float)
+    if fitnative.LIB is not None:
+        L = fitnative.gauss2d_aniso(fitnative.bgr_to_lab(im), 4.0)[..., 0].astype(float)
+    else:
+        L = cv2.cvtColor(cv2.GaussianBlur(im, (0, 0), 4), cv2.COLOR_BGR2LAB)[..., 0].astype(float)
     at = lambda x, y: L[int(np.clip(y, 0, len(L) - 1)), int(np.clip(x, 0, L.shape[1] - 1))]
     a, b = at(*P[50, :2]), at(*P[280, :2])
     d = abs(a - b) / max(a, b)
@@ -148,12 +152,19 @@ def heads(name, V):
     return dict(left=way < 0, turn=abs(t), tall=tall / len(V[0]))
 
 
+def _cc_main(im):
+    m = limbs.mask(im)
+    if fitnative.LIB is not None:
+        n, l, s = fitnative.cc2d_with_stats(m)
+    else:
+        n, l, s, _ = cv2.connectedComponentsWithStats(m)
+    return np.isin(l, [i for i in range(1, n) if s[i, 4] > 0.02 * m.sum() and s[i, 3] > 0.02 * len(im)])
+
+
 def bodies(name, V):
     H = []
     for v, im in zip(FIGURES, V):
-        m = limbs.mask(im)
-        n, l, s, _ = cv2.connectedComponentsWithStats(m)
-        m = np.isin(l, [i for i in range(1, n) if s[i, 4] > 0.02 * m.sum() and s[i, 3] > 0.02 * len(im)])
+        m = _cc_main(im)
         y = np.nonzero(m.sum(1) > 3)[0]
         H.append((y[-1] - y[0]) / len(im))
         tell(
@@ -207,13 +218,14 @@ def strip(V, h):
 
 def widths(im):
     """how wide she is at the head and from the hips down, where the arms do not matter, in hundredths of her height"""
-    m = limbs.mask(im)
-    n, l, s, _ = cv2.connectedComponentsWithStats(m)
-    m = np.isin(l, [i for i in range(1, n) if s[i, 4] > 0.02 * m.sum() and s[i, 3] > 0.02 * len(im)])
+    m = _cc_main(im)
     y = np.nonzero(m.sum(1) > 3)[0]
     t = y[-1] - y[0]
+    qs = np.r_[np.arange(0.02, 0.13, 0.01), np.arange(0.58, 0.96, 0.02)]
+    if fitnative.LIB is not None:
+        return fitnative.silhouette_widths(m.astype("u1"), int(y[0]), int(t), qs)
     o = []
-    for q in np.r_[np.arange(0.02, 0.13, 0.01), np.arange(0.58, 0.96, 0.02)]:
+    for q in qs:
         x = limbs.segs(m[int(y[0] + q * t)])
         o.append((x[-1][1] - x[0][0]) / t * 100 if x else np.nan)
     return np.array(o)
@@ -222,11 +234,11 @@ def widths(im):
 def depth(im, side):
     """side view: front to back of the thighs and calves, and how far the glutes stand out from the thigh. Front and back: the hips between the arms. In hundredths of her height; nan where an arm or hand touches."""
     im = cv2.resize(im, None, fx=2000 / len(im), fy=2000 / len(im), interpolation=cv2.INTER_CUBIC)
-    m = limbs.mask(im)
-    n, l, s, _ = cv2.connectedComponentsWithStats(m)
-    m = np.isin(l, [i for i in range(1, n) if s[i, 4] > 0.02 * m.sum() and s[i, 3] > 0.02 * len(im)])
+    m = _cc_main(im)
     y = np.nonzero(m.sum(1) > 8)[0]
     t = y[-1] - y[0]
+    if fitnative.LIB is not None:
+        return fitnative.silhouette_depths(m.astype("u1"), int(y[0]), int(t), bool(side))
     row = lambda q: [
         (a / t * 100, b / t * 100) for a, b in limbs.segs(m[int(y[0] + q * t)]) if b - a > 0.012 * t
     ]

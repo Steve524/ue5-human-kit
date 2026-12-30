@@ -2,13 +2,19 @@
 Heights are measured from her eyes or, for shoes, from the floor."""
 
 import sys, os, json, glob, numpy as np
-from scipy.ndimage import gaussian_filter1d as g1
+from scipy.ndimage import gaussian_filter1d as _g1_fallback
 from scipy.spatial import ConvexHull
 
 H, WHO = sys.argv[1:3]
 os.chdir(H)
-sys.path[:0] = [".", "."]
-import raster
+sys.path[:0] = [".", ".", os.path.dirname(os.path.abspath(__file__))]
+import raster, fitnative
+
+
+def g1(arr, sigma, axis=-1, mode="reflect", **kw):
+    if fitnative.LIB is not None and not kw and mode in ("reflect", "nearest"):
+        return fitnative.gauss1d_axis(np.asarray(arr, dtype=np.float64), float(sigma), axis=axis, mode=mode)
+    return _g1_fallback(arr, sigma, axis=axis, mode=mode, **kw)
 
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 st = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
@@ -240,12 +246,12 @@ def lay(F, c, off):
     bc = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [1 / 3] * 3])
     p = np.einsum("kc,ncd->nkd", bc, q).reshape(-1, 3)
     n = np.repeat(n, len(bc), 0)
-    tr = cKDTree(p)
+    tr = cKDTree(p) if fitnative.LIB is None else None
     c = np.array(c)
     w = np.maximum(st(3.2, 5.5, np.abs(c[:, 0])), (c[:, 1] < ce[1]))[:, None]
     for i in range(120):
         c = c + w * (0.5 * (np.roll(c, 1, 0) + np.roll(c, -1, 0)) - c) * 0.8
-        d, j = tr.query(c, k=6)
+        d, j = fitnative.knn_pt(p, c, 6) if fitnative.LIB is not None else tr.query(c, k=6)
         h = np.median(((c[:, None] - p[j]) * n[j]).sum(2), 1)
         nn = unit(n[j].mean(1))
         c = c + w * nn * np.clip(off - h, -0.12, 0.3)[:, None] * (d[:, 0] < 3)[:, None]
@@ -523,9 +529,13 @@ def trainers(K, upper="cream", sole="white_rubber", off=0.75, h_sole=(3.0, 2.4),
             I, J = np.meshgrid(np.linspace(i0, i1, 28), np.linspace(j0, j1, 22), indexing="ij")
             a_, b_ = np.linspace(0, 1, 28)[:, None], np.linspace(0, 1, 22)[None]
             I = I + cut(a_, b_)
-            from scipy.ndimage import map_coordinates as mc
+            if fitnative.LIB is not None:
+                cyx = np.stack([I.ravel(), J.ravel()], -1)
+                at = lambda G: fitnative.map_coords_2d(G, cyx, order=1, mode="nearest").reshape(*I.shape, G.shape[-1])
+            else:
+                from scipy.ndimage import map_coordinates as mc
 
-            at = lambda G: np.stack([mc(G[..., c], [I, J], order=1, mode="nearest") for c in range(3)], -1)
+                at = lambda G: np.stack([mc(G[..., c], [I, J], order=1, mode="nearest") for c in range(3)], -1)
             e_ = np.minimum(
                 np.minimum(a_, 1 - a_) * (i1 - i0) * 0.45, np.minimum(b_, 1 - b_) * (j1 - j0) * 0.45
             )

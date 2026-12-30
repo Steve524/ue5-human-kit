@@ -1,12 +1,14 @@
 """outline and ears of her bald head, drawn (refs/bald) against model (shots/port, no hair)"""
 
-import sys, json, cv2, numpy as np
+import sys, os, json, cv2, numpy as np
 
 sys.path.insert(0, ".")
 import lm
 
 sys.path.append(".")
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from roster import table
+import fitnative
 
 W = sys.argv[1]
 way = 1 if table("faces_left")[W] else -1
@@ -18,6 +20,11 @@ s = None
 
 
 def pap(im):
+    if fitnative.LIB is not None:
+        L = fitnative.bgr_to_lab(im)
+        b = np.median(L[:12].reshape(-1, 3), 0)
+        m = fitnative.lab_diff_mask(fitnative.gauss2d_aniso(L, 1.0), b, 0.7, 1.6, 1.6, 20.0)
+        return fitnative.morph_open(m, 5, 5)
     L = cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4")
     b = np.median(L[:12].reshape(-1, 3), 0)
     d = np.abs(cv2.GaussianBlur(L, (0, 0), 1) - b)
@@ -51,17 +58,22 @@ for i, v in enumerate(("front", "three", "side")):
         eb = ed(b)
         ea = ed(a)
         ry = np.arange(int(A0[168, 1]), int(A0[152, 1]) - 6)
-        for q in s * np.linspace(0.97, 1.03, 7):
-            for ty in range(-260, 261, 2):
-                y = (ry - ty) / q
-                f = np.interp(y, np.arange(len(ea)), ea) * q - eb[ry]
-                g = np.isfinite(f)
-                if g.mean() < 0.9:
-                    continue
-                tx = -np.median(f[g])
-                c = np.abs(f[g] + tx).mean()
-                if c < best[0]:
-                    best = (c, q, tx, ty)
+        if fitnative.LIB is not None:
+            s_vals = s * np.linspace(0.97, 1.03, 7)
+            ty_offs = np.arange(-260, 261, 2, dtype=np.float64)
+            best = fitnative.profile_align(ea, eb, ry, s_vals, ty_offs, ty_base=0.0, min_frac=0.9, sign_mode=1)
+        else:
+            for q in s * np.linspace(0.97, 1.03, 7):
+                for ty in range(-260, 261, 2):
+                    y = (ry - ty) / q
+                    f = np.interp(y, np.arange(len(ea)), ea) * q - eb[ry]
+                    g = np.isfinite(f)
+                    if g.mean() < 0.9:
+                        continue
+                    tx = -np.median(f[g])
+                    c = np.abs(f[g] + tx).mean()
+                    if c < best[0]:
+                        best = (c, q, tx, ty)
         c, q, tx, ty = best
         print(W, "side err px", round(c, 1), "scale", round(q / s, 3))
         M = np.float32([[q, 0, tx - q * 0 - q * E[2] + q * E[2] - 0], [0, q, ty]])

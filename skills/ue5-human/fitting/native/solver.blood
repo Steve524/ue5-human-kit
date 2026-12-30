@@ -1,0 +1,514 @@
+namespace fitnative
+
+priv fn reflect_b(idx: i64, n: i64, mode: i32) -> u64 {
+    if n <= 1 { return 0 }
+    if mode == 1 {
+        // nearest / edge clamp
+        return std.num.max(0, std.num.min(n - 1, idx)).to_u64()
+    }
+    // reflect (scipy.ndimage default)
+    let i = idx
+    while i < 0 || i >= n {
+        if i < 0 { i = -i - 1 }
+        if i >= n { i = 2 * n - 1 - i }
+    }
+    i.to_u64()
+}
+
+priv fn build_gauss_kernel(sigma: f64) -> Vec<f64> {
+    if sigma <= 0.0 {
+        let k: Vec<f64> = Vec.with_capacity(1)
+        k.push(1.0)
+        return k
+    }
+    let radius = (4.0 * sigma + 0.5).to_i64()
+    let klen = (2 * radius + 1).to_u64()
+    let kern: Vec<f64> = Vec.with_capacity(klen)
+    let sum = 0.0
+    let inv2s2 = -0.5 / (sigma * sigma)
+    for k in -radius..=radius {
+        let kf = k.to_f64()
+        let v = (kf * kf * inv2s2).exp()
+        kern.push(v)
+        sum += v
+    }
+    for j in 0..klen { kern[j] /= sum }
+    kern
+}
+
+/// Jacobi-preconditioned Conjugate Gradient solver for SPD CSR matrices.
+/// Matches scipy.sparse.linalg.cg used in wardrobe.py:spread().
+/// Returns number of iterations executed.
+@export("fit_csr_cg")
+pub fn fit_csr_cg(row_ptr: [i32], col_idx: [i32], vals: [f64], rhs: [f64], tol: f64, max_iter: u64, mut x: [f64]) -> i32 {
+    let n = rhs.len()
+    if n == 0 { return 0 }
+    let inv_diag: Vec<f64> = Vec.filled(n, 1.0)
+    let r: Vec<f64> = Vec.filled(n, 0.0)
+    let z: Vec<f64> = Vec.filled(n, 0.0)
+    let p: Vec<f64> = Vec.filled(n, 0.0)
+    let ap: Vec<f64> = Vec.filled(n, 0.0)
+    let bnorm2 = 0.0
+    for i in 0..n {
+        let a = row_ptr[i].to_u64()
+        let b = row_ptr[i + 1].to_u64()
+        let ax = 0.0
+        let diag = 0.0
+        for j in a..b {
+            let c = col_idx[j].to_u64()
+            let v = vals[j]
+            ax += v * x[c]
+            if c == i { diag = v }
+        }
+        if diag.abs() > 1e-30 { inv_diag[i] = 1.0 / diag }
+        let ri = rhs[i] - ax
+        r[i] = ri
+        let zi = inv_diag[i] * ri
+        z[i] = zi
+        p[i] = zi
+        bnorm2 += rhs[i] * rhs[i]
+    }
+    let stop2 = if bnorm2 > 0.0 { tol * tol * bnorm2 } else { tol * tol }
+    let rz = 0.0
+    for i in 0..n { rz += r[i] * z[i] }
+    let iters: u64 = 0
+    for it in 0..max_iter {
+        let rnorm2 = 0.0
+        for i in 0..n { rnorm2 += r[i] * r[i] }
+        if rnorm2 <= stop2 { break }
+        let pap = 0.0
+        for i in 0..n {
+            let a = row_ptr[i].to_u64()
+            let b = row_ptr[i + 1].to_u64()
+            let s = 0.0
+            for j in a..b {
+                s += vals[j] * p[col_idx[j].to_u64()]
+            }
+            ap[i] = s
+            pap += p[i] * s
+        }
+        if pap.abs() <= 1e-30 { break }
+        let alpha = rz / pap
+        let rz_new = 0.0
+        for i in 0..n {
+            x[i] += alpha * p[i]
+            let ri = r[i] - alpha * ap[i]
+            r[i] = ri
+            let zi = inv_diag[i] * ri
+            z[i] = zi
+            rz_new += ri * zi
+        }
+        iters = it + 1
+        if rz.abs() <= 1e-30 { break }
+        let beta = rz_new / rz
+        rz = rz_new
+        for i in 0..n {
+            p[i] = z[i] + beta * p[i]
+        }
+    }
+    iters.to_i32()
+}
+
+/// Dense linear least squares solver via Householder QR factorization.
+/// Solves min ||A * x - b||_2 where A is (m x n) row-major, b is (m x k), x is (n x k), m >= n.
+@export("fit_lstsq")
+pub fn fit_lstsq(a: [f64], m: u64, n: u64, b: [f64], k: u64, mut x: [f64]) -> i32 {
+    if m == 0 || n == 0 || k == 0 { return 0 }
+    if m < n { return -1 }
+    let r: Vec<f64> = Vec.with_capacity(m * n)
+    for i in 0..(m * n) { r.push(a[i]) }
+    let qty: Vec<f64> = Vec.with_capacity(m * k)
+    for i in 0..(m * k) { qty.push(b[i]) }
+    let v: Vec<f64> = Vec.filled(m, 0.0)
+    for j in 0..n {
+        let norm2 = 0.0
+        for i in j..m {
+            let val = r[i * n + j]
+            norm2 += val * val
+        }
+        let norm = norm2.sqrt()
+        if norm <= 1e-15 { continue }
+        let rjj = r[j * n + j]
+        let sign = if rjj >= 0.0 { 1.0 } else { -1.0 }
+        let u0 = rjj + sign * norm
+        v[j] = 1.0
+        let vnorm2 = 1.0
+        for i in (j + 1)..m {
+            let vi = r[i * n + j] / u0
+            v[i] = vi
+            vnorm2 += vi * vi
+        }
+        let beta = 2.0 / vnorm2
+        // Apply reflector to remaining columns of R
+        for col in j..n {
+            let dot = 0.0
+            for i in j..m { dot += v[i] * r[i * n + col] }
+            let sc = beta * dot
+            for i in j..m { r[i * n + col] -= sc * v[i] }
+        }
+        // Apply reflector to RHS
+        for col in 0..k {
+            let dot = 0.0
+            for i in j..m { dot += v[i] * qty[i * k + col] }
+            let sc = beta * dot
+            for i in j..m { qty[i * k + col] -= sc * v[i] }
+        }
+    }
+    // Back substitution
+    let max_diag = 0.0
+    for j in 0..n {
+        let d = r[j * n + j].abs()
+        if d > max_diag { max_diag = d }
+    }
+    let rtol = max_diag * 1e-12
+    for col in 0..k {
+        let j = n
+        while j > 0 {
+            j -= 1
+            let diag = r[j * n + j]
+            if diag.abs() <= rtol {
+                x[j * k + col] = 0.0
+                continue
+            }
+            let s = qty[j * k + col]
+            for c in (j + 1)..n {
+                s -= r[j * n + c] * x[c * k + col]
+            }
+            x[j * k + col] = s / diag
+        }
+    }
+    0
+}
+
+/// Multi-channel separable anisotropic 2D Gaussian filter.
+/// mode: 0=reflect, 1=nearest.
+@export("fit_gauss2d_aniso")
+pub fn fit_gauss2d_aniso(src: [f32], w: u64, h: u64, ch: u64, sy: f64, sx: f64, mode: i32, mut out: [f32]) -> i32 {
+    let total = w * h * ch
+    if total == 0 { return 0 }
+    if sy <= 0.0 && sx <= 0.0 {
+        for i in 0..total { out[i] = src[i] }
+        return 0
+    }
+    let kx = build_gauss_kernel(sx)
+    let ky = build_gauss_kernel(sy)
+    let rx = (kx.len() / 2).to_i64()
+    let ry = (ky.len() / 2).to_i64()
+    let wi = w.to_i64()
+    let hi = h.to_i64()
+    let tmp: Vec<f32> = Vec.filled(total, 0.0)
+    // Horizontal pass
+    if sx > 0.0 {
+        for y in 0..h {
+            let row = y * w
+            for x in 0..w {
+                let xi = x.to_i64()
+                for c in 0..ch {
+                    let acc = 0.0
+                    for k in -rx..=rx {
+                        let xx = reflect_b(xi + k, wi, mode)
+                        acc += src[(row + xx) * ch + c].to_f64() * kx[(k + rx).to_u64()]
+                    }
+                    tmp[(row + x) * ch + c] = acc.to_f32()
+                }
+            }
+        }
+    } else {
+        for i in 0..total { tmp[i] = src[i] }
+    }
+    // Vertical pass
+    if sy > 0.0 {
+        let row_elems = w * ch
+        provide { std.tasks.PoolTasks } {
+            std.tasks.par_for_chunks_mut(mut out, row_elems * 16) { kch, part =>
+                let y0 = kch * 16
+                let rows = part.len() / row_elems
+                for r in 0..rows {
+                    let yi = (y0 + r).to_i64()
+                    let roff = r * row_elems
+                    for x in 0..w {
+                        for c in 0..ch {
+                            let acc = 0.0
+                            for k in -ry..=ry {
+                                let yy = reflect_b(yi + k, hi, mode)
+                                acc += tmp[(yy * w + x) * ch + c].to_f64() * ky[(k + ry).to_u64()]
+                            }
+                            part[roff + x * ch + c] = acc.to_f32()
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        for i in 0..total { out[i] = tmp[i] }
+    }
+    0
+}
+
+/// Separable 3D Gaussian filter (scalar f32 volume of shape (nx, ny, nz)).
+/// mode: 0=reflect, 1=nearest.
+@export("fit_gauss3d")
+pub fn fit_gauss3d(src: [f32], nx: u64, ny: u64, nz: u64, sx: f64, sy: f64, sz: f64, mode: i32, mut out: [f32]) -> i32 {
+    let total = nx * ny * nz
+    if total == 0 { return 0 }
+    let a: Vec<f32> = Vec.filled(total, 0.0)
+    let b: Vec<f32> = Vec.filled(total, 0.0)
+    let kx = build_gauss_kernel(sx)
+    let ky = build_gauss_kernel(sy)
+    let kz = build_gauss_kernel(sz)
+    let rx = (kx.len() / 2).to_i64()
+    let ry = (ky.len() / 2).to_i64()
+    let rz = (kz.len() / 2).to_i64()
+    let nxi = nx.to_i64()
+    let nyi = ny.to_i64()
+    let nzi = nz.to_i64()
+    // Z pass: src -> a
+    if sz > 0.0 {
+        for x in 0..nx {
+            for y in 0..ny {
+                let off = (x * ny + y) * nz
+                for z in 0..nz {
+                    let zi = z.to_i64()
+                    let acc = 0.0
+                    for k in -rz..=rz {
+                        acc += src[off + reflect_b(zi + k, nzi, mode)].to_f64() * kz[(k + rz).to_u64()]
+                    }
+                    a[off + z] = acc.to_f32()
+                }
+            }
+        }
+    } else {
+        for i in 0..total { a[i] = src[i] }
+    }
+    // Y pass: a -> b
+    if sy > 0.0 {
+        for x in 0..nx {
+            let xoff = x * ny * nz
+            for y in 0..ny {
+                let yi = y.to_i64()
+                let yoff = xoff + y * nz
+                for z in 0..nz {
+                    let acc = 0.0
+                    for k in -ry..=ry {
+                        let yy = reflect_b(yi + k, nyi, mode)
+                        acc += a[xoff + yy * nz + z].to_f64() * ky[(k + ry).to_u64()]
+                    }
+                    b[yoff + z] = acc.to_f32()
+                }
+            }
+        }
+    } else {
+        for i in 0..total { b[i] = a[i] }
+    }
+    // X pass: b -> out
+    if sx > 0.0 {
+        let stride_x = ny * nz
+        for x in 0..nx {
+            let xi = x.to_i64()
+            let xoff = x * stride_x
+            for yz in 0..stride_x {
+                let acc = 0.0
+                for k in -rx..=rx {
+                    let xx = reflect_b(xi + k, nxi, mode)
+                    acc += b[xx * stride_x + yz].to_f64() * kx[(k + rx).to_u64()]
+                }
+                out[xoff + yz] = acc.to_f32()
+            }
+        }
+    } else {
+        for i in 0..total { out[i] = b[i] }
+    }
+    0
+}
+
+/// 1D Gaussian filter along rows (axis == 0) or cols (axis == 1) of a (rows x cols) f64 array.
+/// mode: 0=reflect, 1=nearest.
+@export("fit_gauss1d_axis")
+pub fn fit_gauss1d_axis(src: [f64], rows: u64, cols: u64, sigma: f64, axis: i32, mode: i32, mut out: [f64]) -> i32 {
+    let total = rows * cols
+    if total == 0 { return 0 }
+    if sigma <= 0.0 {
+        for i in 0..total { out[i] = src[i] }
+        return 0
+    }
+    let kern = build_gauss_kernel(sigma)
+    let r = (kern.len() / 2).to_i64()
+    if axis == 0 {
+        let ri = rows.to_i64()
+        for y in 0..rows {
+            let yi = y.to_i64()
+            let off = y * cols
+            for x in 0..cols {
+                let acc = 0.0
+                for k in -r..=r {
+                    acc += src[reflect_b(yi + k, ri, mode) * cols + x] * kern[(k + r).to_u64()]
+                }
+                out[off + x] = acc
+            }
+        }
+    } else {
+        let ci = cols.to_i64()
+        for y in 0..rows {
+            let off = y * cols
+            for x in 0..cols {
+                let xi = x.to_i64()
+                let acc = 0.0
+                for k in -r..=r {
+                    acc += src[off + reflect_b(xi + k, ci, mode)] * kern[(k + r).to_u64()]
+                }
+                out[off + x] = acc
+            }
+        }
+    }
+    0
+}
+
+priv fn sort_win(mut arr: [f64]) {
+    let n = arr.len()
+    for i in 1..n {
+        let key = arr[i]
+        let j = i
+        while j > 0 && arr[j - 1] > key {
+            arr[j] = arr[j - 1]
+            j -= 1
+        }
+        arr[j] = key
+    }
+}
+
+/// 1D median filter along rows (axis == 0) or cols (axis == 1) of a (rows x cols) f64 array.
+/// mode: 0=reflect, 1=nearest.
+@export("fit_median_axis")
+pub fn fit_median_axis(src: [f64], rows: u64, cols: u64, win: u64, axis: i32, mode: i32, mut out: [f64]) -> i32 {
+    let total = rows * cols
+    if total == 0 { return 0 }
+    if win <= 1 {
+        for i in 0..total { out[i] = src[i] }
+        return 0
+    }
+    let left_off = (win / 2).to_i64()
+    let buf: Vec<f64> = Vec.filled(win, 0.0)
+    if axis == 0 {
+        let ri = rows.to_i64()
+        for x in 0..cols {
+            for y in 0..rows {
+                let yi = y.to_i64()
+                for k in 0..win {
+                    buf[k] = src[reflect_b(yi + k.to_i64() - left_off, ri, mode) * cols + x]
+                }
+                sort_win(mut buf.view_of_mut())
+                out[y * cols + x] = buf[win / 2]
+            }
+        }
+    } else {
+        let ci = cols.to_i64()
+        for y in 0..rows {
+            let off = y * cols
+            for x in 0..cols {
+                let xi = x.to_i64()
+                for k in 0..win {
+                    buf[k] = src[off + reflect_b(xi + k.to_i64() - left_off, ci, mode)]
+                }
+                sort_win(mut buf.view_of_mut())
+                out[off + x] = buf[win / 2]
+            }
+        }
+    }
+    0
+}
+
+/// Trilinear 3D map_coordinates supporting mode 0=nearest, 1=constant (cval).
+@export("fit_map_coords_3d_mode")
+pub fn fit_map_coords_3d_mode(vol: [f64], nx: u64, ny: u64, nz: u64, coords: [f64], mode: i32, cval: f64, mut out: [f64]) -> i32 {
+    let m = out.len()
+    let max_x = (nx - 1).to_f64()
+    let max_y = (ny - 1).to_f64()
+    let max_z = (nz - 1).to_f64()
+    for i in 0..m {
+        let rx = coords[i * 3]
+        let ry = coords[i * 3 + 1]
+        let rz = coords[i * 3 + 2]
+        if mode == 1 && (rx < 0.0 || ry < 0.0 || rz < 0.0 || rx > max_x || ry > max_y || rz > max_z) {
+            out[i] = cval
+            continue
+        }
+        let x = std.f64.clamp(rx, 0.0, max_x)
+        let y = std.f64.clamp(ry, 0.0, max_y)
+        let z = std.f64.clamp(rz, 0.0, max_z)
+        let x0 = x.floor().to_u64()
+        let y0 = y.floor().to_u64()
+        let z0 = z.floor().to_u64()
+        let x1 = std.num.min(x0 + 1, nx - 1)
+        let y1 = std.num.min(y0 + 1, ny - 1)
+        let z1 = std.num.min(z0 + 1, nz - 1)
+        let fx = x - x0.to_f64()
+        let fy = y - y0.to_f64()
+        let fz = z - z0.to_f64()
+        let c000 = vol[(x0 * ny + y0) * nz + z0]
+        let c001 = vol[(x0 * ny + y0) * nz + z1]
+        let c010 = vol[(x0 * ny + y1) * nz + z0]
+        let c011 = vol[(x0 * ny + y1) * nz + z1]
+        let c100 = vol[(x1 * ny + y0) * nz + z0]
+        let c101 = vol[(x1 * ny + y0) * nz + z1]
+        let c110 = vol[(x1 * ny + y1) * nz + z0]
+        let c111 = vol[(x1 * ny + y1) * nz + z1]
+        let c00 = c000 * (1.0 - fz) + c001 * fz
+        let c01 = c010 * (1.0 - fz) + c011 * fz
+        let c10 = c100 * (1.0 - fz) + c101 * fz
+        let c11 = c110 * (1.0 - fz) + c111 * fz
+        let c0 = c00 * (1.0 - fy) + c01 * fy
+        let c1 = c10 * (1.0 - fy) + c11 * fy
+        out[i] = c0 * (1.0 - fx) + c1 * fx
+    }
+    0
+}
+
+/// 2D map_coordinates (order: 0=nearest, 1=bilinear; mode: 0=nearest, 1=constant).
+/// coords_yx is flat [y0, x0, y1, x1, ...].
+@export("fit_map_coords_2d")
+pub fn fit_map_coords_2d(img: [f32], h: u64, w: u64, ch: u64, coords_yx: [f64], order: i32, mode: i32, cval: f32, mut out: [f32]) -> i32 {
+    let m = coords_yx.len() / 2
+    if m == 0 || ch == 0 { return 0 }
+    let max_y = (h - 1).to_f64()
+    let max_x = (w - 1).to_f64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, ch * 1024) { k, part =>
+            let base = k * 1024
+            let cnt = part.len() / ch
+            for i in 0..cnt {
+                let idx = base + i
+                let ry = coords_yx[idx * 2]
+                let rx = coords_yx[idx * 2 + 1]
+                if mode == 1 && (ry < 0.0 || rx < 0.0 || ry > max_y || rx > max_x) {
+                    for c in 0..ch { part[i * ch + c] = cval }
+                    continue
+                }
+                let y = std.f64.clamp(ry, 0.0, max_y)
+                let x = std.f64.clamp(rx, 0.0, max_x)
+                if order == 0 {
+                    let yi = std.num.min((y + 0.5).floor().to_u64(), h - 1)
+                    let xi = std.num.min((x + 0.5).floor().to_u64(), w - 1)
+                    let p = (yi * w + xi) * ch
+                    for c in 0..ch { part[i * ch + c] = img[p + c] }
+                } else {
+                    let y0 = y.floor().to_u64()
+                    let x0 = x.floor().to_u64()
+                    let y1 = std.num.min(y0 + 1, h - 1)
+                    let x1 = std.num.min(x0 + 1, w - 1)
+                    let fy = y - y0.to_f64()
+                    let fx = x - x0.to_f64()
+                    let p00 = (y0 * w + x0) * ch
+                    let p01 = (y0 * w + x1) * ch
+                    let p10 = (y1 * w + x0) * ch
+                    let p11 = (y1 * w + x1) * ch
+                    for c in 0..ch {
+                        let v0 = img[p00 + c].to_f64() * (1.0 - fx) + img[p01 + c].to_f64() * fx
+                        let v1 = img[p10 + c].to_f64() * (1.0 - fx) + img[p11 + c].to_f64() * fx
+                        part[i * ch + c] = (v0 * (1.0 - fy) + v1 * fy).to_f32()
+                    }
+                }
+            }
+        }
+    }
+    0
+}

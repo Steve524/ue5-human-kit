@@ -1,10 +1,11 @@
 """fitbody.py <who..> [write]: her standing body (ward/posed_*) without arms against the front and side drawing of outfit 01; what is missing or too much, cm by height -> added to posture.json (leg=[z,outside,inside,fore,aft], and the trunk tables)"""
 
-import sys, json, numpy as np, cv2
-from scipy.ndimage import gaussian_filter1d as g1, median_filter as mf
+import sys, os, json, numpy as np, cv2
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(".")
 from roster import table
+import fitnative
 
 PJ = "./posture.json"
 W = [a for a in sys.argv[1:] if a != "write"]
@@ -96,9 +97,16 @@ for who in W:
     d = dy - off - my
     R[:, 4] = d[:, 1]
     R[:, 5] = d[:, 0]
+    def _smooth(arr):
+        if fitnative.LIB is not None:
+            return fitnative.gauss1d(fitnative.median1d(arr, 3), 1.0)
+        from scipy.ndimage import gaussian_filter1d as g1, median_filter as mf
+
+        return g1(mf(arr, 3), 1.0)
+
     fl = lambda q: (
         lambda k_: (
-            g1(mf(np.interp(Zs, Zs[k_], np.clip(q[k_], -4, 4)), 3), 1.0)
+            _smooth(np.interp(Zs, Zs[k_], np.clip(q[k_], -4, 4)))
             if k_.sum() > 5
             else np.zeros(len(Zs))
         )

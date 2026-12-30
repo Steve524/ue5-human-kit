@@ -1,19 +1,43 @@
 """limbs.py <who..>: widths in the front and side view, drawing against render, both as parts of the height from sole to chin (x100)"""
 
-import sys, json, numpy as np, cv2
+import importlib.util, json, sys
+from pathlib import Path
+import cv2, numpy as np
+
+
+def _load_native():
+    path = Path(__file__).resolve().parent / "fitnative.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("fitnative", path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod if getattr(mod, "LIB", None) is not None else None
+
+
+_NATIVE = _load_native()
 
 
 def mask(im):
-    bg = np.median(np.concatenate([im[:40].reshape(-1, 3), im[:, :6].reshape(-1, 3)]), 0)
-    lab = cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype(int)
-    b = cv2.cvtColor(np.uint8([[bg]]), cv2.COLOR_BGR2LAB)[0, 0].astype(int)
-    d = np.abs(lab - b)
+    samples = np.concatenate([im[:40].reshape(-1, 3), im[:, :6].reshape(-1, 3)])
+    bg = _NATIVE.median_u8_3(samples) if _NATIVE is not None else np.median(samples, 0)
+    lab = cv2.cvtColor(im, cv2.COLOR_BGR2LAB)
+    b = cv2.cvtColor(np.uint8([[bg]]), cv2.COLOR_BGR2LAB)[0, 0]
+    if _NATIVE is not None:
+        m = _NATIVE.mask_threshold(lab, b)
+        m = _NATIVE.morph_open(m, 3, 3)
+        return _NATIVE.morph_close(m, 5, 5)
+    d = np.abs(lab.astype(int) - b.astype(int))
     m = ((d[..., 0] * 0.7 + d[..., 1] * 1.6 + d[..., 2] * 1.6) > 24).astype("u1")
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3)))
     return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5)))
 
 
 def segs(r):
+    if _NATIVE is not None:
+        return _NATIVE.segs(r, 5)
     d = np.diff(np.r_[0, r.astype(int), 0])
     a, b = np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]
     return [(x, y) for x, y in zip(a, b) if y - x > 4]

@@ -6,7 +6,9 @@ from mediapipe.tasks import python as T
 from mediapipe.tasks.python import vision as V
 
 sys.path.append(".")
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from roster import table
+import fitnative
 
 S = V.ImageSegmenter.create_from_options(
     V.ImageSegmenterOptions(
@@ -39,6 +41,11 @@ def conf(im, box):
 
 def paper(im):
     bg = np.median(np.concatenate([im[:12].reshape(-1, 3)]), 0)
+    if fitnative.LIB is not None:
+        lab = fitnative.bgr_to_lab(im)
+        b = fitnative.bgr_to_lab(np.uint8([[bg]]))[0, 0]
+        d = np.abs(fitnative.gauss2d_aniso(lab, 0.8) - b)
+        return d[..., 0] * 0.7 + d[..., 1] * 1.6 + d[..., 2] * 1.6
     lab = cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4")
     b = cv2.cvtColor(np.uint8([[bg]]), cv2.COLOR_BGR2LAB)[0, 0].astype("f4")
     d = np.abs(cv2.GaussianBlur(lab, (0, 0), 0.8) - b)
@@ -92,15 +99,15 @@ if __name__ == "__main__":
         sys.path.insert(0, ".")
         import limbs
 
+        row = (limbs.mask(im)[: int(len(im) * 0.9)].sum(0) > 14).astype("u1")[None]
+        closed = (
+            fitnative.morph_close(row, 9, 1)[0]
+            if fitnative.LIB is not None
+            else cv2.morphologyEx(row, cv2.MORPH_CLOSE, np.ones((1, 9)))[0]
+        )
         g = sorted(
             sorted(
-                limbs.segs(
-                    cv2.morphologyEx(
-                        (limbs.mask(im)[: int(len(im) * 0.9)].sum(0) > 14).astype("u1")[None],
-                        cv2.MORPH_CLOSE,
-                        np.ones((1, 9)),
-                    )[0]
-                ),
+                limbs.segs(closed),
                 key=lambda s: s[0] - s[1],
             )[:4]
         )

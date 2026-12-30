@@ -1,0 +1,716 @@
+namespace fitnative
+
+priv fn reflect_p(idx: i64, n: i64) -> u64 {
+    if n <= 1 { return 0 }
+    let i = idx
+    while i < 0 || i >= n {
+        if i < 0 { i = -i - 1 }
+        if i >= n { i = 2 * n - 1 - i }
+    }
+    i.to_u64()
+}
+
+/// Exact sRGB [0..255] float32 -> linear [0..1] float32 matching facepaint.py / groom.py / hairtone.py.
+@export("fit_srgb_to_lin_f32")
+pub fn fit_srgb_to_lin_f32(src: [f32], mut out: [f32]) -> i32 {
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 8192) { k, part =>
+            let base = k * 8192
+            for i in 0..part.len() {
+                let c = src[base + i].to_f64()
+                let v = if c > 10.3 {
+                    std.f64.pow((std.f64.max(c, 0.0) / 255.0 + 0.055) / 1.055, 2.4)
+                } else {
+                    c / 255.0 / 12.92
+                }
+                part[i] = v.to_f32()
+            }
+        }
+    }
+    0
+}
+
+/// Exact linear [0..1] float32 -> sRGB [0..255] float32 matching facepaint.py.
+@export("fit_lin_to_srgb_f32")
+pub fn fit_lin_to_srgb_f32(src: [f32], mut out: [f32]) -> i32 {
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 8192) { k, part =>
+            let base = k * 8192
+            for i in 0..part.len() {
+                let c = src[base + i].to_f64()
+                let v = if c > 0.0031308 {
+                    1.055 * std.f64.pow(std.f64.max(c, 1e-9), 1.0 / 2.4) - 0.055
+                } else {
+                    c * 12.92
+                }
+                part[i] = (v * 255.0).to_f32()
+            }
+        }
+    }
+    0
+}
+
+/// Vectorized 1D linear interpolation matching np.interp (including optional left/right or periodic wrap).
+@export("fit_interp1d")
+pub fn fit_interp1d(xs: [f64], ys: [f64], qx: [f64], left: f64, right: f64, use_edge: i32, period: f64, mut out: [f64]) -> i32 {
+    let n = xs.len()
+    let m = qx.len()
+    if n == 0 || m == 0 { return 0 }
+    if n == 1 {
+        for i in 0..m { out[i] = ys[0] }
+        return 0
+    }
+    for i in 0..m {
+        let q = qx[i]
+        if period > 0.0 {
+            let qp = q - period * (q / period).floor()
+            let x0 = xs[0] - period * (xs[0] / period).floor()
+            let xn = xs[n - 1] - period * (xs[n - 1] / period).floor()
+            if qp < x0 || qp > xn {
+                let span = (x0 + period) - xn
+                let d = if qp < x0 { (qp + period) - xn } else { qp - xn }
+                let t = if span > 0.0 { d / span } else { 0.0 }
+                out[i] = ys[n - 1] + t * (ys[0] - ys[n - 1])
+                continue
+            }
+            q = qp
+        } else {
+            if q <= xs[0] {
+                out[i] = if use_edge != 0 { left } else { ys[0] }
+                continue
+            }
+            if q >= xs[n - 1] {
+                out[i] = if use_edge != 0 { right } else { ys[n - 1] }
+                continue
+            }
+        }
+        let lo: u64 = 0
+        let hi: u64 = n - 1
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2
+            if xs[mid] <= q { lo = mid } else { hi = mid }
+        }
+        let dx = xs[hi] - xs[lo]
+        let t = if dx > 0.0 { (q - xs[lo]) / dx } else { 0.0 }
+        out[i] = ys[lo] + t * (ys[hi] - ys[lo])
+    }
+    0
+}
+
+/// Parallel weighted gather-blend matching np.einsum("nk,nkc->nc", w, src[idx]) in wardrobe.py.
+@export("fit_weighted_gather")
+pub fn fit_weighted_gather(w: [f64], idx: [i32], src: [f64], n: u64, k: u64, c: u64, mut out: [f64]) -> i32 {
+    if n == 0 || k == 0 || c == 0 { return 0 }
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, c * 256) { ch, part =>
+            let i0 = ch * 256
+            let cnt = part.len() / c
+            for r in 0..cnt {
+                let ri = i0 + r
+                let woff = ri * k
+                let ooff = r * c
+                for cc in 0..c { part[ooff + cc] = 0.0 }
+                for kk in 0..k {
+                    let wt = w[woff + kk]
+                    if wt == 0.0 { continue }
+                    let soff = idx[woff + kk].to_u64() * c
+                    for cc in 0..c {
+                        part[ooff + cc] += wt * src[soff + cc]
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Parallel guide-strand blend matching np.einsum("ng,gkc->nkc", w, GP) in groom.py.
+/// guides has shape (ng, kc) flattened; w has shape (n, ng); out has shape (n, kc).
+@export("fit_strand_blend")
+pub fn fit_strand_blend(w: [f64], guides: [f64], n: u64, ng: u64, kc: u64, mut out: [f64]) -> i32 {
+    if n == 0 || ng == 0 || kc == 0 { return 0 }
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, kc * 32) { ch, part =>
+            let i0 = ch * 32
+            let cnt = part.len() / kc
+            for r in 0..cnt {
+                let ri = i0 + r
+                let woff = ri * ng
+                let ooff = r * kc
+                for j in 0..kc { part[ooff + j] = 0.0 }
+                for g in 0..ng {
+                    let wt = w[woff + g]
+                    if wt == 0.0 { continue }
+                    let goff = g * kc
+                    for j in 0..kc {
+                        part[ooff + j] += wt * guides[goff + j]
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Full volumetric hair ambient occlusion matching groom.py lines 1104-1112:
+/// splat points into 3D voxel grid, 3D Gaussian smooth, march along normals accumulating trilinear optical depth.
+@export("fit_hair_ao")
+pub fn fit_hair_ao(pts: [f64], nrm: [f64], seg_len: f64, vox_step: f64, pad_vox: u64, s_min: f64, s_max: f64, s_step: f64, sigma: f64, mut out_od: [f64]) -> i32 {
+    let np_ = out_od.len()
+    if np_ == 0 { return 0 }
+    let min_x = pts[0]
+    let min_y = pts[1]
+    let min_z = pts[2]
+    let max_x = min_x
+    let max_y = min_y
+    let max_z = min_z
+    for i in 1..np_ {
+        let px = pts[i * 3]
+        let py = pts[i * 3 + 1]
+        let pz = pts[i * 3 + 2]
+        if px < min_x { min_x = px }
+        if py < min_y { min_y = py }
+        if pz < min_z { min_z = pz }
+        if px > max_x { max_x = px }
+        if py > max_y { max_y = py }
+        if pz > max_z { max_z = pz }
+    }
+    let inv_step = 1.0 / vox_step
+    let nx = ((max_x - min_x) * inv_step).ceil().to_u64() + pad_vox
+    let ny = ((max_y - min_y) * inv_step).ceil().to_u64() + pad_vox
+    let nz = ((max_z - min_z) * inv_step).ceil().to_u64() + pad_vox
+    let total = nx * ny * nz
+    let vol: Vec<f32> = Vec.filled(total, 0.0)
+    let w_f32 = seg_len.to_f32()
+    for i in 0..np_ {
+        let ix = std.num.min(((pts[i * 3] - min_x) * inv_step).to_u64(), nx - 1)
+        let iy = std.num.min(((pts[i * 3 + 1] - min_y) * inv_step).to_u64(), ny - 1)
+        let iz = std.num.min(((pts[i * 3 + 2] - min_z) * inv_step).to_u64(), nz - 1)
+        vol[(ix * ny + iy) * nz + iz] += w_f32
+    }
+    let sm: Vec<f32> = Vec.filled(total, 0.0)
+    let _ = fit_gauss3d(vol.view_of(), nx, ny, nz, sigma, sigma, sigma, 0, mut sm.view_of_mut())
+    let max_x_i = (nx - 1).to_f64()
+    let max_y_i = (ny - 1).to_f64()
+    let max_z_i = (nz - 1).to_f64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out_od, 512) { ch, part =>
+            let i0 = ch * 512
+            for j in 0..part.len() {
+                let i = i0 + j
+                let px = pts[i * 3]
+                let py = pts[i * 3 + 1]
+                let pz = pts[i * 3 + 2]
+                let nxv = nrm[i * 3]
+                let nyv = nrm[i * 3 + 1]
+                let nzv = nrm[i * 3 + 2]
+                let od = 0.0
+                let s = s_min
+                while s < s_max - 1e-9 {
+                    let gx = (px + nxv * s - min_x) * inv_step
+                    let gy = (py + nyv * s - min_y) * inv_step
+                    let gz = (pz + nzv * s - min_z) * inv_step
+                    if gx >= 0.0 && gy >= 0.0 && gz >= 0.0 && gx <= max_x_i && gy <= max_y_i && gz <= max_z_i {
+                        let x0 = gx.floor().to_u64()
+                        let y0 = gy.floor().to_u64()
+                        let z0 = gz.floor().to_u64()
+                        let x1 = std.num.min(x0 + 1, nx - 1)
+                        let y1 = std.num.min(y0 + 1, ny - 1)
+                        let z1 = std.num.min(z0 + 1, nz - 1)
+                        let fx = gx - x0.to_f64()
+                        let fy = gy - y0.to_f64()
+                        let fz = gz - z0.to_f64()
+                        let c000 = sm[(x0 * ny + y0) * nz + z0].to_f64()
+                        let c001 = sm[(x0 * ny + y0) * nz + z1].to_f64()
+                        let c010 = sm[(x0 * ny + y1) * nz + z0].to_f64()
+                        let c011 = sm[(x0 * ny + y1) * nz + z1].to_f64()
+                        let c100 = sm[(x1 * ny + y0) * nz + z0].to_f64()
+                        let c101 = sm[(x1 * ny + y0) * nz + z1].to_f64()
+                        let c110 = sm[(x1 * ny + y1) * nz + z0].to_f64()
+                        let c111 = sm[(x1 * ny + y1) * nz + z1].to_f64()
+                        let c00 = c000 * (1.0 - fz) + c001 * fz
+                        let c01 = c010 * (1.0 - fz) + c011 * fz
+                        let c10 = c100 * (1.0 - fz) + c101 * fz
+                        let c11 = c110 * (1.0 - fz) + c111 * fz
+                        let c0 = c00 * (1.0 - fy) + c01 * fy
+                        let c1 = c10 * (1.0 - fy) + c11 * fy
+                        od += c0 * (1.0 - fx) + c1 * fx
+                    }
+                    s += s_step
+                }
+                part[j] = od
+            }
+        }
+    }
+    0
+}
+
+/// Mirrored multi-scale 3D hair tone field smoothing matching hairtone.py lines 67-76.
+/// num is (nx, ny, nz, 3) float32; den is (nx, ny, nz) float32; out is (nx, ny, nz, 3) float32.
+@export("fit_hair_tone_field")
+pub fn fit_hair_tone_field(num: [f32], den: [f32], nx: u64, ny: u64, nz: u64, mut out: [f32]) -> i32 {
+    let pnx = nx * 2
+    let ptotal = pnx * ny * nz
+    let half = nx * ny * nz
+    let pad_n: Vec<f32> = Vec.filled(ptotal, 0.0)
+    let pad_d: Vec<f32> = Vec.filled(ptotal, 0.0)
+    let sm_n: Vec<f32> = Vec.filled(ptotal, 0.0)
+    let sm_d: Vec<f32> = Vec.filled(ptotal, 0.0)
+    let acc_n: Vec<f32> = Vec.filled(half * 3, 0.0)
+    let acc_d: Vec<f32> = Vec.filled(half, 0.0)
+    let sigmas: [f64; 3] = [1.0, 2.5, 7.0]
+    let weights: [f64; 3] = [1.0, 0.03, 0.0005]
+    // Pad den once
+    for x in 0..nx {
+        let rx = nx - 1 - x
+        for y in 0..ny {
+            for z in 0..nz {
+                let dv = den[(x * ny + y) * nz + z]
+                pad_d[(rx * ny + y) * nz + z] = dv
+                pad_d[((nx + x) * ny + y) * nz + z] = dv
+            }
+        }
+    }
+    for s_idx in 0..3 {
+        let sig = sigmas[s_idx]
+        let wt = weights[s_idx].to_f32()
+        let _ = fit_gauss3d(pad_d.view_of(), pnx, ny, nz, sig, sig, sig, 0, mut sm_d.view_of_mut())
+        for x in 0..nx {
+            for y in 0..ny {
+                for z in 0..nz {
+                    let i = (x * ny + y) * nz + z
+                    acc_d[i] += sm_d[((nx + x) * ny + y) * nz + z] * wt
+                }
+            }
+        }
+        for c in 0..3 {
+            for x in 0..nx {
+                let rx = nx - 1 - x
+                for y in 0..ny {
+                    for z in 0..nz {
+                        let nv = num[((x * ny + y) * nz + z) * 3 + c]
+                        pad_n[(rx * ny + y) * nz + z] = nv
+                        pad_n[((nx + x) * ny + y) * nz + z] = nv
+                    }
+                }
+            }
+            let _ = fit_gauss3d(pad_n.view_of(), pnx, ny, nz, sig, sig, sig, 0, mut sm_n.view_of_mut())
+            for x in 0..nx {
+                for y in 0..ny {
+                    for z in 0..nz {
+                        let i = (x * ny + y) * nz + z
+                        acc_n[i * 3 + c] += sm_n[((nx + x) * ny + y) * nz + z] * wt
+                    }
+                }
+            }
+        }
+    }
+    for i in 0..half {
+        let dv = std.f64.max(acc_d[i].to_f64(), 1e-9)
+        for c in 0..3 {
+            let v = std.f64.clamp(acc_n[i * 3 + c].to_f64() / dv, -0.7, 0.7)
+            out[i * 3 + c] = v.to_f32()
+        }
+    }
+    0
+}
+
+/// Normalized Gaussian convolution: gauss2d(num * den) / max(gauss2d(den), eps).
+/// Matches tattoo.py, hairtone.py, wardrobe.py, facepaint.py.
+@export("fit_smooth_field_2d")
+pub fn fit_smooth_field_2d(num: [f32], den: [f32], w: u64, h: u64, ch: u64, sigma: f64, eps: f32, mut out: [f32]) -> i32 {
+    let n_pix = w * h
+    if n_pix == 0 || ch == 0 { return 0 }
+    let wnum: Vec<f32> = Vec.filled(n_pix * ch, 0.0)
+    for i in 0..n_pix {
+        let dv = den[i]
+        for c in 0..ch { wnum[i * ch + c] = num[i * ch + c] * dv }
+    }
+    let snum: Vec<f32> = Vec.filled(n_pix * ch, 0.0)
+    let sden: Vec<f32> = Vec.filled(n_pix, 0.0)
+    let _ = fit_gauss2d_aniso(wnum.view_of(), w, h, ch, sigma, sigma, 0, mut snum.view_of_mut())
+    let _ = fit_gauss2d_aniso(den, w, h, 1, sigma, sigma, 0, mut sden.view_of_mut())
+    let e = eps.to_f64()
+    for i in 0..n_pix {
+        let dv = std.f64.max(sden[i].to_f64(), e)
+        for c in 0..ch {
+            out[i * ch + c] = (snum[i * ch + c].to_f64() / dv).to_f32()
+        }
+    }
+    0
+}
+
+/// Brute-force 2D profile silhouette alignment search matching hairviews.py (lines 275-285) and hd/bald.py (lines 54-63).
+/// sign_mode: 0 -> y2 = ry * s + ty, q = interp(y2, ed) - s * er[ry], err = mean|q - median(q)|
+/// sign_mode: 1 -> y = (ry - ty) / s, f = interp(y, ea) * s - eb[ry], tx = -median(f), err = mean|f + tx|
+/// out_best = [err, s, tx, ty] (length 4).
+@export("fit_profile_align")
+pub fn fit_profile_align(ed: [f64], er: [f64], ry: [i32], s_vals: [f64], ty_offs: [f64], ty_base: f64, min_frac: f64, sign_mode: i32, mut out_best: [f64]) -> i32 {
+    let ned = ed.len()
+    let nr = ry.len()
+    let best_err = 1e30
+    let best_s = 1.0
+    let best_tx = 0.0
+    let best_ty = 0.0
+    let qs: Vec<f64> = Vec.filled(nr, 0.0)
+    let tmp: Vec<f64> = Vec.filled(nr, 0.0)
+    let max_idx = (ned - 1).to_f64()
+    let need = (nr.to_f64() * min_frac)
+    for si in 0..s_vals.len() {
+        let s = s_vals[si]
+        for ti in 0..ty_offs.len() {
+            let ty = if sign_mode == 0 {
+                ty_offs[ti] + (ty_base - s * ry[nr - 1].to_f64())
+            } else {
+                ty_offs[ti]
+            }
+            let cnt: u64 = 0
+            for ri in 0..nr {
+                let r = ry[ri].to_f64()
+                let y = if sign_mode == 0 { r * s + ty } else { (r - ty) / s }
+                let ev = if y >= 0.0 && y <= max_idx {
+                    let y0 = y.floor().to_u64()
+                    let y1 = std.num.min(y0 + 1, ned - 1)
+                    let fy = y - y0.to_f64()
+                    ed[y0] + fy * (ed[y1] - ed[y0])
+                } else {
+                    0.0 / 0.0
+                }
+                let rv = er[ry[ri].to_u64()]
+                let q = if sign_mode == 0 { ev - s * rv } else { ev * s - rv }
+                if q == q && (q - q) == 0.0 {
+                    qs[cnt] = q
+                    cnt += 1
+                }
+            }
+            if cnt.to_f64() < need || cnt == 0 { continue }
+            for j in 0..cnt { tmp[j] = qs[j] }
+            // Shell sort for exact median of cnt values
+            let gap = cnt / 2
+            while gap > 0 {
+                for i in gap..cnt {
+                    let key = tmp[i]
+                    let j = i
+                    while j >= gap && tmp[j - gap] > key {
+                        tmp[j] = tmp[j - gap]
+                        j -= gap
+                    }
+                    tmp[j] = key
+                }
+                gap /= 2
+            }
+            let med = if cnt % 2 == 1 {
+                tmp[cnt / 2]
+            } else {
+                0.5 * (tmp[cnt / 2 - 1] + tmp[cnt / 2])
+            }
+            let sum_abs = 0.0
+            for j in 0..cnt { sum_abs += (qs[j] - med).abs() }
+            let err = sum_abs / cnt.to_f64()
+            if err < best_err {
+                best_err = err
+                best_s = s
+                best_tx = if sign_mode == 0 { med } else { -med }
+                best_ty = ty
+            }
+        }
+    }
+    out_best[0] = best_err
+    out_best[1] = best_s
+    out_best[2] = best_tx
+    out_best[3] = best_ty
+    0
+}
+
+/// Hair stroke orientation & coherence field matching hairviews.py lines 464-467.
+@export("fit_structure_tensor_dir")
+pub fn fit_structure_tensor_dir(gx: [f32], gy: [f32], w: u64, h: u64, s_fine: f64, mut out_dir: [f32], mut out_coh: [f32]) -> i32 {
+    let n = w * h
+    if n == 0 { return 0 }
+    let gxx: Vec<f32> = Vec.filled(n, 0.0)
+    let gyy: Vec<f32> = Vec.filled(n, 0.0)
+    let gxy: Vec<f32> = Vec.filled(n, 0.0)
+    for i in 0..n {
+        let x = gx[i]
+        let y = gy[i]
+        gxx[i] = x * x
+        gyy[i] = y * y
+        gxy[i] = x * y
+    }
+    let af: Vec<f32> = Vec.filled(n, 0.0)
+    let ac: Vec<f32> = Vec.filled(n, 0.0)
+    let bf: Vec<f32> = Vec.filled(n, 0.0)
+    let bc: Vec<f32> = Vec.filled(n, 0.0)
+    let cf: Vec<f32> = Vec.filled(n, 0.0)
+    let cc: Vec<f32> = Vec.filled(n, 0.0)
+    let s_coarse = s_fine * 4.0
+    let _ = fit_gauss2d_aniso(gxx.view_of(), w, h, 1, s_fine, s_fine, 0, mut af.view_of_mut())
+    let _ = fit_gauss2d_aniso(gxx.view_of(), w, h, 1, s_coarse, s_coarse, 0, mut ac.view_of_mut())
+    let _ = fit_gauss2d_aniso(gyy.view_of(), w, h, 1, s_fine, s_fine, 0, mut bf.view_of_mut())
+    let _ = fit_gauss2d_aniso(gyy.view_of(), w, h, 1, s_coarse, s_coarse, 0, mut bc.view_of_mut())
+    let _ = fit_gauss2d_aniso(gxy.view_of(), w, h, 1, s_fine, s_fine, 0, mut cf.view_of_mut())
+    let _ = fit_gauss2d_aniso(gxy.view_of(), w, h, 1, s_coarse, s_coarse, 0, mut cc.view_of_mut())
+    let half_pi = 1.5707963267948966
+    for i in 0..n {
+        let a = af[i].to_f64() + 0.05 * ac[i].to_f64()
+        let b = bf[i].to_f64() + 0.05 * bc[i].to_f64()
+        let c = cf[i].to_f64() + 0.05 * cc[i].to_f64()
+        let th = 0.5 * std.f64.atan2(2.0 * c, a - b) + half_pi
+        out_dir[i * 2] = th.cos().to_f32()
+        out_dir[i * 2 + 1] = th.sin().to_f32()
+        let d = a - b
+        out_coh[i] = ((d * d + 4.0 * c * c).sqrt() / std.f64.max(a + b, 1e-6)).to_f32()
+    }
+    0
+}
+
+/// Generalized k-NN IDW / Gaussian RBF transfer for profile3.py:smooth(), props.py, jawline.py.
+/// mode: 0 -> w = 1 / (d + eps)^power; mode: 1 -> w = exp(-(d / sigma)^2) + eps.
+@export("fit_idw_points")
+pub fn fit_idw_points(pts: [f32], disp: [f64], queries: [f32], k_nn: u64, sigma: f64, eps: f64, power: f64, mode: i32, mut out: [f64]) -> i32 {
+    let t = PointTree.of(pts)
+    let k = std.num.min(k_nn, pts.len() / 3)
+    let n_q = queries.len() / 3
+    let inv_sig = if sigma > 0.0 { 1.0 / sigma } else { 1.0 }
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 3 * 256) { ch, part =>
+            let g0 = ch * 256
+            let cnt = part.len() / 3
+            let idx: Vec<i32> = Vec.filled(k, -1)
+            let d2: Vec<f32> = Vec.filled(k, 1e30)
+            for j in 0..cnt {
+                let gi = g0 + j
+                if gi >= n_q { break }
+                let q = at(queries, gi)
+                t.knn(q, k, mut idx.view_of_mut(), mut d2.view_of_mut())
+                let wsum = 0.0
+                let v0 = 0.0
+                let v1 = 0.0
+                let v2 = 0.0
+                for m in 0..k {
+                    let id = idx[m].to_u64()
+                    let d = d2[m].to_f64().sqrt()
+                    let w = if mode == 1 {
+                        let ds = d * inv_sig
+                        (-ds * ds).exp() + eps
+                    } else {
+                        1.0 / std.f64.pow(d + eps, power)
+                    }
+                    wsum += w
+                    v0 += disp[id * 3] * w
+                    v1 += disp[id * 3 + 1] * w
+                    v2 += disp[id * 3 + 2] * w
+                }
+                let inv = if wsum > 0.0 { 1.0 / wsum } else { 0.0 }
+                part[j * 3] = v0 * inv
+                part[j * 3 + 1] = v1 * inv
+                part[j * 3 + 2] = v2 * inv
+            }
+        }
+    }
+    0
+}
+
+priv fn edt_1d_idx(f: [f64], src_idx: [i32], n: u64, mut d: [f64], mut out_idx: [i32], mut v: [i64], mut z: [f64]) {
+    let inf: f64 = 1e20
+    let k: i64 = 0
+    v[0] = 0
+    z[0] = -inf
+    z[1] = inf
+    for q in 1..n {
+        let qf = q.to_f64()
+        let s: f64 = 0.0
+        loop {
+            let vku = v[k.to_u64()].to_u64()
+            let vk = vku.to_f64()
+            s = ((f[q] + qf * qf) - (f[vku] + vk * vk)) / (2.0 * qf - 2.0 * vk)
+            if s <= z[k.to_u64()] && k > 0 {
+                k -= 1
+            } else {
+                break
+            }
+        }
+        k += 1
+        v[k.to_u64()] = q.to_i64()
+        z[k.to_u64()] = s
+        z[(k + 1).to_u64()] = inf
+    }
+    k = 0
+    for q in 0..n {
+        let qf = q.to_f64()
+        while z[(k + 1).to_u64()] < qf { k += 1 }
+        let vku = v[k.to_u64()].to_u64()
+        let diff = qf - vku.to_f64()
+        d[q] = diff * diff + f[vku]
+        out_idx[q] = src_idx[vku]
+    }
+}
+
+/// Exact 2D Euclidean nearest-valid-pixel transfer + distance.
+/// Matches scipy.ndimage.distance_transform_edt(~valid, return_indices=True) in wardrobe.py and tattoo.py.
+@export("fit_distance_transfer_2d")
+pub fn fit_distance_transfer_2d(src: [f32], valid: [u8], w: u64, h: u64, ch: u64, mut out: [f32], mut out_dist: [f64]) -> i32 {
+    let inf: f64 = 1e20
+    let total = w * h
+    if total == 0 { return 0 }
+    let g: Vec<f64> = Vec.filled(total, 0.0)
+    let gi: Vec<i32> = Vec.filled(total, 0)
+    let f_col: Vec<f64> = Vec.filled(h, 0.0)
+    let s_col: Vec<i32> = Vec.filled(h, 0)
+    let d_col: Vec<f64> = Vec.filled(h, 0.0)
+    let oi_col: Vec<i32> = Vec.filled(h, 0)
+    let v_col: Vec<i64> = Vec.filled(h, 0)
+    let z_col: Vec<f64> = Vec.filled(h + 1, 0.0)
+    for x in 0..w {
+        for y in 0..h {
+            let p = y * w + x
+            f_col[y] = if valid[p] != 0 { 0.0 } else { inf }
+            s_col[y] = p.to_i32()
+        }
+        edt_1d_idx(f_col.view_of(), s_col.view_of(), h, mut d_col.view_of_mut(), mut oi_col.view_of_mut(), mut v_col.view_of_mut(), mut z_col.view_of_mut())
+        for y in 0..h {
+            let p = y * w + x
+            g[p] = d_col[y]
+            gi[p] = oi_col[y]
+        }
+    }
+    let f_row: Vec<f64> = Vec.filled(w, 0.0)
+    let s_row: Vec<i32> = Vec.filled(w, 0)
+    let d_row: Vec<f64> = Vec.filled(w, 0.0)
+    let oi_row: Vec<i32> = Vec.filled(w, 0)
+    let v_row: Vec<i64> = Vec.filled(w, 0)
+    let z_row: Vec<f64> = Vec.filled(w + 1, 0.0)
+    for y in 0..h {
+        let off = y * w
+        for x in 0..w {
+            f_row[x] = g[off + x]
+            s_row[x] = gi[off + x]
+        }
+        edt_1d_idx(f_row.view_of(), s_row.view_of(), w, mut d_row.view_of_mut(), mut oi_row.view_of_mut(), mut v_row.view_of_mut(), mut z_row.view_of_mut())
+        for x in 0..w {
+            let p = off + x
+            out_dist[p] = d_row[x].sqrt()
+            let nearest = oi_row[x].to_u64()
+            let sp = nearest * ch
+            let dp = p * ch
+            for c in 0..ch { out[dp + c] = src[sp + c] }
+        }
+    }
+    0
+}
+
+/// Computes outer silhouette widths at fractional heights qs (fitting/tools/sheets.py:widths()).
+@export("fit_silhouette_widths")
+pub fn fit_silhouette_widths(mask: [u8], w: u64, h: u64, y0: i32, t: i32, qs: [f64], mut out: [f64]) -> i32 {
+    let tf = t.to_f64()
+    let hi = h.to_i32()
+    for i in 0..qs.len() {
+        let y = (y0.to_f64() + qs[i] * tf).to_i32()
+        if y < 0 || y >= hi || t <= 0 {
+            out[i] = 0.0 / 0.0
+            continue
+        }
+        let row = y.to_u64() * w
+        let first: i64 = -1
+        let last: i64 = -1
+        for x in 0..w {
+            if mask[row + x] != 0 {
+                if first < 0 { first = x.to_i64() }
+                last = x.to_i64()
+            }
+        }
+        out[i] = if first >= 0 { (last + 1 - first).to_f64() / tf * 100.0 } else { 0.0 / 0.0 }
+    }
+    0
+}
+
+/// Computes side thigh/glute depths (length 7) or front/back hip widths (length 5) matching fitting/tools/sheets.py:depth().
+@export("fit_silhouette_depths")
+pub fn fit_silhouette_depths(mask: [u8], w: u64, h: u64, y0: i32, t: i32, side: i32, mut out: [f64]) -> i32 {
+    let tf = t.to_f64()
+    let hi = h.to_i32()
+    let min_w = 0.012 * tf
+    if side != 0 {
+        let qs_d: [f64; 6] = [0.60, 0.63, 0.66, 0.70, 0.75, 0.80]
+        for i in 0..6 {
+            let y = (y0.to_f64() + qs_d[i] * tf).to_i32()
+            if y < 0 || y >= hi || t <= 0 { out[i] = 0.0 / 0.0; continue }
+            let row = y.to_u64() * w
+            let first_a: f64 = -1.0
+            let last_b: f64 = -1.0
+            let x: u64 = 0
+            while x < w {
+                while x < w && mask[row + x] == 0 { x += 1 }
+                let a = x
+                while x < w && mask[row + x] != 0 { x += 1 }
+                let b = x
+                if (b - a).to_f64() > min_w {
+                    if first_a < 0.0 { first_a = a.to_f64() }
+                    last_b = b.to_f64()
+                }
+            }
+            out[i] = if first_a >= 0.0 { (last_b - first_a) / tf * 100.0 } else { 0.0 / 0.0 }
+        }
+        let max_back = -1e30
+        let min_back = 1e30
+        for s_i in 0..11 {
+            let q = 0.55 + s_i.to_f64() * 0.01
+            let y = (y0.to_f64() + q * tf).to_i32()
+            if y < 0 || y >= hi { continue }
+            let row = y.to_u64() * w
+            let x: u64 = 0
+            while x < w {
+                while x < w && mask[row + x] == 0 { x += 1 }
+                let a = x
+                while x < w && mask[row + x] != 0 { x += 1 }
+                let b = x
+                if (b - a).to_f64() > min_w {
+                    let v = a.to_f64() / tf * 100.0
+                    if v > max_back { max_back = v }
+                    break
+                }
+            }
+        }
+        for s_i in 0..16 {
+            let q = 0.42 + s_i.to_f64() * 0.01
+            let y = (y0.to_f64() + q * tf).to_i32()
+            if y < 0 || y >= hi { continue }
+            let row = y.to_u64() * w
+            let x: u64 = 0
+            while x < w {
+                while x < w && mask[row + x] == 0 { x += 1 }
+                let a = x
+                while x < w && mask[row + x] != 0 { x += 1 }
+                let b = x
+                if (b - a).to_f64() > min_w {
+                    let v = a.to_f64() / tf * 100.0
+                    if v < min_back { min_back = v }
+                    break
+                }
+            }
+        }
+        out[6] = max_back - min_back
+    } else {
+        let qs_f: [f64; 5] = [0.44, 0.46, 0.48, 0.50, 0.52]
+        for i in 0..5 {
+            let y = (y0.to_f64() + qs_f[i] * tf).to_i32()
+            if y < 0 || y >= hi || t <= 0 { out[i] = 0.0 / 0.0; continue }
+            let row = y.to_u64() * w
+            let seg_cnt: u64 = 0
+            let mid_w: f64 = 0.0 / 0.0
+            let x: u64 = 0
+            while x < w {
+                while x < w && mask[row + x] == 0 { x += 1 }
+                let a = x
+                while x < w && mask[row + x] != 0 { x += 1 }
+                let b = x
+                if (b - a).to_f64() > min_w {
+                    if seg_cnt == 1 { mid_w = (b - a).to_f64() / tf * 100.0 }
+                    seg_cnt += 1
+                }
+            }
+            out[i] = if seg_cnt == 3 { mid_w } else { 0.0 / 0.0 }
+        }
+    }
+    0
+}

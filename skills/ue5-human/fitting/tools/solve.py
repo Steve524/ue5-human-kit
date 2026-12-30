@@ -11,6 +11,7 @@ sys.path.insert(0, H)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lm import find
 from roster import table
+import fitnative
 
 J = json.load(open(f"{H}/fit_{N}.json"))
 R = dict(np.load(f"{H}/refs/{N}_lm.npz"))
@@ -51,17 +52,22 @@ def cam(v):
 
 def project(q, v):
     r, u, f, k, m, t = cam(v)
+    if fitnative.LIB is not None:
+        return fitnative.project_perspective(q, r, u, f, t, v["dist"], k, m)
     d = q - t
     s = v["dist"] / (v["dist"] + d @ f)
     return np.stack([m + (d @ r) * s / k, m - (d @ u) * s / k], -1), d @ f
 
 
-nor = np.zeros_like(Vn)
-fn = np.cross(Vn[tri[:, 1]] - Vn[tri[:, 0]], Vn[tri[:, 2]] - Vn[tri[:, 0]])
-[np.add.at(nor, tri[:, i], fn) for i in range(3)]
-nor /= np.linalg.norm(nor, axis=1, keepdims=True) + 1e-9
-if ((Vn - Vn.mean(0)) * nor).sum() < 0:
-    nor = -nor
+if fitnative.LIB is not None:
+    nor = fitnative.vertex_normals(Vn, tri)
+else:
+    nor = np.zeros_like(Vn)
+    fn = np.cross(Vn[tri[:, 1]] - Vn[tri[:, 0]], Vn[tri[:, 2]] - Vn[tri[:, 0]])
+    [np.add.at(nor, tri[:, i], fn) for i in range(3)]
+    nor /= np.linalg.norm(nor, axis=1, keepdims=True) + 1e-9
+    if ((Vn - Vn.mean(0)) * nor).sum() < 0:
+        nor = -nor
 
 
 def under(P, v):
@@ -70,6 +76,9 @@ def under(P, v):
     r, u, f, k, *_ = cam(v)
     face = (nor @ f) < 0.12
     idx = np.nonzero(face)[0]
+    if fitnative.LIB is not None and len(idx):
+        local = fitnative.ball_nearest_2d(s[idx], dep[idx], P, 0.16 / k, 0.35 / k, 0.8)
+        return np.where(local >= 0, idx[np.maximum(local, 0)], -1)
     T = cKDTree(s[idx])
     o = np.full(len(P), -1)
     for i, p in enumerate(P):
@@ -85,6 +94,8 @@ def under(P, v):
 
 
 def similar(a, b, w):
+    if fitnative.LIB is not None:
+        return fitnative.similar_2d(a, b, w)
     w = w / w.sum()
     ma, mb = (w[:, None] * a).sum(0), (w[:, None] * b).sum(0)
     x, y = a - ma, b - mb

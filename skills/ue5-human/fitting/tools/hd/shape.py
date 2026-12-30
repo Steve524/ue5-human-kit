@@ -1,9 +1,9 @@
 """hd/shape.py <who> <before.bin> [after.bin]: the lower face as grey mesh, before and after a change of shape, beside the bald portraits and under their outlines (red): front, three-quarter, side. Takes 20 seconds; look here before the skin is painted again. Needs shots/port_<who>_*.png without hair and tmp/lev_<who>.npz. Writes shots/jaw_<who>.jpg."""
 
-import numpy as np, cv2, json, sys
+import numpy as np, cv2, json, sys, os
 
-sys.path[:0] = [".", "."]
-import lm
+sys.path[:0] = [".", ".", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+import lm, fitnative
 from roster import table
 
 w = sys.argv[1]
@@ -51,9 +51,14 @@ for v, yaw, pit, x in (
         d = cv2.imread(f"refs/bald/{w}_face.png")[:, E[2] : E[3]]
         A = np.load(f"tmp/lev_{w}.npz")["A"] * 1.2
     d = cv2.warpAffine(d, A, (S, S), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-    m = (
-        np.abs(cv2.GaussianBlur(d, (0, 0), 2).astype(int) - np.median(d[:30].reshape(-1, 3), 0)).sum(2) > 45
-    ).astype("u1")
+    if fitnative.LIB is not None:
+        m = (
+            np.abs(fitnative.gauss2d_aniso(d.astype("f4"), 2.0) - np.median(d[:30].reshape(-1, 3), 0)).sum(2) > 45
+        ).astype("u1")
+    else:
+        m = (
+            np.abs(cv2.GaussianBlur(d, (0, 0), 2).astype(int) - np.median(d[:30].reshape(-1, 3), 0)).sum(2) > 45
+        ).astype("u1")
     cs = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
     row = [d]
     for f in fs:

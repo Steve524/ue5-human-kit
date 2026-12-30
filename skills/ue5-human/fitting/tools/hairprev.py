@@ -2,6 +2,9 @@
 
 import numpy as np, cv2, sys, os, json
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import fitnative
+
 os.chdir(sys.argv[1])
 WHO = sys.argv[2]
 z = np.load(f"hair/{WHO}_face.npz")["pts"].astype(float)
@@ -16,7 +19,11 @@ b = np.minimum(a + 1, 31)
 p, q = z[s, a], z[s, b]
 S = 30
 C = W / (W.max(1, keepdims=True).clip(1))
-C = np.where(C > 0.0031308, 1.055 * C.clip(1e-9) ** (1 / 2.4) - 0.055, C * 12.92) * 255
+C = (
+    fitnative.lin_to_srgb_f32(C)
+    if fitnative.LIB is not None
+    else np.where(C > 0.0031308, 1.055 * C.clip(1e-9) ** (1 / 2.4) - 0.055, C * 12.92) * 255
+)
 out = []
 X = np.fromfile(f"ward/posed_{WHO}_face_v.bin", "<f4").reshape(-1, 3)
 H_ = json.load(open(f"fit_{WHO}.json"))["handles"]

@@ -80,3 +80,9 @@ Facepaint, makeup, iris, despot and tattoo scripts need the matching local UVs, 
 ## Verification boundary
 
 Offline checks used existing local Creator exports. The complete sequence from a new Creator project through a dressed preview still needs an Unreal run. Advanced corrections can require additional landmarks, captures and texture files. No character settings, meshes, images, binaries or learned models are distributed.
+
+## Blood acceleration
+
+The Windows x64 build ships fitnative.dll for AVX2 processors. The Python tools load the library beside the scripts automatically. Set UE5_DISABLE_BLOOD=1 before launching Python to use the original implementations. Missing or incompatible libraries also use the fallback. Keep the Python dependencies installed for the rest of the pipeline.
+
+To rebuild from this folder, run `sh native/build.sh` with Blood 0.0.25, Clang 16 or newer and a linker on PATH. Use Git Bash on Windows. On Linux, build locally before running the tools. Build before initializing a fitting workspace so it receives the library. The native and Python results can differ slightly due to floating-point rounding.

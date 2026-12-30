@@ -1,11 +1,31 @@
-"""Draws triangles into arrays with numpy: how the people's textures are baked, without a GPU."""
+"""Draws triangles into arrays with numpy (or compiled Blood via fitnative): how the people's textures are baked, without a GPU."""
+
+import importlib.util
+from pathlib import Path
 
 import numpy as np
+
+
+def _load_native():
+    path = Path(__file__).resolve().parent / "fitnative.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("fitnative", path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod if getattr(mod, "LIB", None) is not None else None
+
+
+_NATIVE = _load_native()
 
 
 def draw(xy, tris, size, values, depth=None, test=None):
     """values (vertices or corners given by tris, channels) spread over triangles. xy in pixels, y up. size (w, h).
     Returns (h, w, channels) and a mask. With depth, the highest wins. test(triangles, weights) can turn spots down."""
+    if test is None and _NATIVE is not None:
+        return _NATIVE.draw(xy, tris, size, values, depth)
     w, h = size
     out = np.zeros((h * w, values.shape[1]), np.float32)
     seen = np.zeros(h * w, bool)
@@ -66,6 +86,8 @@ def draw(xy, tris, size, values, depth=None, test=None):
 
 def spread(image, seen, steps=12):
     """Lets the colours run past the edges of the islands, so mips don't show seams."""
+    if _NATIVE is not None:
+        return _NATIVE.spread(image, seen, steps)
     image, seen = image.copy(), seen.copy()
     for _ in range(steps):
         total, count = np.zeros_like(image), np.zeros(seen.shape, np.float32)
@@ -81,6 +103,8 @@ def spread(image, seen, steps=12):
 
 def sample(image, uv):
     """Bilinear, uv (…, 2) 0 to 1 with v up; the image's row 0 is the bottom."""
+    if _NATIVE is not None:
+        return _NATIVE.sample(image, uv)
     h, w = image.shape[:2]
     x, y = np.clip(uv[..., 0] * w - 0.5, 0, w - 1.001), np.clip(uv[..., 1] * h - 0.5, 0, h - 1.001)
     i, j = x.astype(int), y.astype(int)
@@ -95,6 +119,8 @@ def sample(image, uv):
 
 def blur(a, r):
     """Gaussian, by FFT-free box passes. r in pixels."""
+    if _NATIVE is not None:
+        return _NATIVE.blur(a, r)
     if r < 0.5:
         return a
     n = max(1, int(round(r * 0.97)))

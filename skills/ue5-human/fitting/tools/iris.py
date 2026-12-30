@@ -2,7 +2,9 @@
 
 import sys, os, numpy as np, cv2, mediapipe as mp
 from mediapipe.tasks.python import vision, BaseOptions
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from roster import table
+import fitnative
 
 os.chdir(sys.argv[1])
 lin = lambda c: (c / 255.0) ** 2.2
@@ -21,12 +23,20 @@ N = 24
 def rim(g, x, y, R):
     """the finder's circle is a little wide: the one with the strongest step from iris to white at both sides"""
     a = np.radians(np.r_[np.arange(-20, 41, 5), np.arange(140, 201, 5)])
-    at = lambda r, u, v: cv2.remap(
-        g.astype("f4"),
-        (u + r * np.cos(a)).astype("f4")[None],
-        (v + r * np.sin(a)).astype("f4")[None],
-        cv2.INTER_LINEAR,
-    )[0]
+    at = lambda r, u, v: (
+        fitnative.remap_2d(
+            g.astype("f4"),
+            (u + r * np.cos(a)).astype("f4")[None],
+            (v + r * np.sin(a)).astype("f4")[None],
+        )[0]
+        if fitnative.LIB is not None
+        else cv2.remap(
+            g.astype("f4"),
+            (u + r * np.cos(a)).astype("f4")[None],
+            (v + r * np.sin(a)).astype("f4")[None],
+            cv2.INTER_LINEAR,
+        )[0]
+    )
     return max(
         (
             (np.minimum(at(r * 1.1, u, v) - at(r * 0.88, u, v), 70).mean(), r, u, v)

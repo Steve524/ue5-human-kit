@@ -7,12 +7,19 @@ def lashes():
     uv = np.fromfile(f + "_uv.bin", "<f4").reshape(-1, 3, 2)[k]
     T = T[k]
     e = np.concatenate([T[:, :2], T[:, 1:]])
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
+    try:
+        import fitnative
+    except ImportError:
+        fitnative = None
+    if fitnative is not None and fitnative.LIB is not None:
+        c = fitnative.connected_components(len(V), e[:, 0], e[:, 1])[1][T[:, 0]]
+    else:
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
 
-    c = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(V), len(V))), False)[1][
-        T[:, 0]
-    ]
+        c = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(V), len(V))), False)[1][
+            T[:, 0]
+        ]
     long, n_ = table("lashes")[W]
     t = np.linspace(0, 1, K)[:, None]
     out = []

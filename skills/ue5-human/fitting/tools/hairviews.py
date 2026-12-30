@@ -9,13 +9,45 @@ from roster import table
 
 H, W, SH = sys.argv[1:4]
 os.chdir(H)
-sys.path[:0] = [".", "."]
-import raster, limbs
+sys.path[:0] = [".", ".", os.path.dirname(os.path.abspath(__file__))]
+import raster, limbs, fitnative
+
+_GF_FALLBACK = gaussian_filter
+_MC_FALLBACK = map_coordinates
+_EDT_FALLBACK = distance_transform_edt
+
+
+def gaussian_filter(arr, sigma, mode="reflect", **kw):
+    if fitnative.LIB is not None and not kw and mode in ("reflect", "nearest"):
+        a = np.asarray(arr)
+        if a.ndim == 2 and (np.isscalar(sigma) or (isinstance(sigma, (tuple, list)) and len(sigma) == 2)):
+            return fitnative.gauss2d_aniso(a.astype(np.float32), sigma, mode=mode).astype(a.dtype if a.dtype.kind == "f" else np.float32)
+        if a.ndim == 3 and (np.isscalar(sigma) or (isinstance(sigma, (tuple, list)) and len(sigma) == 3)):
+            if isinstance(sigma, (tuple, list)) and sigma[2] == 0:
+                return fitnative.gauss2d_aniso(a.astype(np.float32), (sigma[0], sigma[1]), mode=mode).astype(a.dtype if a.dtype.kind == "f" else np.float32)
+            return fitnative.gauss3d(a.astype(np.float32), sigma, mode=mode).astype(a.dtype if a.dtype.kind == "f" else np.float32)
+    return _GF_FALLBACK(arr, sigma, mode=mode, **kw)
+
+
+def map_coordinates(img, coords, order=1, mode="nearest", cval=0.0, **kw):
+    if fitnative.LIB is not None and not kw and order in (0, 1) and mode in ("nearest", "constant"):
+        a = np.asarray(img)
+        if a.ndim == 3 and len(coords) == 3 and order == 1:
+            cxyz = np.stack([np.asarray(coords[i], dtype=np.float64).ravel() for i in range(3)], -1)
+            return fitnative.map_coords_3d_mode(a, cxyz, mode=mode, cval=float(cval)).reshape(np.asarray(coords[0]).shape)
+    return _MC_FALLBACK(img, coords, order=order, mode=mode, cval=cval, **kw)
+
+
+def distance_transform_edt(mask, return_indices=False, **kw):
+    if fitnative.LIB is not None and not kw and not return_indices:
+        return fitnative.edt_2d(np.asarray(mask, dtype=np.uint8))
+    return _EDT_FALLBACK(mask, return_indices=return_indices, **kw)
+
 
 rng = np.random.default_rng(4)
 way = 1 if table("faces_left")[W] else -1
 K = 40
-G = cv2.GaussianBlur
+G = lambda x, k, s: fitnative.gauss2d_aniso(x, s) if fitnative.LIB is not None else cv2.GaussianBlur(x, k, s)
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 st = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
 FWD = json.load(open("./posture.json"))[W]["fwd"]
@@ -107,14 +139,21 @@ HM = np.load(f"hd/{W}_{SH}_hair.npy") if not SHEET_ else np.zeros(IM.shape[:2], 
 
 def paper(im):
     bg = np.median(im[:12].reshape(-1, 3), 0)
-    L = cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4")
-    b = cv2.cvtColor(np.uint8([[bg]]), cv2.COLOR_BGR2LAB)[0, 0].astype("f4")
+    if fitnative.LIB is not None:
+        L = fitnative.bgr_to_lab(im)
+        b = fitnative.bgr_to_lab(np.uint8([[bg]]))[0, 0]
+    else:
+        L = cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4")
+        b = cv2.cvtColor(np.uint8([[bg]]), cv2.COLOR_BGR2LAB)[0, 0].astype("f4")
     d = np.abs(G(L, (0, 0), 0.8) - b)
     return d[..., 0] * 0.7 + d[..., 1] * 1.6 + d[..., 2] * 1.6
 
 
 PM = (paper(IM) > 22).astype("u1")
-nc, cc, cs, _ = cv2.connectedComponentsWithStats(HM)
+if fitnative.LIB is not None:
+    nc, cc, cs = fitnative.cc2d_with_stats(HM)
+else:
+    nc, cc, cs, _ = cv2.connectedComponentsWithStats(HM)
 HM = np.isin(cc, [i for i in range(1, nc) if cs[i, 4] > (2500 if SH == "face" else 60)]).astype("u1")
 VIEWS = []
 SC = []
@@ -272,18 +311,25 @@ elif SH == "face":
             _, zz = 0, 0
             py = cam[0](np.array([[0, 8.0 + FWD, eye - 1.0], [0, 8.0 + FWD, chin - 1.0]]))[0][:, 1]
             ry = np.arange(int(py[0]), int(py[1]))
-            best = (1e9,)
-            for s in SC[0] * np.linspace(0.92, 1.08, 17):
-                for ty in np.arange(-120, 121, 2) * 1.0 + (B[152, 1] - s * py[1]):
-                    y2 = ry * s + ty
-                    q = np.interp(y2, np.arange(len(ed)), ed) - s * er[ry]
-                    k = np.isfinite(q)
-                    if k.mean() < 0.95:
-                        continue
-                    tx = np.median(q[k])
-                    c = np.abs(q[k] - tx).mean()
-                    if c < best[0]:
-                        best = (c, s, tx, ty)
+            if fitnative.LIB is not None:
+                s_vals = SC[0] * np.linspace(0.92, 1.08, 17)
+                ty_offs = np.arange(-120, 121, 2) * 1.0
+                best = fitnative.profile_align(
+                    ed, er, ry, s_vals, ty_offs, ty_base=float(B[152, 1]), min_frac=0.95, sign_mode=0
+                )
+            else:
+                best = (1e9,)
+                for s in SC[0] * np.linspace(0.92, 1.08, 17):
+                    for ty in np.arange(-120, 121, 2) * 1.0 + (B[152, 1] - s * py[1]):
+                        y2 = ry * s + ty
+                        q = np.interp(y2, np.arange(len(ed)), ed) - s * er[ry]
+                        k = np.isfinite(q)
+                        if k.mean() < 0.95:
+                            continue
+                        tx = np.median(q[k])
+                        c = np.abs(q[k] - tx).mean()
+                        if c < best[0]:
+                            best = (c, s, tx, ty)
             c, s, tx, ty = best
             wd, wr = pm.shape[1], 1200
             print("side fits", [round(float(x), 3) for x in best], "front scale", SC[0])
@@ -450,22 +496,36 @@ for v in VIEWS:
     v["ink"] |= (SH != "face") & cv2.erode((v["bz"] < 9e3).astype("u1"), np.ones((5, 5))) > 0
     v["flip"] = False
     v["pxcm"] = v["cam"][4]
-    v["dh"] = (
-        cv2.distanceTransform((~v["hair"]).astype("u1"), cv2.DIST_L2, 5)
-        - cv2.distanceTransform(v["hair"].astype("u1"), cv2.DIST_L2, 5)
-    ) / v["pxcm"]  # cm outside of the hair
-    v["di"] = cv2.distanceTransform((~(v["ink"] | v["hair"])).astype("u1"), cv2.DIST_L2, 5) / v["pxcm"]
-    # which way the strokes run
-    L = G(cv2.cvtColor(v["D"], cv2.COLOR_BGR2GRAY).astype("f4"), (0, 0), 1.0)
-    hz = v["hair"].astype("f4")
-    L = L - G(L * hz, (0, 0), 9) / np.maximum(G(hz, (0, 0), 9), 0.05)
-    er = cv2.erode(hz, np.ones((5, 5)))
-    gx, gy = cv2.Sobel(L, cv2.CV_32F, 1, 0, ksize=3) * er, cv2.Sobel(L, cv2.CV_32F, 0, 1, ksize=3) * er
-    s_ = 9 if SH == "face" else 5
-    a, b, c = (G(q, (0, 0), s_) + 0.05 * G(q, (0, 0), s_ * 4) for q in (gx * gx, gy * gy, gx * gy))
-    th = 0.5 * np.arctan2(2 * c, a - b) + np.pi / 2
-    v["dir"] = np.stack([np.cos(th), np.sin(th)], -1).astype("f4")
-    v["coh"] = np.sqrt((a - b) ** 2 + 4 * c * c) / np.maximum(a + b, 1e-6)
+    if fitnative.LIB is not None:
+        v["dh"] = (
+            fitnative.edt_2d((~v["hair"]).astype("u1")) - fitnative.edt_2d(v["hair"].astype("u1"))
+        ) / v["pxcm"]
+        v["di"] = fitnative.edt_2d((~(v["ink"] | v["hair"])).astype("u1")) / v["pxcm"]
+        L = G(cv2.cvtColor(v["D"], cv2.COLOR_BGR2GRAY).astype("f4"), (0, 0), 1.0)
+        hz = v["hair"].astype("f4")
+        L = L - fitnative.smooth_field_2d(L, hz, 9, eps=0.05)
+        er = fitnative.morph_f32(hz, 5, 5, False)
+        gx, gy = fitnative.sobel_2d(L)
+        gx, gy = gx * er, gy * er
+        s_ = 9 if SH == "face" else 5
+        v["dir"], v["coh"] = fitnative.structure_tensor_dir(gx, gy, s_)
+    else:
+        v["dh"] = (
+            cv2.distanceTransform((~v["hair"]).astype("u1"), cv2.DIST_L2, 5)
+            - cv2.distanceTransform(v["hair"].astype("u1"), cv2.DIST_L2, 5)
+        ) / v["pxcm"]  # cm outside of the hair
+        v["di"] = cv2.distanceTransform((~(v["ink"] | v["hair"])).astype("u1"), cv2.DIST_L2, 5) / v["pxcm"]
+        # which way the strokes run
+        L = G(cv2.cvtColor(v["D"], cv2.COLOR_BGR2GRAY).astype("f4"), (0, 0), 1.0)
+        hz = v["hair"].astype("f4")
+        L = L - G(L * hz, (0, 0), 9) / np.maximum(G(hz, (0, 0), 9), 0.05)
+        er = cv2.erode(hz, np.ones((5, 5)))
+        gx, gy = cv2.Sobel(L, cv2.CV_32F, 1, 0, ksize=3) * er, cv2.Sobel(L, cv2.CV_32F, 0, 1, ksize=3) * er
+        s_ = 9 if SH == "face" else 5
+        a, b, c = (G(q, (0, 0), s_) + 0.05 * G(q, (0, 0), s_ * 4) for q in (gx * gx, gy * gy, gx * gy))
+        th = 0.5 * np.arctan2(2 * c, a - b) + np.pi / 2
+        v["dir"] = np.stack([np.cos(th), np.sin(th)], -1).astype("f4")
+        v["coh"] = np.sqrt((a - b) ** 2 + 4 * c * c) / np.maximum(a + b, 1e-6)
     dbg = v["D"].copy()
     dbg[v["hair"]] = dbg[v["hair"]] * 0.6 + np.array([200, 0, 200]) * 0.4
     ed = cv2.Canny(v["shot"], 40, 90) > 0

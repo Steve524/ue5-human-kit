@@ -3,7 +3,9 @@
 import sys, os, cv2, numpy as np
 
 sys.path.append(".")
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from roster import table
+import fitnative
 
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 R = f"review/r{sys.argv[1]}"
@@ -37,9 +39,10 @@ def framed(d, r, v, prev, right=True):
     H, W = d.shape[:2]
     k = 1100 / H
     out = (int(W * k), 1100)
-    bg = lambda im: (lambda b: b)(
-        np.abs(cv2.GaussianBlur(im, (0, 0), 2).astype(int) - im[3:12, 3:12].reshape(-1, 3).mean(0)).sum(2)
-        > 75
+    bg = lambda im: (
+        np.abs(fitnative.gauss2d_aniso(im.astype("f4"), 2.0) - im[3:12, 3:12].reshape(-1, 3).mean(0)).sum(2) > 75
+        if fitnative.LIB is not None
+        else np.abs(cv2.GaussianBlur(im, (0, 0), 2).astype(int) - im[3:12, 3:12].reshape(-1, 3).mean(0)).sum(2) > 75
     )
     if v != "side":
         a, b = lm.find(d)[0][:468, :2] * k, lm.find(r)[0][:468, :2]

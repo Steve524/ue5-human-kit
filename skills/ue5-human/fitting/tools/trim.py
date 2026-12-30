@@ -1,10 +1,19 @@
 """trim.py <work> <who..> [write]: her dressed photographs (shots/o01_*) against the full-length sheet, both by her whole height: half width of the trunk and hips, front and back of the trunk, thickness of the arms; the difference goes into posture.json (wide, leg, front, back, armz)."""
 
 import sys, os, json, numpy as np, cv2
-from roster import table
-from scipy.ndimage import gaussian_filter1d as g1, median_filter as mf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from roster import table
+import fitnative
+
+
+def _gm(arr, med_k, sigma):
+    if fitnative.LIB is not None:
+        return fitnative.gauss1d(fitnative.median1d(arr, med_k), sigma)
+    from scipy.ndimage import gaussian_filter1d as g1, median_filter as mf
+
+    return g1(mf(arr, med_k), sigma)
 os.chdir(sys.argv[1])
 PJ = HERE + "/posture.json"
 J = json.load(open(PJ))
@@ -76,7 +85,7 @@ for w in [a for a in sys.argv[2:] if a != "write"]:
     o = np.array(o)
     sd = np.array(sd)
     k = np.isfinite(o) & (np.abs(o) < 3.5)
-    O = g1(mf(np.interp(Z, Z[k], o[k]), 5), 2.0)
+    O = _gm(np.interp(Z, Z[k], o[k]), 5, 2.0)
     O = np.minimum(O, 0.8)
     O *= np.clip((Z - Z[k].min() + 4) / 4, 0, 1) * np.clip((Z[k].max() + 4 - Z) / 4, 0, 1)
     mid = lambda a: (a[:, 0] + a[:, 1]) / 2
@@ -86,7 +95,7 @@ for w in [a for a in sys.argv[2:] if a != "write"]:
     hi = sd[:, 1] - off - sd[:, 3]
     sg = -1 if table("faces_left")[w] else 1
     fore, back = (hi, lo) if sg > 0 else (-lo, -hi)
-    f_ = lambda q: g1(mf(np.clip(q, -2, 2), 5), 2.0)
+    f_ = lambda q: _gm(np.clip(q, -2, 2), 5, 2.0)
     fore = f_(fore) * np.clip((Z - 86) / 5, 0, 1)
     back = f_(back) * np.clip((Z - 72) / 5, 0, 1)
     ar = float(np.median(arms)) if arms else 1.0

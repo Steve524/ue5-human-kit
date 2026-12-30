@@ -7,11 +7,17 @@ WHOS = sys.argv[2:]
 sys.argv = sys.argv[:1]
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [".", HERE, "."]
-import lm, raster
+import lm, raster, fitnative
 from scipy.interpolate import RBFInterpolator
-from scipy.ndimage import distance_transform_edt as edt
+from scipy.ndimage import distance_transform_edt as _edt_fallback
 from hairstyles import STYLES, LINE, slant
 from roster import table, part
+
+edt = lambda mask, return_indices=False, **kw: (
+    fitnative.edt_2d(np.asarray(mask, dtype=np.uint8))
+    if (fitnative.LIB is not None and not return_indices and not kw)
+    else _edt_fallback(mask, return_indices=return_indices, **kw)
+)
 
 OV = [
     10,
@@ -92,13 +98,19 @@ BROW = [
     113,
     342,
 ]
-LIN = lambda c: np.where(c > 10.3, ((np.maximum(c, 0) / 255 + 0.055) / 1.055) ** 2.4, c / 255 / 12.92).astype(
-    "f4"
+LIN = lambda c: (
+    fitnative.srgb_to_lin_f32(c)
+    if fitnative.LIB is not None
+    else np.where(c > 10.3, ((np.maximum(c, 0) / 255 + 0.055) / 1.055) ** 2.4, c / 255 / 12.92).astype("f4")
 )
-SRGB = lambda c: np.where(c > 0.0031308, 1.055 * np.maximum(c, 1e-9) ** (1 / 2.4) - 0.055, c * 12.92) * 255
+SRGB = lambda c: (
+    fitnative.lin_to_srgb_f32(c)
+    if fitnative.LIB is not None
+    else np.where(c > 0.0031308, 1.055 * np.maximum(c, 1e-9) ** (1 / 2.4) - 0.055, c * 12.92) * 255
+)
 nrm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 st = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
-B = lambda x, s: cv2.GaussianBlur(x, (0, 0), s)
+B = lambda x, s: fitnative.gauss2d_aniso(x, s) if fitnative.LIB is not None else cv2.GaussianBlur(x, (0, 0), s)
 E = table("edges_paint")
 EH = table("edges_hair")
 # her ear in the hairless profile and in Unreal's portrait: top, back, bottom of the lobe, front of the lobe, where the helix runs in, the notch
@@ -151,7 +163,12 @@ def under(X, T, VN, eary):
             )
             zb = np.where(s_, zb.reshape(1000, 1000), -1e4).astype("f4")
             q = p.astype("f4")
-            vis = z > cv2.remap(zb, q[:, :1], q[:, 1:], cv2.INTER_NEAREST).ravel() - 0.35
+            samp_z = (
+                fitnative.remap_2d(zb, q[:, :1], q[:, 1:], nearest=True)
+                if fitnative.LIB is not None
+                else cv2.remap(zb, q[:, :1], q[:, 1:], cv2.INTER_NEAREST)
+            )
+            vis = z > samp_z.ravel() - 0.35
             w_ = np.maximum(np.cos(az - a_), 0) ** 4
             S += w_ * (1 - vis * st(-0.02, 0.30, VN @ d))
             W_ += w_
@@ -933,9 +950,14 @@ for w in WHOS:
         print("   neck of one hue", hq.round(2))
     own_ = (sn * st(cz - 9.6, cz - 8.2, zz))[..., None]
     out = old * (1 - own_) + new * own_
-    nd, ni = edt(~sn, return_indices=True)
-    nd = (nd > 0) & (nd < 0.12 * N)
-    out[nd] = out[ni[0][nd], ni[1][nd]]  # its colour runs on past the seams
+    if fitnative.LIB is not None:
+        out_t, nd = fitnative.distance_transfer_2d(out, sn.astype(np.uint8))
+        sel = (nd > 0) & (nd < 0.12 * N)
+        out[sel] = out_t[sel]
+    else:
+        nd, ni = _edt_fallback(~sn, return_indices=True)
+        nd = (nd > 0) & (nd < 0.12 * N)
+        out[nd] = out[ni[0][nd], ni[1][nd]]  # its colour runs on past the seams
     pr = pb * (1 - own_) + Tg * own_
     cv2.imwrite(fn, np.clip(SRGB(out), 0, 255).astype("u1"))
     cv2.imwrite(f"tex/{w}_face_pure.png", np.clip(SRGB(pr), 0, 255).astype("u1"))

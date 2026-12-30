@@ -2,11 +2,11 @@
 
 import sys, os, json, numpy as np
 from scipy.sparse import coo_matrix, diags
-from scipy.spatial import cKDTree
 
 R = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, R)
 from roster import table
+import fitnative
 
 
 def put(f):  # another program may just be reading it
@@ -38,7 +38,12 @@ L = np.array(q["line"], float)
 s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]
 u = np.linspace(0, s[-1], 200)
 L = np.c_[np.interp(u, s, L[:, 0]), np.interp(u, s, L[:, 1])]
-d = cKDTree(L).query(X[:, 1:])[0]
+if fitnative.LIB is not None:
+    d = fitnative.nearest_2d(L, X[:, 1:])
+else:
+    from scipy.spatial import cKDTree
+
+    d = cKDTree(L).query(X[:, 1:])[0]
 k = (
     (1 - st(q["near"], q["far"], d))
     * st(q["side"], q["side"] + 1.5, abs(X[:, 0]))
@@ -48,8 +53,12 @@ k = (
 )
 Y = X.copy()
 h = np.median(1 / l[(k[E] > 0.5).all(1)])
-for _ in range(int(2 * (q["round"] / h) ** 2)):
-    Y += 0.5 * k[:, None] * (A @ Y - Y)  # as far as `round` cm
+iters = int(2 * (q["round"] / h) ** 2)
+if fitnative.LIB is not None:
+    Y = fitnative.laplacian_smooth(A.indptr, A.indices, A.data, k, iters, X)
+else:
+    for _ in range(iters):
+        Y += 0.5 * k[:, None] * (A @ Y - Y)  # as far as `round` cm
 D = Y - X
 print(
     w,
@@ -68,9 +77,14 @@ o = np.floor(X[k > 0.02].min(0) - 1)
 g_ = 0.4
 n = np.ceil((X[k > 0.02].max(0) + 1 - o) / g_).astype(int) + 1
 G = np.stack(np.meshgrid(*[np.arange(i) for i in n], indexing="ij"), -1).reshape(-1, 3) * g_ + o
-dd, j = cKDTree(X[on]).query(G, k=8)
-wt = 1 / (dd + 0.08) ** 2
-F = (D[on][j] * wt[..., None]).sum(1) / wt.sum(1)[:, None]
+if fitnative.LIB is not None:
+    F = fitnative.idw_lattice(X[on], D[on], G, 8, 0.08)
+else:
+    from scipy.spatial import cKDTree
+
+    dd, j = cKDTree(X[on]).query(G, k=8)
+    wt = 1 / (dd + 0.08) ** 2
+    F = (D[on][j] * wt[..., None]).sum(1) / wt.sum(1)[:, None]
 (V + D[ix]).astype("<f4").tofile(f"{W}/tmp/jaw_v.bin")
 if "dry" not in sys.argv:
     f = f"{R}/heads/{w}.json"

@@ -2,9 +2,9 @@
 
 import cv2, numpy as np, sys, os
 
-sys.path[:0] = ["hd", "."]
+sys.path[:0] = ["hd", ".", os.path.dirname(os.path.abspath(__file__))]
 from masks import conf, paper
-import limbs
+import limbs, fitnative
 from roster import table
 from roster import everybody
 from pathlib import Path
@@ -25,15 +25,15 @@ for w in [a for a in sys.argv[1:] if a != "bald" and not a.isdigit()] or N:
             else f"{D}/outfits/{k:02d}.png"
         )
         ms = limbs.mask(im)
+        row = (ms[: int(len(ms) * 0.9)].sum(0) > 14).astype("u1")[None]
+        closed = (
+            fitnative.morph_close(row, 9, 1)[0]
+            if fitnative.LIB is not None
+            else cv2.morphologyEx(row, cv2.MORPH_CLOSE, np.ones((1, 9)))[0]
+        )
         g = sorted(
             sorted(
-                limbs.segs(
-                    cv2.morphologyEx(
-                        (ms[: int(len(ms) * 0.9)].sum(0) > 14).astype("u1")[None],
-                        cv2.MORPH_CLOSE,
-                        np.ones((1, 9)),
-                    )[0]
-                ),
+                limbs.segs(closed),
                 key=lambda s: s[0] - s[1],
             )[:4]
         )

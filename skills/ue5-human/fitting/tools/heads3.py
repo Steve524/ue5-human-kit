@@ -8,8 +8,8 @@ from roster import table
 
 R = os.path.dirname(os.path.abspath(__file__))
 os.chdir(sys.argv[1])
-sys.path[:0] = [".", "."]
-import lm, raster
+sys.path[:0] = [".", ".", os.path.dirname(os.path.abspath(__file__))]
+import lm, raster, fitnative
 
 HAIRED = table("edges_hair")
 BALD = table("edges_bald")
@@ -114,9 +114,13 @@ def cam(y, p, at, k, roll=0, sh=(0, 0)):  # k: pixels per cm at the head
 
 def mask_of(im):
     a = np.abs(im.astype(int) - np.median(im[:40, :].reshape(-1, 3), 0)).sum(2) > 42
-    a = cv2.morphologyEx(a.astype("u1"), cv2.MORPH_OPEN, np.ones((9, 9)))
-    a = cv2.morphologyEx(a, cv2.MORPH_CLOSE, np.ones((9, 9)))
-    n, L, S, _ = cv2.connectedComponentsWithStats(a)
+    if fitnative.LIB is not None:
+        a = fitnative.morph_close(fitnative.morph_open(a.astype("u1"), 9, 9), 9, 9)
+        n, L, S = fitnative.cc2d_with_stats(a)
+    else:
+        a = cv2.morphologyEx(a.astype("u1"), cv2.MORPH_OPEN, np.ones((9, 9)))
+        a = cv2.morphologyEx(a, cv2.MORPH_CLOSE, np.ones((9, 9)))
+        n, L, S, _ = cv2.connectedComponentsWithStats(a)
     a = (L == 1 + np.argmax(S[1:, 4])).astype("u1")
     f = a.copy()
     c, _ = cv2.findContours(a, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -399,7 +403,11 @@ for w in [a for a in sys.argv[2:] if a != "dry"]:
                 )
                 pr = np.r_[0, 0, 0, 0.35 * k0 * (-0) * 1, 0, 0]
                 back = np.array([0, 0, 0, -(y - V[d["v"]][0]), -(p - V[d["v"]][1]), -ro])
-                g = np.linalg.lstsq(np.r_[M_ * W_[:, None], reg], np.r_[b_ * W_, reg @ back], rcond=None)[0]
+                g = (
+                    fitnative.lstsq(np.r_[M_ * W_[:, None], reg], np.r_[b_ * W_, reg @ back])
+                    if fitnative.LIB is not None
+                    else np.linalg.lstsq(np.r_[M_ * W_[:, None], reg], np.r_[b_ * W_, reg @ back], rcond=None)[0]
+                )
                 d["s"] += g[0]
                 d["t"] = d["t"] + g[1:3]
                 y += g[3] * (0 if side else 1)
@@ -460,7 +468,11 @@ for w in [a for a in sys.argv[2:] if a != "dry"]:
         n = len(C)
         K = np.exp(-((C[:, None] - C) ** 2).sum(2) / 2 / SG**2)
         I = np.eye(3 * n) * 0.8
-        g = np.linalg.lstsq(np.r_[A, I], np.r_[B, -0.8 * W.T.ravel()], rcond=None)[0]
+        g = (
+            fitnative.lstsq(np.r_[A, I], np.r_[B, -0.8 * W.T.ravel()])
+            if fitnative.LIB is not None
+            else np.linalg.lstsq(np.r_[A, I], np.r_[B, -0.8 * W.T.ravel()], rcond=None)[0]
+        )
         W = W + 0.8 * g.reshape(3, n).T
     print(w)
     [print("  ", a, "  ->  ", {k: v for k, v in b.items() if k != "view"}) for a, b in zip(rep[0], rep[-1])]

@@ -5,7 +5,7 @@ import sys, os, json, time, numpy as np
 R = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, R)
 from roster import table
-from scipy.interpolate import PchipInterpolator
+import fitnative
 
 W, w = sys.argv[1:3]
 T = np.array(sorted(table("ear_move")[w]), float)
@@ -18,16 +18,22 @@ ey = q[abs(q[:, 0]) > np.percentile(abs(q[:, 0]), 97)][:, 1].mean()
 g = 0.4
 o = np.array([-12.0, ey - 6, e + T[0, 0] - g])
 n = np.ceil((np.array([12.0, ey + 6, e + T[-1, 0] + g]) - o) / g).astype(int) + 1
-G = np.stack(np.meshgrid(*[np.arange(i) for i in n], indexing="ij"), -1).reshape(-1, 3) * g + o
-u = G[:, 2] - e
-y = G[:, 1] - ey
-D = np.zeros_like(G)
-D[:, 2] = (
-    np.where((u > T[0, 0]) & (u < T[-1, 0]), PchipInterpolator(*T.T)(np.clip(u, T[0, 0], T[-1, 0])), 0)
-    * st(5.2, 6.8, abs(G[:, 0]))
-    * st(-5.5, -3, y)
-    * (1 - st(2.2, 5.5, y))
-)
+if fitnative.LIB is not None:
+    grid_d = fitnative.ear_move_lattice(o, n, g, e, ey, T[:, 0], T[:, 1])
+else:
+    from scipy.interpolate import PchipInterpolator
+
+    G = np.stack(np.meshgrid(*[np.arange(i) for i in n], indexing="ij"), -1).reshape(-1, 3) * g + o
+    u = G[:, 2] - e
+    y = G[:, 1] - ey
+    D = np.zeros_like(G)
+    D[:, 2] = (
+        np.where((u > T[0, 0]) & (u < T[-1, 0]), PchipInterpolator(*T.T)(np.clip(u, T[0, 0], T[-1, 0])), 0)
+        * st(5.2, 6.8, abs(G[:, 0]))
+        * st(-5.5, -3, y)
+        * (1 - st(2.2, 5.5, y))
+    )
+    grid_d = D.reshape(*n, 3)
 f = f"{R}/heads/{w}.json"
 H = json.load(open(f))
 H.setdefault("push3", []).append(
@@ -35,7 +41,7 @@ H.setdefault("push3", []).append(
         f=json.load(open(R + "/posture.json"))[w]["fwd"],
         o=o.tolist(),
         s=g,
-        grid=D.reshape(*n, 3).round(3).tolist(),
+        grid=grid_d.round(3).tolist(),
     )
 )
 json.dump(H, open(f + ".new", "w"))

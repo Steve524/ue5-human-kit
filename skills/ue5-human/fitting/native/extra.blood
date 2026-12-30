@@ -1,0 +1,249 @@
+namespace fitnative
+
+priv fn reflect_1d(idx: i64, n: i64) -> u64 {
+    if n <= 1 { return 0 }
+    let i = idx
+    while i < 0 || i >= n {
+        if i < 0 { i = -i - 1 }
+        if i >= n { i = 2 * n - 1 - i }
+    }
+    i.to_u64()
+}
+
+/// Insertion sort for small median windows.
+priv fn sort_f64(mut arr: [f64]) {
+    let n = arr.len()
+    for i in 1..n {
+        let key = arr[i]
+        let j = i
+        while j > 0 && arr[j - 1] > key {
+            arr[j] = arr[j - 1]
+            j -= 1
+        }
+        arr[j] = key
+    }
+}
+
+/// 1D median filter with reflect boundary matching scipy.ndimage.median_filter(mode='reflect').
+@export("fit_median1d")
+pub fn fit_median1d(src: [f64], size: u64, mut out: [f64]) -> i32 {
+    let n = src.len()
+    if n == 0 { return 0 }
+    if size <= 1 {
+        for i in 0..n { out[i] = src[i] }
+        return 0
+    }
+    let left_off = (size / 2).to_i64()
+    let ni = n.to_i64()
+    let win: Vec<f64> = Vec.filled(size, 0.0)
+    for i in 0..n {
+        let ii = i.to_i64()
+        for k in 0..size {
+            let idx = reflect_1d(ii + k.to_i64() - left_off, ni)
+            win[k] = src[idx]
+        }
+        let wv = win.view_of_mut()
+        sort_f64(mut wv)
+        out[i] = win[size / 2]
+    }
+    0
+}
+
+priv fn uf_find(mut parent: [i32], x: u64) -> u64 {
+    let r = x
+    while parent[r].to_u64() != r {
+        r = parent[r].to_u64()
+    }
+    let cur = x
+    while parent[cur].to_u64() != r {
+        let nxt = parent[cur].to_u64()
+        parent[cur] = r.to_i32()
+        cur = nxt
+    }
+    r
+}
+
+/// Undirected connected components matching scipy.sparse.csgraph.connected_components(directed=False).
+/// Returns number of components; labels are numbered 0..n_components-1 in first-seen vertex order.
+@export("fit_connected_components")
+pub fn fit_connected_components(n_verts: u64, edge_u: [i32], edge_v: [i32], mut labels: [i32]) -> i32 {
+    let parent: Vec<i32> = Vec.with_capacity(n_verts)
+    for i in 0..n_verts { parent.push(i.to_i32()) }
+    let ne = edge_u.len()
+    for i in 0..ne {
+        let ru = uf_find(mut parent.view_of_mut(), edge_u[i].to_u64())
+        let rv = uf_find(mut parent.view_of_mut(), edge_v[i].to_u64())
+        if ru != rv {
+            if ru < rv { parent[rv] = ru.to_i32() } else { parent[ru] = rv.to_i32() }
+        }
+    }
+    let remap: Vec<i32> = Vec.filled(n_verts, -1)
+    let next_id: i32 = 0
+    for i in 0..n_verts {
+        let r = uf_find(mut parent.view_of_mut(), i)
+        if remap[r] < 0 {
+            remap[r] = next_id
+            next_id += 1
+        }
+        labels[i] = remap[r]
+    }
+    next_id
+}
+
+/// 1D squared Euclidean distance transform (Felzenszwalb & Huttenlocher).
+priv fn edt_1d(f: [f64], n: u64, mut d: [f64], mut v: [i64], mut z: [f64]) {
+    let inf: f64 = 1e20
+    let k: i64 = 0
+    v[0] = 0
+    z[0] = -inf
+    z[1] = inf
+    for q in 1..n {
+        let qf = q.to_f64()
+        let s: f64 = 0.0
+        loop {
+            let vk = v[k.to_u64()].to_f64()
+            let vku = v[k.to_u64()].to_u64()
+            s = ((f[q] + qf * qf) - (f[vku] + vk * vk)) / (2.0 * qf - 2.0 * vk)
+            if s <= z[k.to_u64()] && k > 0 {
+                k -= 1
+            } else {
+                break
+            }
+        }
+        k += 1
+        v[k.to_u64()] = q.to_i64()
+        z[k.to_u64()] = s
+        z[(k + 1).to_u64()] = inf
+    }
+    k = 0
+    for q in 0..n {
+        let qf = q.to_f64()
+        while z[(k + 1).to_u64()] < qf { k += 1 }
+        let vk = v[k.to_u64()].to_f64()
+        let vku = v[k.to_u64()].to_u64()
+        let diff = qf - vk
+        d[q] = diff * diff + f[vku]
+    }
+}
+
+/// Exact 2D Euclidean Distance Transform matching scipy.ndimage.distance_transform_edt.
+/// Computes distance from each non-zero pixel to the nearest zero pixel.
+@export("fit_edt_2d")
+pub fn fit_edt_2d(mask: [u8], w: u64, h: u64, mut out: [f64]) -> i32 {
+    let inf: f64 = 1e20
+    let total = w * h
+    let g: Vec<f64> = Vec.filled(total, 0.0)
+    // Pass 1: columns
+    let f_col: Vec<f64> = Vec.filled(h, 0.0)
+    let d_col: Vec<f64> = Vec.filled(h, 0.0)
+    let v_col: Vec<i64> = Vec.filled(h, 0)
+    let z_col: Vec<f64> = Vec.filled(h + 1, 0.0)
+    for x in 0..w {
+        for y in 0..h {
+            f_col[y] = if mask[y * w + x] != 0 { inf } else { 0.0 }
+        }
+        edt_1d(f_col.view_of(), h, mut d_col.view_of_mut(), mut v_col.view_of_mut(), mut z_col.view_of_mut())
+        for y in 0..h { g[y * w + x] = d_col[y] }
+    }
+    // Pass 2: rows
+    let f_row: Vec<f64> = Vec.filled(w, 0.0)
+    let d_row: Vec<f64> = Vec.filled(w, 0.0)
+    let v_row: Vec<i64> = Vec.filled(w, 0)
+    let z_row: Vec<f64> = Vec.filled(w + 1, 0.0)
+    for y in 0..h {
+        let off = y * w
+        for x in 0..w { f_row[x] = g[off + x] }
+        edt_1d(f_row.view_of(), w, mut d_row.view_of_mut(), mut v_row.view_of_mut(), mut z_row.view_of_mut())
+        for x in 0..w { out[off + x] = d_row[x].sqrt() }
+    }
+    0
+}
+
+/// Trilinear interpolation on a 3D volume (nx, ny, nz) matching scipy.ndimage.map_coordinates(order=1, mode='nearest').
+/// coords is flat [x0, y0, z0, x1, y1, z1, ...] of length 3 * m.
+@export("fit_map_coords_3d")
+pub fn fit_map_coords_3d(vol: [f64], nx: u64, ny: u64, nz: u64, coords: [f64], mut out: [f64]) -> i32 {
+    let m = out.len()
+    let max_x = (nx - 1).to_f64()
+    let max_y = (ny - 1).to_f64()
+    let max_z = (nz - 1).to_f64()
+    for i in 0..m {
+        let x = std.f64.clamp(coords[i * 3], 0.0, max_x)
+        let y = std.f64.clamp(coords[i * 3 + 1], 0.0, max_y)
+        let z = std.f64.clamp(coords[i * 3 + 2], 0.0, max_z)
+        let x0 = x.floor().to_u64()
+        let y0 = y.floor().to_u64()
+        let z0 = z.floor().to_u64()
+        let x1 = std.num.min(x0 + 1, nx - 1)
+        let y1 = std.num.min(y0 + 1, ny - 1)
+        let z1 = std.num.min(z0 + 1, nz - 1)
+        let fx = x - x0.to_f64()
+        let fy = y - y0.to_f64()
+        let fz = z - z0.to_f64()
+        let c000 = vol[(x0 * ny + y0) * nz + z0]
+        let c001 = vol[(x0 * ny + y0) * nz + z1]
+        let c010 = vol[(x0 * ny + y1) * nz + z0]
+        let c011 = vol[(x0 * ny + y1) * nz + z1]
+        let c100 = vol[(x1 * ny + y0) * nz + z0]
+        let c101 = vol[(x1 * ny + y0) * nz + z1]
+        let c110 = vol[(x1 * ny + y1) * nz + z0]
+        let c111 = vol[(x1 * ny + y1) * nz + z1]
+        let c00 = c000 * (1.0 - fz) + c001 * fz
+        let c01 = c010 * (1.0 - fz) + c011 * fz
+        let c10 = c100 * (1.0 - fz) + c101 * fz
+        let c11 = c110 * (1.0 - fz) + c111 * fz
+        let c0 = c00 * (1.0 - fy) + c01 * fy
+        let c1 = c10 * (1.0 - fy) + c11 * fy
+        out[i] = c0 * (1.0 - fx) + c1 * fx
+    }
+    0
+}
+
+/// Separable 2D Gaussian filter with reflect boundary matching scipy.ndimage.gaussian_filter(mode='reflect', truncate=4.0).
+@export("fit_gauss2d")
+pub fn fit_gauss2d(src: [f32], w: u64, h: u64, sigma: f64, mut out: [f32]) -> i32 {
+    if sigma <= 0.0 {
+        for i in 0..w * h { out[i] = src[i] }
+        return 0
+    }
+    let radius = (4.0 * sigma + 0.5).to_i64()
+    let klen = (2 * radius + 1).to_u64()
+    let kern: Vec<f64> = Vec.with_capacity(klen)
+    let sum = 0.0
+    let inv2s2 = -0.5 / (sigma * sigma)
+    for k in -radius..=radius {
+        let kf = k.to_f64()
+        let v = (kf * kf * inv2s2).exp()
+        kern.push(v)
+        sum += v
+    }
+    for j in 0..klen { kern[j] /= sum }
+    let tmp: Vec<f64> = Vec.filled(w * h, 0.0)
+    let wi = w.to_i64()
+    let hi = h.to_i64()
+    // Horizontal pass
+    for y in 0..h {
+        let off = y * w
+        for x in 0..w {
+            let xi = x.to_i64()
+            let acc = 0.0
+            for k in -radius..=radius {
+                acc += src[off + reflect_1d(xi + k, wi)].to_f64() * kern[(k + radius).to_u64()]
+            }
+            tmp[off + x] = acc
+        }
+    }
+    // Vertical pass
+    for y in 0..h {
+        let yi = y.to_i64()
+        let off = y * w
+        for x in 0..w {
+            let acc = 0.0
+            for k in -radius..=radius {
+                acc += tmp[reflect_1d(yi + k, hi) * w + x] * kern[(k + radius).to_u64()]
+            }
+            out[off + x] = acc.to_f32()
+        }
+    }
+    0
+}

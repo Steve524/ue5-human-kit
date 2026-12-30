@@ -8,7 +8,8 @@ from roster import table
 R = os.path.dirname(os.path.abspath(__file__))
 os.chdir(sys.argv[1])
 sys.path.insert(0, ".")
-import lm
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import lm, fitnative
 
 HAIRED = table("edges_hair")
 BALD = table("edges_bald")
@@ -205,7 +206,11 @@ for w in [a for a in sys.argv[2:] if a != "dry"]:
                     b += [Q[c, 0] * ww[t], Q[c, 1] * ww[t]]
                 A += [[0, 0, 0, 0, 0.05 * k, 0], [0, 0, 0, 0, 0, 0.05 * k]]
                 b += [0, 0]
-                g = np.linalg.lstsq(np.array(A), np.array(b), rcond=None)[0]
+                g = (
+                    fitnative.lstsq(np.array(A), np.array(b))
+                    if fitnative.LIB is not None
+                    else np.linalg.lstsq(np.array(A), np.array(b), rcond=None)[0]
+                )
                 E = (
                     np.stack(
                         [
@@ -238,7 +243,11 @@ for w in [a for a in sys.argv[2:] if a != "dry"]:
         mid = np.exp(-((P0[i, 0] / 1.6) ** 2))
         A += list(np.diag([0.35, 0.55 + 1.2 * mid, 0.35]))
         b += [0] * 3
-        out[i] = np.linalg.lstsq(np.array(A), np.array(b), rcond=None)[0]
+        out[i] = (
+            fitnative.lstsq(np.array(A), np.array(b))
+            if fitnative.LIB is not None
+            else np.linalg.lstsq(np.array(A), np.array(b), rcond=None)[0]
+        )
     pos = P0[USE]
     d = out[USE]
     f = RBFInterpolator(
@@ -270,15 +279,19 @@ for w in [a for a in sys.argv[2:] if a != "dry"]:
         smoothing=0.8,
     )(G).reshape(nz, nx, 3)
     # what the pictures would then say
-    from scipy.ndimage import map_coordinates as mc
+    if fitnative.LIB is not None:
+        cyx = np.stack([(P0[:, 2] - PU["z0"]) * 2, (P0[:, 0] + 9) * 2], -1)
+        u = fitnative.map_coords_2d(q, cyx, order=1, mode="nearest")
+    else:
+        from scipy.ndimage import map_coordinates as mc
 
-    u = np.stack(
-        [
-            mc(q[:, :, c], [(P0[:, 2] - PU["z0"]) * 2, (P0[:, 0] + 9) * 2], order=1, mode="nearest")
-            for c in range(3)
-        ],
-        1,
-    )
+        u = np.stack(
+            [
+                mc(q[:, :, c], [(P0[:, 2] - PU["z0"]) * 2, (P0[:, 0] + 9) * 2], order=1, mode="nearest")
+                for c in range(3)
+            ],
+            1,
+        )
     print(
         f"{w:8}largest push {np.abs(q).max((0, 1)).round(2)}; miss then:",
         {

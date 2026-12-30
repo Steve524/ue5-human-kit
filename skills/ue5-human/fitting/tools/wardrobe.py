@@ -17,13 +17,84 @@ H = sys.argv[1]
 WHO = sys.argv[2]
 os.chdir(H)
 sys.path[:0] = [".", ".", os.path.dirname(os.path.abspath(__file__))]
-import raster, lm, limbs
+import raster, lm, limbs, fitnative
 from outfits import OUTFITS
 from roster import table, part
 
+_GF_FALLBACK = gaussian_filter
+_G1_FALLBACK = g1
+_EDT_FALLBACK = edt
+_MC_FALLBACK = map_coordinates
+_CKD_FALLBACK = cKDTree
+
+
+def _gf(arr, sigma, mode="reflect", **kw):
+    if fitnative.LIB is not None and not kw and mode in ("reflect", "nearest"):
+        a = np.asarray(arr)
+        if a.ndim == 2 and np.isscalar(sigma):
+            return fitnative.gauss2d_aniso(a.astype(np.float32), float(sigma), mode=mode).astype(a.dtype if a.dtype.kind == "f" else np.float32)
+        if a.ndim == 2 and isinstance(sigma, (tuple, list)) and len(sigma) == 2:
+            return fitnative.gauss2d_aniso(a.astype(np.float32), sigma, mode=mode).astype(a.dtype if a.dtype.kind == "f" else np.float32)
+        if a.ndim == 3 and (np.isscalar(sigma) or (isinstance(sigma, (tuple, list)) and len(sigma) == 3)):
+            return fitnative.gauss3d(a.astype(np.float32), sigma, mode=mode).astype(a.dtype if a.dtype.kind == "f" else np.float32)
+    return _GF_FALLBACK(arr, sigma, mode=mode, **kw)
+
+
+def _g1(arr, sigma, axis=-1, mode="reflect", **kw):
+    if fitnative.LIB is not None and not kw and mode in ("reflect", "nearest"):
+        a = np.asarray(arr, dtype=np.float64)
+        if a.ndim in (1, 2, 3):
+            return fitnative.gauss1d_axis(a, float(sigma), axis=axis, mode=mode)
+    return _G1_FALLBACK(arr, sigma, axis=axis, mode=mode, **kw)
+
+
+def _edt(mask, return_indices=False, **kw):
+    if fitnative.LIB is not None and not kw and not return_indices:
+        return fitnative.edt_2d(np.asarray(mask, dtype=np.uint8))
+    return _EDT_FALLBACK(mask, return_indices=return_indices, **kw)
+
+
+def _mc(img, coords, order=1, mode="nearest", cval=0.0, **kw):
+    if fitnative.LIB is not None and not kw and order in (0, 1) and mode in ("nearest", "constant"):
+        a = np.asarray(img)
+        if a.ndim in (2, 3) and len(coords) == 2:
+            cyx = np.stack([np.asarray(coords[0], dtype=np.float64).ravel(), np.asarray(coords[1], dtype=np.float64).ravel()], -1)
+            out = fitnative.map_coords_2d(a, cyx, order=order, mode=mode, cval=float(cval))
+            shp = np.asarray(coords[0]).shape
+            return out.reshape(shp if a.ndim == 2 else (*shp, a.shape[2]))
+        if a.ndim == 3 and len(coords) == 3 and order == 1:
+            cxyz = np.stack([np.asarray(coords[i], dtype=np.float64).ravel() for i in range(3)], -1)
+            return fitnative.map_coords_3d_mode(a, cxyz, mode=mode, cval=float(cval)).reshape(np.asarray(coords[0]).shape)
+    return _MC_FALLBACK(img, coords, order=order, mode=mode, cval=cval, **kw)
+
+
+def _wblend(w, idx, src):
+    if fitnative.LIB is not None:
+        return fitnative.weighted_gather(w, idx, src)
+    return np.einsum("nk,nkc->nc", w, src[idx])
+
+
+def _cc2d(mask, conn=8):
+    if fitnative.LIB is not None:
+        return fitnative.cc2d_labels(np.asarray(mask, dtype=np.uint8), conn=conn)
+    return cv2.connectedComponents(np.asarray(mask, dtype=np.uint8), connectivity=conn)
+
+
+def _cc2d_stats(mask, conn=8):
+    if fitnative.LIB is not None:
+        n, l, s = fitnative.cc2d_with_stats(np.asarray(mask, dtype=np.uint8), conn=conn)
+        return n, l, s, None
+    return cv2.connectedComponentsWithStats(np.asarray(mask, dtype=np.uint8), connectivity=conn)
+
+
+gaussian_filter = _gf
+g1 = _g1
+edt = _edt
+map_coordinates = _mc
+
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 st = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
-LAB = lambda im: cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4")
+LAB = lambda im: fitnative.bgr_to_lab(im) if fitnative.LIB is not None else cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4")
 
 
 def mesh(tag):
@@ -191,10 +262,10 @@ class View:
             cv2.imread(f"ward/{WHO}_{nf:02d}_{name}_c.png", 0),
         )
         s.k = k
-        nl, l = cv2.connectedComponents(np.pad(np.isin(c, (0, 9)), 1, constant_values=True).astype("u1"))
+        nl, l = _cc2d(np.pad(np.isin(c, (0, 9)), 1, constant_values=True).astype("u1"))
         c[(l[1:-1, 1:-1] != l[0, 0]) & np.isin(c, (0, 9))] = 4
         ink = ((c != 0) & (c != 9)).astype("u1")
-        nl, l, sv, _ = cv2.connectedComponentsWithStats(ink)
+        nl, l, sv, _ = _cc2d_stats(ink)
         ink = np.isin(l, [i for i in range(1, nl) if sv[i, 4] > 0.02 * ink.sum()]).astype("u1")
         s.size = (900, int(180 * k))
         s.w = s.size[0]
@@ -287,9 +358,12 @@ class View:
             if 0
             else np.stack([np.interp(np.arange(h), yy, D_[yy, x]) for x in range(0, w_, 4)], 1)
         )
-        from scipy.ndimage import median_filter
+        if fitnative.LIB is not None:
+            D_ = fitnative.gauss1d_axis(fitnative.median_axis(D_, int(3 * k) | 1, axis=0, mode="reflect"), 1.5 * k, axis=0, mode="reflect")
+        else:
+            from scipy.ndimage import median_filter
 
-        D_ = g1(median_filter(D_, (int(3 * k) | 1, 1)), 1.5 * k, axis=0)
+            D_ = g1(median_filter(D_, (int(3 * k) | 1, 1)), 1.5 * k, axis=0)
         D_ = D_ * (st(loose - 10, loose + 10, (h - 40 - np.arange(h)) / k)[:, None] if loose else 1.0)
         mx = gx + cv2.resize(D_.astype("f4"), (w_, h))
         s.IM = cv2.remap(
@@ -309,7 +383,11 @@ class View:
         )
         dp = (P @ EYE[s.vw]).astype("f4")[:, None]
         r2, sn_ = raster.draw(np.c_[q[:, 0], s.size[1] - q[:, 1]], T, s.size, dp, depth=dp[:, 0])
-        s.dep = cv2.erode(np.where(sn_, r2[..., 0], -99)[::-1].astype("f4"), np.ones((5, 5)))
+        s.dep = (
+            fitnative.morph_f32(np.where(sn_, r2[..., 0], -99)[::-1].astype("f4"), 5, 5, False)
+            if fitnative.LIB is not None
+            else cv2.erode(np.where(sn_, r2[..., 0], -99)[::-1].astype("f4"), np.ones((5, 5)))
+        )
         if loose:
             r = (h - 40 - np.arange(h)) / k < loose
             s.mod[r] = dr[r] > 0
@@ -357,7 +435,11 @@ class Three:
         dp = (P @ EYE[3]).astype("f4")[:, None]
         r, m = raster.draw(np.c_[q[:, 0], h - q[:, 1]], tr, s.size, dp, depth=dp[:, 0])
         s.mod = m[::-1]
-        s.dep = cv2.erode(np.where(m, r[..., 0], -99)[::-1].astype("f4"), np.ones((5, 5)))
+        s.dep = (
+            fitnative.morph_f32(np.where(m, r[..., 0], -99)[::-1].astype("f4"), 5, 5, False)
+            if fitnative.LIB is not None
+            else cv2.erode(np.where(m, r[..., 0], -99)[::-1].astype("f4"), np.ones((5, 5)))
+        )
         body = np.isin(c, (2, 4))
         ya = np.nonzero(body.sum(1) > 4)[0][-1]
         dy = ya - np.nonzero(s.mod.sum(1) > 4)[0][-1]
@@ -522,9 +604,9 @@ def labels(V, G):
 
 def field(L, i, V, sym):
     m = L == i
-    n, l, s_, _ = cv2.connectedComponentsWithStats(m.astype("u1"))
+    n, l, s_, _ = _cc2d_stats(m.astype("u1"))
     m = np.isin(l, [k for k in range(1, n) if s_[k, 4] > 2.5 * V.k**2])
-    n, l, s_, _ = cv2.connectedComponentsWithStats((~m).astype("u1"))
+    n, l, s_, _ = _cc2d_stats((~m).astype("u1"))
     m = m | np.isin(l, [k for k in range(1, n) if s_[k, 4] < 1.2 * V.k**2])
     F = (edt(m) - edt(~m)) / V.k
     F = np.clip(gaussian_filter(F, 0.22 * V.k), -6, 6)
@@ -705,6 +787,12 @@ _grid = {}
 
 
 def solid(h):  # no hollow inside her, slice by slice
+    if fitnative.LIB is not None:
+        for k in range(h.shape[2]):
+            q = h[:, :, k] <= 0
+            m = fitnative.binary_fill_holes(q.astype(np.uint8)) & ~q
+            h[:, :, k][m] = -3
+        return h
     from scipy.ndimage import binary_fill_holes
 
     for k in range(h.shape[2]):
@@ -972,12 +1060,12 @@ def ribbons(g, t, X):
                 d, j = tr.query(l, k=8)
                 w = 1 / (d + 0.3) ** 2
                 w /= w.sum(1, keepdims=True)
-                l = g1(np.einsum("nk,nkc->nc", w, S_[j]), 5, axis=0, mode="nearest")
+                l = g1(_wblend(w, j, S_), 5, axis=0, mode="nearest")
                 l[[0, -1]] = 0.5 * l[[0, -1]] + 0.5 * ends
             d, j = tr.query(l, k=8)
             w = 1 / (d + 0.3) ** 2
             w /= w.sum(1, keepdims=True)
-            nn = unit(g1(np.einsum("nk,nkc->nc", w, NS[j]), 4, axis=0, mode="nearest"))
+            nn = unit(g1(_wblend(w, j, NS), 4, axis=0, mode="nearest"))
             need = ((S_[j] - l[:, None]) * nn[:, None]).sum(2).max(1)
             l = l + nn * (
                 g1(np.clip(need, -0.2, 1.0), 3, mode="nearest")[:, None]
@@ -1015,11 +1103,11 @@ def ribbons(g, t, X):
             if (np.cross(p[tt[:, 1]] - p[tt[:, 0]], p[tt[:, 2]] - p[tt[:, 0]]) * nr[tt[:, 0]]).sum() < 0:
                 tt = tt[:, ::-1]
             rep = lambda q_: np.repeat(q_, k, 0)
-            sk = rep(np.einsum("nk,nkc->nc", w, S_[j]))
+            sk = rep(_wblend(w, j, S_))
             add = dict(
                 p=p,
-                v=rep(np.einsum("nk,nkc->nc", w, BS[j])) + p - sk,
-                w=rep(np.einsum("nk,nkb->nb", w, WS[j])),
+                v=rep(_wblend(w, j, BS)) + p - sk,
+                w=rep(_wblend(w, j, WS)),
                 n=unit(nr),
                 s=sk,
                 f=np.full((len(p), 1), 9.0),
@@ -1090,12 +1178,12 @@ def build(g, F, V, off):
         @ W
     )
     _feet(wt, g)
-    nb = unit(np.einsum("nk,nkc->nc", w, NB[j]))
-    np_ = unit(np.einsum("nk,nkc->nc", w, NP[j]))
-    dl = v - np.einsum("nk,nkc->nc", w, B[j])
+    nb = unit(_wblend(w, j, NB))
+    np_ = unit(_wblend(w, j, NP))
+    dl = v - _wblend(w, j, B)
     hgt = (dl * nb).sum(1, keepdims=True)
-    pos = np.einsum("nk,nkc->nc", w, P[j]) + hgt * np_ + (dl - hgt * nb)
-    skin_ = np.einsum("nk,nkc->nc", w, P[j])
+    pos = _wblend(w, j, P) + hgt * np_ + (dl - hgt * nb)
+    skin_ = _wblend(w, j, P)
     # the body's points lie a finger's breadth apart: evened over the cloth, or every edge would wobble in step with them
     E_ = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1), axis=0)
     from scipy.sparse import coo_matrix, diags
@@ -1213,13 +1301,16 @@ def clip(v, t, f, X):
     new = [c_[us] for c_ in new]
     t = r[t]
     # crumbs away
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
-
     m = len(us)
-    nc, l = connected_components(
-        coo_matrix((np.ones(len(t) * 2), (np.r_[t[:, 0], t[:, 1]], np.r_[t[:, 1], t[:, 2]])), (m, m)), False
-    )
+    if fitnative.LIB is not None:
+        nc, l = fitnative.connected_components(m, t[:, [0, 1, 2]].ravel(), t[:, [1, 2, 0]].ravel())
+    else:
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+
+        nc, l = connected_components(
+            coo_matrix((np.ones(len(t) * 2), (np.r_[t[:, 0], t[:, 1]], np.r_[t[:, 1], t[:, 2]])), (m, m)), False
+        )
     cn = np.bincount(l)
     ok = cn[l] > 0.02 * m
     t = t[ok[t].all(1)]
@@ -1451,13 +1542,30 @@ def mixed(p, n, V, pick, mirror, power=4, parts=False, lead=False):
 def spread(p, t, c, w):
     """colours by point, where w is 0 taken over from around along the surface"""
     from scipy.sparse import coo_matrix, diags
-    from scipy.sparse.linalg import cg
 
     E = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1), axis=0)
     m = len(p)
     ln = 1 / np.maximum(np.linalg.norm(p[E[:, 0]] - p[E[:, 1]], axis=1), 0.05)
     A_ = coo_matrix((np.r_[ln, ln], (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), (m, m)).tocsr()
-    K = diags(np.asarray(A_.sum(1)).ravel() + w * 2 + 1e-6) - A_
+    K = (diags(np.asarray(A_.sum(1)).ravel() + w * 2 + 1e-6) - A_).tocsr()
+    if fitnative.LIB is not None:
+        return np.stack(
+            [
+                fitnative.csr_cg(
+                    K.indptr,
+                    K.indices,
+                    K.data,
+                    (w * 2 + 1e-6) * np.where(w > 0, c[:, j], np.median(c[w > 0.5][:, j])),
+                    x0=c[:, j],
+                    tol=1e-4,
+                    maxiter=1500,
+                )[0]
+                for j in range(3)
+            ],
+            1,
+        )
+    from scipy.sparse.linalg import cg
+
     return np.stack(
         [
             cg(
@@ -1480,21 +1588,29 @@ def texture(t, X, uv, V, g, size=2048):
         [X["s"][t].reshape(-1, 3), normals(X["p"], t)[t].reshape(-1, 3), X["f"][t].reshape(-1, 1)], 1
     ).astype("f4")
     o, seen = raster.draw(uv.reshape(-1, 2) * size, np.arange(n * 3).reshape(-1, 3), (size, size), Xc)
-    i = edt(~seen, return_indices=True)[1]
-    near = edt(~seen) < 14
-    o = o[i[0], i[1]]
-    q = o[near]
+    if fitnative.LIB is not None:
+        o, dist_ = fitnative.distance_transfer_2d(o, seen.astype(np.uint8))
+        near = dist_ < 14
+        q = o[near]
+    else:
+        i = _EDT_FALLBACK(~seen, return_indices=True)[1]
+        near = edt(~seen) < 14
+        o = o[i[0], i[1]]
+        q = o[near]
     pick = lambda v: (v.paint[g["name"]], v.conf[g["name"]])
     mir = g.get("mirror", True)
     c, s_ = mixed(X["s"], normals(X["p"], t), V, pick, mir, parts=True, lead=g.get("lead", False))
     base = spread(X["p"], t, c, st(0.003, 0.015, s_))
-    o2, _ = raster.draw(
+    o2, seen2 = raster.draw(
         uv.reshape(-1, 2) * size,
         np.arange(n * 3).reshape(-1, 3),
         (size, size),
         base[t].reshape(-1, 3).astype("f4"),
     )
-    b_ = o2[i[0], i[1]][near]
+    if fitnative.LIB is not None:
+        b_ = fitnative.distance_transfer_2d(o2, seen2.astype(np.uint8))[0][near]
+    else:
+        b_ = o2[i[0], i[1]][near]
     C = np.zeros((len(q), 3))
     s_ = np.zeros(len(q))
     C[:], s_[:] = mixed(q[:, :3], unit(q[:, 3:6]), V, pick, mir, parts=True, lead=g.get("lead", False))
@@ -1767,11 +1883,21 @@ def shoe(g):
         o = d
         for sd in (-1, 1):
             f = B[(np.sign(B[:, 0]) == sd) & (B[:, 2] < 4.5)][:, :2]
-            from scipy.spatial import ConvexHull
+            if fitnative.LIB is not None:
+                hi_ = fitnative.convex_hull_2d(f)
+                hp = f[hi_]
+                hp_n = np.roll(hp, -1, axis=0)
+                ed_ = hp_n - hp
+                ln_ = np.maximum(np.linalg.norm(ed_, axis=1, keepdims=True), 1e-12)
+                nrm_ = np.c_[ed_[:, 1], -ed_[:, 0]] / ln_
+                c_off = -(nrm_ * hp).sum(1)
+                c = (np.stack([X_, Y_], -1) @ nrm_.T + c_off).max(-1)
+            else:
+                from scipy.spatial import ConvexHull
 
-            hl = ConvexHull(f)
-            e = hl.equations
-            c = (np.stack([X_, Y_], -1) @ e[:, :2].T + e[:, 2]).max(-1)
+                hl = ConvexHull(f)
+                e = hl.equations
+                c = (np.stack([X_, Y_], -1) @ e[:, :2].T + e[:, 2]).max(-1)
             c = gaussian_filter(c, 1.2 / STEP)
             y0, y1 = f[:, 1].min(), f[:, 1].max()
             t = (Y_ - y0) / (y1 - y0)

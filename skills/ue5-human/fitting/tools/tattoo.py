@@ -6,7 +6,7 @@ from scipy.ndimage import distance_transform_edt as edt
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(sys.argv[1])
 sys.path[:0] = [".", HERE, os.path.dirname(HERE)]
-import raster
+import raster, fitnative
 from roster import table
 
 WHO = sys.argv[2]
@@ -22,7 +22,11 @@ S = 4
 x0, x1 = int(T_["mid"] - T_["half"] * T_["px"] - 14), int(T_["mid"] + T_["half"] * T_["px"] + 14)
 y0, y1 = int(T_["sole"] - T_["z"][1] * T_["px"] - 8), int(T_["sole"] - T_["z"][0] * T_["px"] + 8)
 c = cv2.resize(im[y0:y1, x0:x1], None, fx=S, fy=S, interpolation=cv2.INTER_CUBIC)
-lab = cv2.cvtColor(cv2.GaussianBlur(c, (0, 0), 3), cv2.COLOR_BGR2LAB)
+lab = (
+    fitnative.gauss2d_aniso(fitnative.bgr_to_lab(c), 3.0)
+    if fitnative.LIB is not None
+    else cv2.cvtColor(cv2.GaussianBlur(c, (0, 0), 3), cv2.COLOR_BGR2LAB)
+)
 cloth = (
     cv2.dilate(
         (lab[..., 0] < T_["shade"] if "shade" in T_ else lab[..., 1] < T_["cloth"]).astype("u1"),
@@ -40,7 +44,9 @@ hi = cv2.morphologyEx(
 )
 k = ((lum > 0.93 * hi) & ~cloth).astype("f4")
 bg = (
-    cv2.GaussianBlur(f * k[..., None], (0, 0), 16)
+    fitnative.smooth_field_2d(f, k, 16, eps=1e-3)
+    if fitnative.LIB is not None
+    else cv2.GaussianBlur(f * k[..., None], (0, 0), 16)
     / np.maximum(cv2.GaussianBlur(k, (0, 0), 16), 1e-3)[..., None]
 )
 ink = np.clip(f / np.maximum(bg, 1), 0.2, 1)
@@ -48,11 +54,18 @@ d = 1 - ink.mean(2)
 on = (
     st(0.07, 0.18, d)
     * (st(2.0, 6.0, np.median(lab[..., 1][k > 0]) - lab[..., 1].astype("f4")) if "yaw" in T_ else 1.0)
-    * (1 - cv2.GaussianBlur(cloth.astype("f4"), (0, 0), 2))
+    * (1 - (fitnative.gauss2d_aniso(cloth.astype("f4"), 2.0) if fitnative.LIB is not None else cv2.GaussianBlur(cloth.astype("f4"), (0, 0), 2)))
 )
-n, l, s, _ = cv2.connectedComponentsWithStats((on > 0.3).astype("u1"))
+if fitnative.LIB is not None:
+    n, l, s = fitnative.cc2d_with_stats((on > 0.3).astype("u1"))
+else:
+    n, l, s, _ = cv2.connectedComponentsWithStats((on > 0.3).astype("u1"))
 keep = np.isin(l, [i for i in range(1, n) if s[i, 4] > 110])
-on *= cv2.GaussianBlur(cv2.dilate(keep.astype("u1"), np.ones((5, 5))).astype("f4"), (0, 0), 1)
+on *= (
+    fitnative.gauss2d_aniso(fitnative.morph(keep.astype("u1"), 5, 5, True).astype("f4"), 1.0)
+    if fitnative.LIB is not None
+    else cv2.GaussianBlur(cv2.dilate(keep.astype("u1"), np.ones((5, 5))).astype("f4"), (0, 0), 1)
+)
 ink = (1 - (1 - ink) * on[..., None]) ** T_["dark"]
 for part in ("body", "face"):
     r = lambda q, t: np.fromfile(f"ward/posed_{WHO}_{part}_{q}.bin", t)
@@ -94,8 +107,11 @@ for part in ("body", "face"):
             np.c_[V[T].reshape(-1, 3), VN[T].reshape(-1, 3)[:, 1]].astype("f4"),
         )
         o, sn = o[::-1], sn[::-1]
-        i = edt(~sn, return_indices=True)[1]
-        o = o[i[0], i[1]]
+        if fitnative.LIB is not None:
+            o, _ = fitnative.distance_transfer_2d(o, sn.astype("u1"))
+        else:
+            i = edt(~sn, return_indices=True)[1]
+            o = o[i[0], i[1]]
         x, z, b = (
             o[..., 0],
             o[..., 2],
@@ -120,7 +136,9 @@ for part in ("body", "face"):
         )[..., None]
         k_ = sn.astype("f4")
         L = L * (1 - e_) + e_ * (
-            cv2.GaussianBlur(L * k_[..., None], (0, 0), N * 0.013)
+            fitnative.smooth_field_2d(L, k_, N * 0.013, eps=1e-3)
+            if fitnative.LIB is not None
+            else cv2.GaussianBlur(L * k_[..., None], (0, 0), N * 0.013)
             / np.maximum(cv2.GaussianBlur(k_, (0, 0), N * 0.013), 1e-3)[..., None]
         )  # chest and shoulder blades: the drawings' patches met there in lines
         B = lambda x, z: np.stack(
@@ -128,7 +146,11 @@ for part in ("body", "face"):
         )
         j = np.nonzero(ring)
         j = tuple(q[:: max(len(q) // 60000, 1)] for q in j)
-        co = np.linalg.lstsq(B(x[j], z[j]), L[j], rcond=None)[0]
+        co = (
+            fitnative.lstsq(B(x[j], z[j]), L[j])
+            if fitnative.LIB is not None
+            else np.linalg.lstsq(B(x[j], z[j]), L[j], rcond=None)[0]
+        )
         p = np.nonzero(w > 0)
         base = B(x[p], z[p]) @ co
         base = np.clip(base, np.percentile(L[j], 3, axis=0), np.percentile(L[j], 97, axis=0)) * (

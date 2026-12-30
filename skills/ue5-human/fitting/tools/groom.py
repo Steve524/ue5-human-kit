@@ -5,6 +5,7 @@ import sys
 STYLE = sys.argv[3] if len(sys.argv) > 3 else "face"
 sys.argv[3:] = ["face" if STYLE == "face" else "s" + STYLE[:2]]
 from hairviews import *
+import fitnative
 from hairstyles import STYLES, LINE, slant
 
 S = STYLES[W if STYLE == "face" else f"{W}_{STYLE}"]
@@ -22,11 +23,11 @@ BN = unit(BN)
 for a, b in zip(o[:-1], o[1:]):
     if ((BV[a:b] - BV[a:b].mean(0)) * BN[a:b])[:, :2].sum() < 0:
         BN[a:b] *= -1
-TR = cKDTree(BV)
+TR = cKDTree(BV) if fitnative.LIB is None else None
 
 
 def out(p):
-    d, i = TR.query(p, k=3, workers=-1)
+    d, i = fitnative.knn_pt(BV, p, 3) if fitnative.LIB is not None else TR.query(p, k=3, workers=-1)
     n = unit(BN[i].mean(1))
     return ((p[:, None] - BV[i]) * unit(BN[i].mean(1))[:, None]).sum(2).mean(1), n, d[:, 0]
 
@@ -141,13 +142,17 @@ w = 1 / (D + 0.25) ** 3.2
 k3 = np.sort(w, 1)[:, -4][:, None]
 w = np.where(w >= k3, w - k3 * 0.98, 0)
 w /= w.sum(1, keepdims=True)
-Y = np.einsum("ng,gkc->nkc", w, GP)
+Y = fitnative.strand_blend(w, GP) if fitnative.LIB is not None else np.einsum("ng,gkc->nkc", w, GP)
 sp = np.array([S["groups"][names[g]]["sp"] for g in grp])
 dec = 1 + (sp[:, 1:] - 1) * st(0.05, 0.45, tt)[None]
 if "up" in names:  # gathered at the tie, loose again after it
     m = grp == names.index("up")
     tie = np.argmin(
-        np.abs(np.einsum("ng,gkc->nkc", w[m], np.abs(GP[..., :1])))[..., 0]
+        np.abs(
+            fitnative.strand_blend(w[m], np.abs(GP[..., :1]))
+            if fitnative.LIB is not None
+            else np.einsum("ng,gkc->nkc", w[m], np.abs(GP[..., :1]))
+        )[..., 0]
         + np.where((tt < 0.15) | (tt > 0.75), 99, 0)[None],
         1,
     ) / (K - 1)
@@ -1101,15 +1106,19 @@ Pl = lin(POOL.astype("f4"))
 lum = lambda c: c @ np.array([0.07, 0.72, 0.21])
 sd = np.log(np.percentile(lum(Pl), 84) / np.percentile(lum(Pl), 16)) / 2 * S.get("vary", 1.0)
 print("spread of the drawing", sd.round(2))
-g_ = (P - P.min(0)) / 0.25
-dim = np.ceil(g_.max(0)).astype(int) + 2
-H3 = np.zeros(dim, "f4")
-np.add.at(H3, tuple(g_.astype(int).T), np.repeat(np.linalg.norm(Y[:, -1] - Y[:, 0], axis=1) * 0 + LEN / K, K))
-H3 = gaussian_filter(H3, 0.7)
-od = np.zeros(len(P))
-for s in np.arange(0.35, 3.6, 0.35):
-    od += map_coordinates(H3, ((P + nn * s - P.min(0)) / 0.25).T, order=1)
-od = od.reshape(N, K)
+if fitnative.LIB is not None:
+    od = fitnative.hair_ao(P, nn, LEN / K, vox_step=0.25, pad_vox=2, s_min=0.35, s_max=3.6, s_step=0.35, sigma=0.7)
+    od = od.reshape(N, K)
+else:
+    g_ = (P - P.min(0)) / 0.25
+    dim = np.ceil(g_.max(0)).astype(int) + 2
+    H3 = np.zeros(dim, "f4")
+    np.add.at(H3, tuple(g_.astype(int).T), np.repeat(np.linalg.norm(Y[:, -1] - Y[:, 0], axis=1) * 0 + LEN / K, K))
+    H3 = gaussian_filter(H3, 0.7)
+    od = np.zeros(len(P))
+    for s in np.arange(0.35, 3.6, 0.35):
+        od += map_coordinates(H3, ((P + nn * s - P.min(0)) / 0.25).T, order=1)
+    od = od.reshape(N, K)
 od = od / np.percentile(od, 60)
 ao = np.exp(-S.get("shade", 0.8) * np.clip(od, 0, 2.4))
 ao = gaussian_filter(ao, (0, 1.5))

@@ -19,7 +19,10 @@ TS = cKDTree(BV[FS])
 
 
 def off(p):
-    d, i = TS.query(p, k=3, workers=-1)
+    if "fitnative" in globals() and fitnative.LIB is not None:
+        d, i = fitnative.knn_pt(BV[FS], p, 3)
+    else:
+        d, i = TS.query(p, k=3, workers=-1)
     return ((p[:, None] - BV[FS][i]) * BN[FS][i]).sum(2).mean(1)  # height over the skull, ears aside
 
 
@@ -73,7 +76,7 @@ sx_ = side[q][:, None, None] * [1, 0, 0] + [0, 1, 1]
 for _ in range(9):
     hh = off(((C0 + e * r_[..., None]) * sx_ + ORI).reshape(-1, 3))
     r_ += np.clip(H_ - hh.reshape(r_.shape), -2, 2) * 0.8
-r_ = gaussian_filter(r_, (0, 1.6))
+r_ = fitnative.gauss1d_axis(r_, 1.6, axis=1, mode="reflect") if ("fitnative" in globals() and fitnative.LIB is not None) else gaussian_filter(r_, (0, 1.6))
 r_[:, 0] = np.linalg.norm(a - C0, axis=1)
 A_ = C0 + e * r_[..., None]
 x_ = u_[q, 1] * w_["tail"][0]

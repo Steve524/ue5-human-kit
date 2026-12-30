@@ -1,0 +1,175 @@
+namespace fitnative
+
+/// Converts sRGB uint8 image to log(linear + eps) f32 (matches despot.py & neckflat.py).
+@export("fit_srgb_to_lin_log")
+pub fn fit_srgb_to_lin_log(src: [u8], eps: f32, mut out: [f32]) -> i32 {
+    let e = eps.to_f64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 8192) { k, part =>
+            let base = k * 8192
+            for j in 0..part.len() {
+                let c = src[base + j].to_f64()
+                let lin = if c > 10.3 {
+                    let t = (std.f64.max(c, 0.0) / 255.0 + 0.055) / 1.055
+                    std.f64.pow(t, 2.4)
+                } else {
+                    c / 255.0 / 12.92
+                }
+                part[j] = (lin + e).ln().to_f32()
+            }
+        }
+    }
+    0
+}
+
+/// Converts log(linear + eps) f32 image back to sRGB uint8 (matches despot.py & neckflat.py).
+@export("fit_lin_log_to_srgb")
+pub fn fit_lin_log_to_srgb(src: [f32], eps: f32, mut out: [u8]) -> i32 {
+    let e = eps.to_f64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 8192) { k, part =>
+            let base = k * 8192
+            for j in 0..part.len() {
+                let c = src[base + j].to_f64().exp() - e
+                let s = if c > 0.0031308 {
+                    1.055 * std.f64.pow(std.f64.max(c, 1e-9), 1.0 / 2.4) - 0.055
+                } else {
+                    c * 12.92
+                }
+                let v = std.f64.max(0.0, std.f64.min(255.0, s * 255.0))
+                part[j] = v.to_u8()
+            }
+        }
+    }
+    0
+}
+
+/// Gamma-2.2 linear blend of a 3-channel uint8 image with a solid sRGB tint and f32 mask (makeup.py).
+@export("fit_gamma_blend")
+pub fn fit_gamma_blend(base: [u8], mask: [f32], tint: [f32], mut out: [u8]) -> i32 {
+    let t0 = std.f64.pow(std.f64.max(tint[0].to_f64(), 0.0) / 255.0, 2.2)
+    let t1 = std.f64.pow(std.f64.max(tint[1].to_f64(), 0.0) / 255.0, 2.2)
+    let t2 = std.f64.pow(std.f64.max(tint[2].to_f64(), 0.0) / 255.0, 2.2)
+    let inv_g = 1.0 / 2.2
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 16384 * 3) { k, part =>
+            let m0 = k * 16384
+            let n = part.len() / 3
+            for j in 0..n {
+                let m = mask[m0 + j].to_f64()
+                let om = 1.0 - m
+                let p = (m0 + j) * 3
+                let c0 = std.f64.pow(base[p].to_f64() / 255.0, 2.2) * om + t0 * m
+                let c1 = std.f64.pow(base[p + 1].to_f64() / 255.0, 2.2) * om + t1 * m
+                let c2 = std.f64.pow(base[p + 2].to_f64() / 255.0, 2.2) * om + t2 * m
+                part[j * 3] = (std.f64.pow(std.f64.max(0.0, std.f64.min(1.0, c0)), inv_g) * 255.0).to_u8()
+                part[j * 3 + 1] = (std.f64.pow(std.f64.max(0.0, std.f64.min(1.0, c1)), inv_g) * 255.0).to_u8()
+                part[j * 3 + 2] = (std.f64.pow(std.f64.max(0.0, std.f64.min(1.0, c2)), inv_g) * 255.0).to_u8()
+            }
+        }
+    }
+    0
+}
+
+/// Jacobi Laplace PDE solver matching neckflat.py solve().
+/// Solves inside `hole == 1`, excludes pixels where `valid == 0` from neighbor averaging.
+@export("fit_laplace_inpaint")
+pub fn fit_laplace_inpaint(hole: [u8], valid: [u8], w: u64, h: u64, iters: u64, mut img: [f32]) -> i32 {
+    let ch: u64 = 3
+    let sz = w * h * ch
+    let buf: Vec<f32> = Vec.filled(sz, 0.0)
+    for _ in 0..iters {
+        for y in 0..h {
+            let ym = if y > 0 { y - 1 } else { 0 }
+            let yp = if y + 1 < h { y + 1 } else { h - 1 }
+            for x in 0..w {
+                let i = y * w + x
+                if hole[i] == 0 {
+                    buf[i * 3] = img[i * 3]
+                    buf[i * 3 + 1] = img[i * 3 + 1]
+                    buf[i * 3 + 2] = img[i * 3 + 2]
+                    continue
+                }
+                let xm = if x > 0 { x - 1 } else { 0 }
+                let xp = if x + 1 < w { x + 1 } else { w - 1 }
+                let n0 = ym * w + x
+                let n1 = yp * w + x
+                let n2 = y * w + xm
+                let n3 = y * w + xp
+                let w0 = valid[n0].to_f32()
+                let w1 = valid[n1].to_f32()
+                let w2 = valid[n2].to_f32()
+                let w3 = valid[n3].to_f32()
+                let wt = std.f32.max(w0 + w1 + w2 + w3, 1e-3)
+                for c in 0..3 {
+                    let s = img[n0 * 3 + c] * w0 + img[n1 * 3 + c] * w1 + img[n2 * 3 + c] * w2 + img[n3 * 3 + c] * w3
+                    buf[i * 3 + c] = s / wt
+                }
+            }
+        }
+        for i in 0..sz { img[i] = buf[i] }
+    }
+    0
+}
+
+/// Computes bilateral mirror-asymmetry spot removal delta matching neckflat.py.
+@export("fit_neckflat_asym")
+pub fn fit_neckflat_asym(l2: [f32], w: u64, h: u64, mut out: [f32]) -> i32 {
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, w * 16 * 3) { k, part =>
+            let y0 = k * 16
+            let rows = part.len() / (w * 3)
+            for dy in 0..rows {
+                let y = y0 + dy
+                let sy = smoothstep(0.06, 0.12, y.to_f64() / (h - 1).to_f64())
+                let y_fade = sy * (1.0 - smoothstep(0.62, 0.66, y.to_f64() / (h - 1).to_f64()))
+                for x in 0..w {
+                    let fx = (x.to_f64() / (w - 1).to_f64() - 0.5).abs()
+                    let fy = y.to_f64() / (h - 1).to_f64()
+                    let mask = y_fade * (1.0 - smoothstep(0.28, 0.33, fx))
+                    let eyes = (1.0 - smoothstep(0.25, 0.28, fx)) * smoothstep(0.25, 0.28, fy) * (1.0 - smoothstep(0.40, 0.43, fy))
+                    let mid = (1.0 - smoothstep(0.13, 0.16, fx)) * smoothstep(0.33, 0.36, fy)
+                    mask = mask * (1.0 - eyes) * (1.0 - mid)
+                    let i = (y * w + x) * 3
+                    let m = (y * w + (w - 1 - x)) * 3
+                    let d0 = std.f32.max(0.0, std.f32.min(0.6, l2[m] - l2[i]))
+                    let d1 = std.f32.max(0.0, std.f32.min(0.6, l2[m + 1] - l2[i + 1]))
+                    let d2 = std.f32.max(0.0, std.f32.min(0.6, l2[m + 2] - l2[i + 2]))
+                    let cap = std.f32.min(d0, std.f32.min(d1, d2)) + 0.12
+                    let o = (dy * w + x) * 3
+                    let mf = mask.to_f32()
+                    part[o] = std.f32.min(d0, cap) * mf
+                    part[o + 1] = std.f32.min(d1, cap) * mf
+                    part[o + 2] = std.f32.min(d2, cap) * mf
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Generates the spatial face mask used by despot.py (S x S float32).
+@export("fit_despot_mask")
+pub fn fit_despot_mask(s: u64, top: f64, side: f64, mut out: [f32]) -> i32 {
+    let denom = (s - 1).to_f64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, s * 16) { k, part =>
+            let y0 = k * 16
+            let rows = part.len() / s
+            for dy in 0..rows {
+                let fy = (y0 + dy).to_f64() / denom
+                let wy = smoothstep(top, top + 0.03, fy) * (1.0 - smoothstep(0.655, 0.675, fy))
+                let eyes_y = smoothstep(0.262, 0.285, fy) * (1.0 - smoothstep(0.395, 0.425, fy))
+                let mid_y = smoothstep(0.34, 0.37, fy) * (1.0 - smoothstep(0.64, 0.66, fy))
+                for x in 0..s {
+                    let fx = (x.to_f64() / denom - 0.5).abs()
+                    let eyes = (1.0 - smoothstep(0.235, 0.265, fx)) * eyes_y
+                    let mid = (1.0 - smoothstep(0.105, 0.135, fx)) * mid_y
+                    let w = wy * (1.0 - smoothstep(side, side + 0.03, fx)) * (1.0 - eyes) * (1.0 - mid)
+                    part[dy * s + x] = w.to_f32()
+                }
+            }
+        }
+    }
+    0
+}

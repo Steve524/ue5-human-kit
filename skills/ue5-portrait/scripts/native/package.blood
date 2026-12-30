@@ -1,0 +1,5 @@
+Package {
+    name: "portraitnative"
+    caps: [.Scheduler]
+    ffi: Ffi { symbols: ["pt_*"] }
+}

@@ -5,7 +5,7 @@ import sys, os, json, time, numpy as np
 R = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, R)
 from roster import table
-from scipy.interpolate import PchipInterpolator
+import fitnative
 
 W, w = sys.argv[1:3]
 T = np.array(sorted(table("nose_wide")[w]), float)
@@ -19,17 +19,23 @@ q = X[(abs(X[:, 2] - e + 3) < 1.5) & (abs(X[:, 0]) < 1)]
 tip = q[:, 1].max()
 o = np.array([-2 * wing - g, tip - 6.0, e + T[0, 0] - g])
 n = np.ceil((np.array([2 * wing + g, tip + 1.0, e + T[-1, 0] + g]) - o) / g).astype(int) + 1
-G = np.stack(np.meshgrid(*[np.arange(i) for i in n], indexing="ij"), -1).reshape(-1, 3) * g + o
-u = G[:, 2] - e
-a = abs(G[:, 0])
-D = np.zeros_like(G)
-D[:, 0] = (
-    np.sign(G[:, 0])
-    * np.minimum(a, wing)
-    * np.where((u > T[0, 0]) & (u < T[-1, 0]), PchipInterpolator(*T.T)(np.clip(u, T[0, 0], T[-1, 0])), 0)
-    * (1 - st(wing * 1.05, wing * 2, a))
-    * st(tip - 6, tip - 4, G[:, 1])
-)
+if fitnative.LIB is not None:
+    D = fitnative.nose_wide_lattice(o, n, g, e, tip, wing, T[:, 0], T[:, 1])
+else:
+    from scipy.interpolate import PchipInterpolator
+
+    G = np.stack(np.meshgrid(*[np.arange(i) for i in n], indexing="ij"), -1).reshape(-1, 3) * g + o
+    u = G[:, 2] - e
+    a = abs(G[:, 0])
+    D = np.zeros_like(G)
+    D[:, 0] = (
+        np.sign(G[:, 0])
+        * np.minimum(a, wing)
+        * np.where((u > T[0, 0]) & (u < T[-1, 0]), PchipInterpolator(*T.T)(np.clip(u, T[0, 0], T[-1, 0])), 0)
+        * (1 - st(wing * 1.05, wing * 2, a))
+        * st(tip - 6, tip - 4, G[:, 1])
+    )
+    D = D.reshape(*n, 3)
 f = f"{R}/heads/{w}.json"
 H = json.load(open(f))
 H.setdefault("push3", []).append(
@@ -37,7 +43,7 @@ H.setdefault("push3", []).append(
         f=json.load(open(R + "/posture.json"))[w]["fwd"],
         o=o.tolist(),
         s=g,
-        grid=D.reshape(*n, 3).round(3).tolist(),
+        grid=D.round(3).tolist(),
     )
 )
 json.dump(H, open(f + ".new", "w"))

@@ -1,9 +1,9 @@
 """sil2.py <who..> [tag]: her outline on the sculpting sheet (outline only) against the model's, cm; writes hd/<who>_out.json: per view, rows [z, drawn runs, model runs]. Model and drawing share sole height, scale is set by the chin-to-sole ratio of the front view."""
 
-import cv2, numpy as np, json, sys
+import cv2, numpy as np, json, sys, os
 
-sys.path[:0] = [".", "."]
-import limbs
+sys.path[:0] = [".", ".", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+import limbs, fitnative
 from roster import table
 
 tag = "baldb"
@@ -11,15 +11,15 @@ PC = 7.51
 for W in sys.argv[1:]:
     im = cv2.imread(table("drawings")[W] + "/body-bald-sculpt.png")
     ms = limbs.mask(im)
+    row = (ms[: int(len(ms) * 0.9)].sum(0) > 14).astype("u1")[None]
+    closed = (
+        fitnative.morph_close(row, 9, 1)[0]
+        if fitnative.LIB is not None
+        else cv2.morphologyEx(row, cv2.MORPH_CLOSE, np.ones((1, 9)))[0]
+    )
     g = sorted(
         sorted(
-            limbs.segs(
-                cv2.morphologyEx(
-                    (ms[: int(len(ms) * 0.9)].sum(0) > 14).astype("u1")[None],
-                    cv2.MORPH_CLOSE,
-                    np.ones((1, 9)),
-                )[0]
-            ),
+            limbs.segs(closed),
             key=lambda s: s[0] - s[1],
         )[:4]
     )
@@ -37,7 +37,11 @@ for W in sys.argv[1:]:
             SC = (yr[-1] - yr[0]) / (ya[-1] - ya[0])  # both bald: sole to crown
         s = SC
         A = np.float32([[s, 0, 0], [0, s, yr[-1] - s * ya[-1]]])
-        q = cv2.warpAffine(m, A, (int(m.shape[1] * s), 1300))
+        q = (
+            (fitnative.warp_affine(m, A, (int(m.shape[1] * s), 1300), nearest=True) > 0.5).astype("u1")
+            if fitnative.LIB is not None
+            else cv2.warpAffine(m, A, (int(m.shape[1] * s), 1300))
+        )
         rows = range(yr[0] + 20, yr[-1] - 30)
         ext = lambda M: np.array(
             [np.nonzero(M[y])[0][[0, -1]] if M[y].any() else (np.nan,) * 2 for y in rows]
@@ -49,7 +53,11 @@ for W in sys.argv[1:]:
             if v == "side"
             else np.nanmedian((a.mean(1) - b.mean(1))[: int(n * 0.15)])
         )
-        q = cv2.warpAffine(q, np.float32([[1, 0, -d], [0, 1, 0]]), (720, 1300))
+        q = (
+            (fitnative.warp_affine(q, np.float32([[1, 0, -d], [0, 1, 0]]), (720, 1300), nearest=True) > 0.5).astype("u1")
+            if fitnative.LIB is not None
+            else cv2.warpAffine(q, np.float32([[1, 0, -d], [0, 1, 0]]), (720, 1300))
+        )
         T = []
         for z in range(4, 170, 2):
             y = int(650 - (z - 84) * PC)

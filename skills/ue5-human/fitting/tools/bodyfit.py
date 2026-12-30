@@ -4,14 +4,22 @@ The figure is refs/sculpt/<who>_body.png, bald, barefoot and all but unclothed, 
 there HID says from which height hair hides the back or the front, which is left as it was, and CLOTH is taken off for the clothes."""
 
 import sys, os, json, numpy as np, cv2
-from scipy.ndimage import gaussian_filter1d as gs
 
 R = os.path.dirname(os.path.abspath(__file__))
 H_, N = sys.argv[1], sys.argv[2].lower()
 sys.path[:0] = [H_, R]
+import fitnative
 from outline import cut, runs, panels
 from lm import find
 from roster import table
+
+
+def gs(arr, s):
+    if fitnative.LIB is not None:
+        return fitnative.gauss1d(arr, s)
+    from scipy.ndimage import gaussian_filter1d
+
+    return gaussian_filter1d(arr, s)
 
 BODY = f"{H_}/refs/sculpt/{N}_body.png"
 BARE = os.path.exists(BODY)
@@ -222,13 +230,16 @@ L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c3, axis=0), axis=1))] + np.linalg
     c3[0] - np.array([15.5 * K, c3[0, 1], 0.875 * H])
 )
 p = np.stack([ax, y, z], 1)
-from scipy.spatial import cKDTree
-
 fine = np.linspace(0, 1, 400)
 c3f = np.stack([np.interp(fine * (len(c3) - 1), np.arange(len(c3)), c3[:, i]) for i in range(3)], 1)
 tf = np.stack([np.interp(fine * (len(c3) - 1), np.arange(len(c3)), tan[:, i]) for i in range(3)], 1)
 Lf = np.interp(fine * (len(c3) - 1), np.arange(len(c3)), L)
-near = cKDTree(c3f).query(p)[1]
+if fitnative.LIB is not None:
+    near = fitnative.nearest_pt(c3f, p)[1]
+else:
+    from scipy.spatial import cKDTree
+
+    near = cKDTree(c3f).query(p)[1]
 d = p - c3f[near]
 al = (d * tf[near]).sum(1, keepdims=True) * tf[near]
 rad = d - al
