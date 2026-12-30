@@ -54,10 +54,10 @@ BODY = dict(gender=None, age=.5, muscle=.5, weight=.5, height=.5, proportions=.5
 RULE = lambda c, sat, X, Y, Z: c < .3
 IS_BODY = dict(gender=0., age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, race=(0., 0., 1.))
 IS = dict(shirt="tee", trousers="slim_jeans", shoes="sneakers", shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.), button=(.30, .26, .20), plaid=.080, plaid_line=True, stripes=.0042, mud=.5,
-          slack=dict(shirt=.05), socks=.20, socks_colour=(.6, .6, .58), lace=True, bows=(), headdress=True, trim_colour=(.75, .73, .70), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
+          slack=dict(shirt=.05), socks=.20, socks_colour=(.6, .6, .58), sock_ruffles=1, lace=True, bows=(), headdress=True, trim_colour=(.75, .73, .70), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
 
 # The same for a MetaHuman. What shapes or paints MakeHuman's skin has no place there.
-SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone", "socks", "socks_colour", "bows", "headdress")
+SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone", "socks", "socks_colour", "sock_ruffles", "bows", "headdress")
 IS_WORN = {k: v for k, v in IS.items() if k not in SKIN_ONLY}
 IS_META_BODY = dict(IS_BODY, height=168.)    # in centimetres
 TALL = (140, 210)
@@ -218,6 +218,11 @@ def trimmed(out, hair):
     skirt = str(out["trousers"]).startswith("made/skirts/")
     if "socks" in out and not .08 <= out["socks"] <= .60:
         raise Wrong(f"socks = {out['socks']} has to be how high they reach, in metres, from .08 to .60")
+    layers = out.get("sock_ruffles", 1)
+    if not 1 <= layers <= 4:
+        raise Wrong(f"sock_ruffles = {layers} has to be how many layers of lace each sock has, from 1 to 4")
+    if layers > 1 and not (out.get("lace") and out.get("socks", 0) >= .10 + .04 * layers):
+        raise Wrong(f"sock_ruffles = {layers} needs lace = True and socks of at least {.10 + .04 * layers:.2f}")
     for b in out.get("bows", ()):
         if b not in BOWS:
             raise Wrong(f"bows: {b!r} is no place for one. Choose from: {', '.join(BOWS)}")

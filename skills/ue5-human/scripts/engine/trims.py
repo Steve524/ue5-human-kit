@@ -110,19 +110,21 @@ def lace_round(ring, out, down, deep, full=.004, rows=6):
     return ring[None] + down * deep * v + out * ((.35 * deep * v ** 1.3) + full * v * wave[None, :, None])
 
 
-def sock_frills(flesh, high, left):
-    """Lace round the top of each sock, turned down over it."""
+def sock_frills(flesh, high, left, layers=1):
+    """Lace round the top of each sock, turned down over it; or several layers of it, one over the other, under a plain cuff."""
     from skirts import WAYS, outline
     p, sheets = places(flesh), []
     for sign in (1, -1):
-        leg = p[(p[:, 0] * sign > 0) & (abs(p[:, 2] - high) < .06)]
-        middle = np.append((leg[:, :2].min(0) + leg[:, :2].max(0)) / 2, 0)
-        r = outline(leg - middle, [high], .03)[0] + .0025
-        n = max(5, round(float(r.mean()) * math.tau / TILE * 1.5)) * WAVES
-        a = np.arange(n) / n * math.tau
-        way = np.stack([np.cos(a), np.sin(a), 0 * a], 1)
-        ring = middle + way * np.interp(a / math.tau * WAYS, np.arange(WAYS + 1), np.r_[r, r[0]])[:, None] + (0, 0, high)
-        sheets.append((lace_round(ring, way, np.array((0, 0, -1.)), .032), True, of_lace))
+        for k in range(layers):
+            top, deep, full = (high, .032, .004) if layers == 1 else (high - .018 - .036 * k, .046, .007)
+            leg = p[(p[:, 0] * sign > 0) & (abs(p[:, 2] - top) < .06)]
+            middle = np.append((leg[:, :2].min(0) + leg[:, :2].max(0)) / 2, 0)
+            r = outline(leg - middle, [top] if layers == 1 else [top, top - deep / 2], .03).max(0) + .0025    # below the knee the calf gets wider under it
+            n = max(5, round(float(r.mean()) * math.tau / TILE * 1.5)) * WAVES
+            a = np.arange(n) / n * math.tau
+            way = np.stack([np.cos(a), np.sin(a), 0 * a], 1)
+            ring = middle + way * np.interp(a / math.tau * WAYS, np.arange(WAYS + 1), np.r_[r, r[0]])[:, None] + (0, 0, top)
+            sheets.append((lace_round(ring, way, np.array((0, 0, -1.)), deep, full), True, of_lace))
     return made("sock_lace", sheets, lambda p: {"calf_l": 1. * (p[:, 0] > 0), "calf_r": 1. * (p[:, 0] <= 0)}, left)
 
 
@@ -285,7 +287,7 @@ def sew(spec, meta, skirt, left):
     out, flesh = [], meta.flesh
     whole = lambda bone: lambda p: {bone: np.ones(len(p))}
     if spec.get("socks") and spec.get("lace"):
-        out.append(sock_frills(flesh, spec["socks"], left))
+        out.append(sock_frills(flesh, spec["socks"], left, spec.get("sock_ruffles", 1)))
     for where in spec.get("bows", ()):
         if where == "hair":
             at, way = on_the_head(flesh, spec, True)((0, 1, .30))

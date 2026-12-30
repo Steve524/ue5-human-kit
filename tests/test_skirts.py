@@ -34,7 +34,7 @@ def test_every_skirt_has_a_cut_and_nothing_to_download(tmp_path):
 
 
 @pytest.mark.parametrize("more, why", [
-    ('trousers = "cargo"\nbows = ("back",)', "wear none"), ('trousers = "tiered_skirt"\nbows = ("knee",)', "no place"), ('socks = 2.', "how high"), ('trousers = "pencil_skirt"\nlace = True', "lace goes on"),
+    ('trousers = "cargo"\nbows = ("back",)', "wear none"), ('trousers = "tiered_skirt"\nbows = ("knee",)', "no place"), ('socks = 2.', "how high"), ('socks = .4\nsock_ruffles = 3', "needs lace"), ('socks = .2\nlace = True\nsock_ruffles = 3', "socks of at least"), ('trousers = "pencil_skirt"\nlace = True', "lace goes on"),
     ('hair = {}\nbows = ("hair",)', "needs hair")])
 def test_what_cannot_be_worn_is_refused_in_one_sentence(tmp_path, more, why):
     with pytest.raises(person.Wrong, match=why):
@@ -44,6 +44,10 @@ def test_what_cannot_be_worn_is_refused_in_one_sentence(tmp_path, more, why):
 def test_trims_go_together(tmp_path):
     spec = read(tmp_path, 'trousers = "ruffled_skirt"\nsocks = .3\nlace = True\nbows = ("back", "hair")\nheaddress = True\n')
     assert spec["socks"] == .3 and spec["lace"] and spec["bows"] == ("back", "hair")
+
+
+def test_a_sock_may_have_several_ruffles(tmp_path):
+    assert read(tmp_path, 'socks = .4\nlace = True\nsock_ruffles = 3\n')["sock_ruffles"] == 3
 
 
 def stamps(spec, hair):
