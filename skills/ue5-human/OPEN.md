@@ -22,6 +22,7 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
 
 6. **Dress them,** as in SKILL.md, with the same clothes and trimmings. In full:
    - `socks = .20` and `socks_colour`: how high they reach, in metres. Here they are painted on, like the underwear, so no shoe lets them through; a MetaHuman's are a layer of their own. With `lace = True` they end in a ruffle; `sock_ruffles = 3` makes it three layers under a plain cuff.
+   - `accessories = ["round_glasses", "cap"]`: glasses, a hat and a bag, the same as a MetaHuman's: `WARDROBE` in `scripts/engine/accessories.py` has the names. Each is a layer of its own. A hat presses the hair under it down; curls, an afro and the shag are refused, for they would come through.
    - `bows = ("back", "front", "hair")`, any of them: the first two are tied at a skirt's waist, the last sits at the back of the head.
    - `headdress = True`: a band from ear to ear with lace that stands up from it.
 
@@ -59,4 +60,4 @@ The mesh of `BP_<who>` carries 53 morph targets with ARKit's names, left and rig
 
 ## Limits
 
-Close up a MetaHuman still looks better. At `light` the hair is made of cards, which look right from about 3 metres: nearer, long hair ends in a hard edge. Hair does not swing. No glasses, hats or bags on this route yet, and no sleeveless tops. Skirts go with the legs by their bones: they do not blow, and somebody who sits down in a wide one holds its hem out in front. Before Unreal 5.9 the clothes come in one mesh with the body, as slots that can be hidden.
+Close up a MetaHuman still looks better. At `light` the hair is made of cards, which look right from about 3 metres: nearer, long hair ends in a hard edge. Hair does not swing. No sleeveless tops yet. Skirts go with the legs by their bones: they do not blow, and somebody who sits down in a wide one holds its hem out in front. Before Unreal 5.9 the clothes come in one mesh with the body, as slots that can be hidden, and there are no glasses, hats or bags.

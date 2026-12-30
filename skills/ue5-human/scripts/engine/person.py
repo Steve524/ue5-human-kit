@@ -208,6 +208,13 @@ def opened(path, said):
     between("complexion", tone, 0, 2, ("red",))
     between("complexion", dict(red=tone["red"]), -1, 1)
     hair = open_hair(said.pop("hair", {}), man)
+    accessories = worn_too(said.pop("accessories", []), None)
+    hats = [a for a in accessories if wardrobe()[a]["where"] == "skull"]
+    style = (hair.get("hair") or {}).get("style") if isinstance(hair, dict) else None
+    if hats and style:
+        import hair as styles
+        if style not in styles.UNDER:
+            raise Wrong(f"accessories: {style} does not go under the {hats[0]}. Under it go {', '.join(styles.UNDER)}, or no hair")
     marks = said.pop("marks", None)
     if marks is not None:
         marks = filled(marks, IS_MARKS, MARKS, "marks")
@@ -222,7 +229,9 @@ def opened(path, said):
     out = trimmed(dressed(clothed(said, IS, man), body), hair)
     if skin:
         out["skin"] = "system/skins/" + skin
-    return {**out, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair, "pictures": pictures}
+    if hats and (out.get("headdress") or "hair" in out.get("bows", ())):
+        raise Wrong(f"{hats[0]} and a {'headdress' if out.get('headdress') else 'bow in the hair'} do not go on one head: leave one out")
+    return {**out, "accessories": accessories, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair, "pictures": pictures}
 
 
 BOWS = ("back", "front", "hair")
@@ -430,4 +439,4 @@ def skin_of(body):
 def packs(spec):
     """The garments and skin of theirs, as (pack, piece): what to download and whom to credit."""
     known = wardrobe() if spec.get("accessories") else {}
-    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p and not p.startswith("made/")] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ()) if n in known]
+    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p and not p.startswith("made/")] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ()) if "pack" in known.get(n, ())]

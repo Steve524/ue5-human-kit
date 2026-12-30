@@ -76,7 +76,7 @@ Everything about a person is in one short file, `humans/<name>.py`; the rest of 
 
 ![Body, body with hair, clothes alone, and all together](docs/layers.jpg)
 
-Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag; MetaHumans only so far) can each be left out, so you can have a bare body, a body with hair, or the whole person. `init --quality light` makes lighter people for crowds.
+Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can each be left out, so you can have a bare body, a body with hair, or the whole person. `init --quality light` makes lighter people for crowds.
 
 ## It checks its own work
 
@@ -85,7 +85,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag; MetaHu
 
 ## Good to know
 
-- **Not yet:** lip sync from a sound file, swinging hair, glasses, hats and bags on the open route, belts, scarves, backpacks.
+- **Not yet:** lip sync from a sound file, swinging hair, belts, scarves, backpacks.
 - **Works on** Windows, Mac (Apple processors) and Linux, with Blender 5.3. Unreal's part was tested on Windows 11 with 5.9.
 
 ## Working on the kit

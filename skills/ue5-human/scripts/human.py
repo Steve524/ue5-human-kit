@@ -520,6 +520,7 @@ body = dict(gender=0, age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, r
 shirt, shirt_colour = "tee", (.45, .45, .44)
 trousers, trousers_colour = "straight_jeans", (.05, .07, .12)
 shoes = "sneakers"
+accessories = []     # such as ["glasses"]
 '''
 
 
@@ -1017,15 +1018,17 @@ def stamps_open(have, who, spec):
     body = stamp(said(spec["body_is"], *on_head), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", *BAKED))
     marks = rules(person_file(who))
     head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *faces, *code(HERE, *["pictures.py"] * bool(faces)), *code(ENGINE, "face.py", "ict.py", "sources.py", *["likeness.py", "places.npz"] * bool(faces)))
-    hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py", "shag.npz"))
-    dress = stamp(hair.encode(), said(version(have), have.get("quality", "high")), *code(UNREAL, "open_build.py", "import_person.py"))
-    return dict(pictures=read, body=body, head=head, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
+    on = spec.get("accessories") or []
+    accessories = stamp(head.encode(), said(on), *code(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py")) if on else "none"
+    hair = stamp(head.encode(), said(spec["open"]["hair"], *["hat"] * bool(spec.get("hat"))), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py", "shag.npz"))
+    dress = stamp(hair.encode(), *([accessories.encode(), *code(UNREAL, "meta_accessories.py")] if on else []), said(version(have), have.get("quality", "high")), *code(UNREAL, "open_build.py", "import_person.py"))
+    return dict(pictures=read, body=body, head=head, accessories=accessories, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
 
 
 def judged_open(who, spec, quality, came, fit=None, one=False):
     """PASS or FAIL for what came out in Unreal. came: <who>_unreal.json. fit: <who>_fit.json, if they wear anything. one: body and clothes are one mesh there."""
     worn = any(spec["body_is"][k] for k in ("shirt", "trousers", "shoes"))
-    wanted = ["Body", *["Outfit"] * (worn and not one), *(k.capitalize() for k, v in spec["open"]["hair"].items() if v and (quality == "high" or k == "hair" and v["style"] != "buzz"))]
+    wanted = ["Body", *["Outfit"] * (worn and not one), *(a.capitalize() for a in spec.get("accessories") or ()), *(k.capitalize() for k, v in spec["open"]["hair"].items() if v and (quality == "high" or k == "hair" and v["style"] != "buzz"))]
     lacking = [n for n in wanted if n not in came["layers"]]
     many = sum(x[0] for x in came["triangles"].values())
     strangers = [f for f in came["files"] if not f.startswith("/Game/Humans/")]
@@ -1056,7 +1059,10 @@ def check_open(o, have, path, spec):
         return lambda: blender(have, script, log(stage), have["assets"], out, path, env={"HUMAN_WHOLE": "1"} if in_one(have) else None)
     pictures = spec.get("pictures", {})
     look = lambda: looked_at(have, o.who, "read", name("_pictures.json"), *(f"{k}={v}" for k, v in pictures.items()))
-    staged((("pictures", look, [name("_pictures.json")]) if pictures else ("pictures", lambda: None, []), ("body", made("body.py", "body"), [name("_body.blend")]), ("head", made("face.py", "head"), [name(".fbx"), name("_face.npz")]), ("hair", made("hair.py", "hair"), [name("_hair.json")])), was, now, done, log)
+    on = spec.get("accessories") or []
+    if on and in_one(have):
+        stop("accessories: on a person of the open route they need Unreal 5.9 or newer, where clothes and body can be parts of their own")
+    staged((("pictures", look, [name("_pictures.json")]) if pictures else ("pictures", lambda: None, []), ("body", made("body.py", "body"), [name("_body.blend")]), ("head", made("face.py", "head"), [name(".fbx"), name("_face.npz")]), ("accessories", made("accessories.py", "accessories") if on else lambda: None, [name(f"_{a}.fbx") for a in on]), ("hair", made("hair.py", "hair"), [name("_hair.json")])), was, now, done, log)
     with workshop(have, "open") as project:
         content = os.path.join(WORKSHOP, "Content")
         home = os.path.join(content, "Humans", o.who)

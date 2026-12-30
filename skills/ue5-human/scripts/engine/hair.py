@@ -53,6 +53,8 @@ BROWS = dict(
     arched=dict(high=.10, thick=.88, tail=.30, count=1800, length=.75),
     full=dict(high=.05, thick=1.15, tail=.42, count=2500, length=1.0),
 )
+UNDER = ("side", "back", "tied", "bob", "long", "wavy", "buzz")    # what a hat can press down. Curls, an afro and drawn hair keep their shape
+PRESSED = .55    # centimetres it then stands off the skull at most: accessories.py puts a hat 1.1 off it
 DYE = dict(melanin=.72, redness=.5, white=0)    # each 0 to 1: how dark, how red, how many of the strands have gone white
 OPTIONS = dict(length=1, volume=1, part=None, recede=None, tips=None)    # length and volume: times the style's own. part: centimetres to their left. recede: 0 to 1, how far the temples have gone back. tips: the colour the lower ends are dyed, as clothes have theirs
 
