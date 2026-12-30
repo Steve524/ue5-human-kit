@@ -489,6 +489,10 @@ class Ready:
             k = eye[3] / r
             p[own] = (p[own] - pupil) * k + (eye[4], eye[1] - (c[1] - pupil[1]) * k, eye[6])
         p += bound(V[:SKIN], features(p)[:SKIN] * self.s @ self.R.T)
+        corners, teeth = KIT["marks"][[48, 54]], of("teeth")
+        wide = np.ptp(p[corners, 0]) / (self.s * np.ptp(V[corners, 0]))
+        p[teeth, 0] *= np.clip(wide, .85, 1)    # a small mouth has a narrow row of teeth, or the outer ones come through its corners
+        print("TEETH", f"mouth {wide:.2f} times as wide as the plain head's")
         with open(os.path.join(OUT, WHO + "_likeness.json"), "w") as f:    # a camera straight before the face, as a portrait is taken
             json.dump(dict(R=np.eye(3).tolist(), scale=4000., at=[450, 450], far=2.7, middle=[0, EYES[1], EYES[2] - .030], size=[900, 900]), f)
         return gripped(bitten(p + EYES - pupils_of(p).mean(0))), self.s, self.R
