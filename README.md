@@ -23,6 +23,8 @@ The [open route](skills/ue5-human/OPEN.md) needs no Epic account: a free head wi
 
 For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to guide an original character's build, coloring and style. **It deletes local original uploads after successful verification unless you ask to keep them.** The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. On the open route the kit then [shapes the face and body to the drawings by itself](skills/ue5-human/OPEN.md#make-them-look-like-pictures) and shows you both side by side. A MetaHuman is fitted to them by eye.
 
+![Two people made from pictures: the picture, ours in Unreal, and both over one another](docs/like_pictures.jpg)
+
 ## Install
 
 ```sh
@@ -44,6 +46,12 @@ Then ask your agent, in your project's folder:
 > Make me a park ranger, mid-twenties, long brown hair, green plaid shirt and cargo trousers, and put her in my Unreal project.
 
 The first run sets everything up. It downloads about 300 MB to 1 GB of free clothes and skins, once.
+
+## Skirts and lace
+
+![Five people in skirts](docs/skirts.jpg)
+
+Six skirts, cut round whoever wears them, for both routes. The open route also has socks, bows and a lace headdress.
 
 ## The four commands
 
