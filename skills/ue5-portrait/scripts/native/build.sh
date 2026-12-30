@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds portraitnative shared library. Needs Blood 0.0.25 and Clang 16 or newer.
+# Builds portraitnative shared library. Needs Blood 0.0.26 and Clang 16 or newer.
 cd "$(dirname "$0")" || exit 1
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) out=portraitnative.dll ;;

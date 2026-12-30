@@ -115,6 +115,10 @@ def edges(o):
 
 def soft(a, e, times, much=.5, still=None):
     """Evens out values over a mesh, with some points held."""
+    if bake.LIB:
+        out = np.array(a, float, order="C")
+        bake.call("bake_soft", out, out[0].size if len(out) else 1, bake.of(e, np.int32).ravel(), bake.of(still if still is not None else (), np.uint8), int(times), float(much))
+        return out
     count = np.maximum(1, np.bincount(e.ravel(), minlength=len(a)))
     flat = a.ndim == 1
     a = a[:, None].astype(float) if flat else a.astype(float)

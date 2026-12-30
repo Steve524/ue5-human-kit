@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import zipfile
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -87,6 +88,24 @@ def test_blood_paints_what_numpy_does(seed, w, h, deep):
                  lambda: (raster.sample(image, uv), raster.sample(image, uv.astype(np.float32))), lambda: (raster.noise(q, (.01, .02, .3), seed % 99, 3),)):
         for a, b in zip(*both(what)):
             assert np.array_equal(a, b)
+
+
+@sums
+@settings(max_examples=40, deadline=None)
+@given(st.integers(0, 10 ** 6), st.integers(2, 60), st.integers(0, 9))
+def test_blood_evens_out_and_leads_hair_as_numpy_does(seed, points, times):
+    with mock.patch.dict(sys.modules, {k: mock.MagicMock() for k in ("bpy", "bmesh", "mathutils", "mathutils.bvhtree")}):
+        import hair_grow
+        import mesh
+    rng = np.random.default_rng(seed)
+    e, held, values = rng.integers(0, points, (points * 3, 2)), rng.random(points) < .3, rng.normal(0, 1, (points, 3))
+    room = object.__new__(hair_grow.Room)
+    room.n, room.lo = rng.integers(2, 9, 3), rng.normal(0, .1, 3)
+    room.map = rng.normal(0, 1, (room.n.prod(), 4)).astype(np.float32)
+    q = rng.uniform(-.2, .3, (5, 11, 3))    # some of them outside the map
+    for what in (lambda: (mesh.soft(values, e, times), mesh.soft(values.T[0].astype(np.float32), e, times, .3, held), mesh.soft(values[:, :2].copy("F"), e, times, 1., held)), lambda: room.at(q), lambda: room.at(q[0].astype(np.float32))):
+        for a, b in zip(*both(what)):
+            assert a.shape == b.shape and a.dtype == b.dtype and np.array_equal(a, b)
 
 
 @sums

@@ -7,6 +7,7 @@ import zlib
 import bpy
 import numpy as np
 
+import bake
 import person
 from hair import BEARDS, BROWS, MARKS, PRESSED, STYLES, wanted
 from mesh import nearest, places, triangles
@@ -184,6 +185,10 @@ class Room:
 
     def at(s, q):
         """(distance, way out) at every place."""
+        if bake.LIB:
+            got = np.empty((q.size // 3, 4), np.float32)
+            bake.call("bake_room", s.map, s.n.astype(np.int64), s.lo, CELL, bake.of(q, float), got)
+            return got[:, 0].reshape(q.shape[:-1]), got[:, 1:].reshape(q.shape)
         x = np.clip((q.reshape(-1, 3) - s.lo) / CELL, 0, s.n - 1.001)
         i = x.astype(np.int64)
         f = (x - i).astype(np.float32)
