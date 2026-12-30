@@ -116,6 +116,24 @@ def test_the_reader_finds_the_nose_and_the_person():
     assert side == -1 and abs(line[:, 0].min() - 124) < 12
 
 
+def test_a_fringe_is_not_taken_for_skin():
+    pytest.importorskip("cv2")
+    import pictures
+    skin, hair = (144, 156, 223), (36, 35, 47)    # blue first
+    im, at = np.full((600, 600, 3), skin, np.uint8), np.zeros((478, 2))
+    at[pictures.TOP], at[pictures.CHIN] = (300, 100), (300, 500)
+    for i, k in enumerate(pictures.BARE):
+        at[k] = 60 + 120 * (i % 5), 150 + 100 * (i // 5)
+    want = pictures.colours(im, at)["skin"]
+    for k in pictures.BARE[-6:-1]:    # over the forehead
+        x, y = at[k].astype(int)
+        im[y - 20:y + 21, x - 20:x + 21] = hair
+    for k in pictures.BARE[2:6]:    # a cheek in shade is still skin, and is not what the fringe tips it to
+        x, y = at[k].astype(int)
+        im[y - 20:y + 21, x - 20:x + 21] = (118, 128, 183)
+    assert np.allclose(pictures.colours(im, at)["skin"], want, atol=.02)
+
+
 def test_a_busy_ground_is_refused():
     pytest.importorskip("cv2")
     import pictures

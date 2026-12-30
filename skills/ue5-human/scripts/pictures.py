@@ -108,7 +108,9 @@ def colours(im, at):
     cv2.fillPoly(mask, [at[list(LIPS)].astype(np.int32)], 1)
     cv2.fillPoly(mask, [at[list(MOUTH)].astype(np.int32)], 0)
     lips = im[cv2.erode(mask, np.ones((3, 3))) > 0]
-    skin = light(np.median(tones, 0))
+    tones = light(tones)    # each turned from blue first to red first
+    bright = tones @ (.21, .72, .07)
+    skin = np.median(tones[bright > .4 * np.percentile(bright, 80)], 0)    # what is far darker than the rest is a fringe or a strand, not skin
     return dict(skin=skin.tolist(), lips=(light(np.median(lips, 0)) if len(lips) > 20 else skin).tolist())
 
 
