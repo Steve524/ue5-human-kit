@@ -267,7 +267,10 @@ def look(system, character, person):
         shape(system, character, person["body"])
     if person.get("face"):
         reshape(system, character, person["face"])
-    paint(system, character, person.get("skin", {}))
+    skin = dict(person.get("skin", {}))
+    if person.get("body", {}).get("gender", 0) < .5 and {"wrinkles", "marks"} & set(skin):    # the scans are of women and men alike: the one with as many wrinkles may have a beard's shadow
+        skin.setdefault("stubble", 0)
+    paint(system, character, skin)
     if person.get("eyes"):
         gaze(system, character, person["eyes"])
 

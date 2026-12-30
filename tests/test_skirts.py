@@ -66,3 +66,44 @@ def test_a_skirt_finds_a_bone_that_the_skin_goes_with():
     assert wear.carrier("thigh_l", ["pelvis", "thigh_l"]) == "thigh_l" and wear.carrier("thigh_l", ["pelvis", "thigh_twistCor_01_l"]) == "thigh_twistCor_01_l"
     with pytest.raises(SystemExit):
         wear.carrier("thigh_l", ["pelvis"])
+
+
+META = '''preset = "Sunita"
+body = dict(gender=0, height=168)
+trousers = "ruffled_skirt"
+'''
+
+
+def meta(tmp_path, more):
+    path = tmp_path / "ada.py"
+    path.write_text(META + more, encoding="utf-8")
+    return person.load(str(path))[1]
+
+
+def test_a_metahuman_wears_bows_and_a_headdress(tmp_path):
+    spec = meta(tmp_path, 'hair = dict(style="Hair_M_Layered")\nlace = True\nbows = ("back", "front", "hair")\nheaddress = True\n')
+    assert spec["bows"] == ("back", "front", "hair") and spec["headdress"] and spec["person"]["headdress"]
+
+
+@pytest.mark.parametrize("more, why", [
+    ('hair = dict(style="Hair_S_BuzzCut")\nbows = ("hair",)', "too short"), ('bows = ("hair",)', "needs hair"), ('hair = dict(style="Hair_M_Mohawk")\nheaddress = True', "too high"),
+    ('hair = dict(style="Hair_L_Straight")\nheaddress = True\naccessories = ["cap"]', "one head")])
+def test_what_a_metahumans_head_cannot_carry_is_refused(tmp_path, more, why):
+    with pytest.raises(person.Wrong, match=why):
+        meta(tmp_path, more)
+
+
+def test_a_bow_on_a_metahuman_is_made_anew_with_the_hair(monkeypatch):
+    monkeypatch.setattr(human, "version", lambda h: "5.9")
+    monkeypatch.setattr(human, "person_file", lambda who: os.path.abspath(__file__))
+    who = dict(preset="Sunita", face={}, skin={}, eyes={}, body={}, hair={}, accessories=[])
+    outfit = lambda style, **worn: human.stamps_meta({}, "ada", dict(person=who, body_is=dict(shirt="a", **worn), grooms=dict(Hair=style)))["outfit"]
+    assert outfit("a") == outfit("b") and outfit("a", headdress=True) != outfit("b", headdress=True)
+
+
+def test_a_metahumans_socks_are_a_layer_of_their_own(tmp_path):
+    spec = meta(tmp_path, 'socks = .3\nsocks_colour = (.8, .8, .8)\naccessories = ["glasses"]\n')
+    assert spec["person"]["accessories"] == ["glasses", "socks"] and spec["person"]["socks"] == .3
+    assert not any("socks" in piece for _, piece in person.packs(spec))
+    with pytest.raises(person.Wrong, match="not in the wardrobe"):
+        meta(tmp_path, 'accessories = ["socks"]')

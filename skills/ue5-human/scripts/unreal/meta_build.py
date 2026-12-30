@@ -11,6 +11,7 @@ import ast
 import json
 import os
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -63,6 +64,82 @@ class Editing:
 
 # --- body ------------------------------------------------------------------------------------------------------------------------------
 
+def shaped(character, whole):
+    """A mesh of the character as it is now, on disk: the head, or the whole bare body."""
+    how = unreal.MetaHumanGeometryExportParams()
+    how.project_path, how.full_body_skeletal_mesh, how.head_skeletal_mesh, how.body_skeletal_mesh, how.overwrite_existing_assets = WORK, whole, not whole, False, True
+    unreal.MetaHumanCharacterExportBlueprintLibrary.export_geometry(character, how)
+    name = f"MH_{WHO}_" + ("FullBody" if whole else "Head")
+    t = unreal.AssetExportTask()
+    t.object = need(next((m for m in map(unreal.load_asset, lib.list_assets(WORK)) if isinstance(m, unreal.SkeletalMesh) and m.get_name() == name), None), f"Unreal gave no {name}")
+    t.filename, t.automated, t.prompt, t.replace_identical = f"{FROM}/{'bare' if whole else 'head'}.fbx", True, False, True
+    t.exporter, t.options = unreal.SkeletalMeshExporterFBX(), unreal.FbxExportOption()
+    need(unreal.Exporter.run_asset_export_task(t), f"Unreal did not write {t.filename}")
+    return t.filename
+
+
+def in_blender(*args):
+    """engine/meta_like.py: Unreal's own Python has no numpy."""
+    around = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    script = os.path.join(os.path.dirname(HERE), "engine", "meta_like.py")
+    r = subprocess.run([os.environ["HUMAN_BLENDER"], "-b", "--factory-startup", "--python-exit-code", "1", "-P", script, "--", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(around, PYTHONUTF8="1"), stdin=subprocess.DEVNULL)
+    for line in r.stdout.splitlines():
+        if line.startswith("LIKE"):
+            say(line)
+    stop = next((line for line in (r.stdout + r.stderr).splitlines() if line.startswith("STOP: ")), None)
+    if stop:
+        print(stop)    # human.py shows it
+    need(not r.returncode and not stop, stop or "Blender could not read the pictures into a shape: " + (r.stdout + r.stderr)[-1500:])
+
+
+def girths(system, character):
+    """Its girths as the body pictures have them, in a few turns: Epic's measures are all bound to one another."""
+    for turn in range(4):
+        system.commit_body_state(character)
+        in_blender("body", f"{FROM}/{WHO}_pictures.json", shaped(character, True), f"{FROM}/{WHO}_girths.json")
+        with open(f"{FROM}/{WHO}_girths.json", encoding="utf-8") as f:
+            wider = json.load(f)
+        if turn == 3 or all(abs(k - 1) < .01 for k in wider.values()):
+            break
+        marks = list(system.get_body_constraints(character))
+        for c in marks:
+            name = str(c.name)
+            if name in wider:
+                c.is_active, c.target_measurement = True, min(max(c.target_measurement * wider[name], c.min_measurement), c.max_measurement)
+            elif name in ("Fat", "Muscularity"):
+                c.is_active = False    # they would pull the other way
+        system.set_body_constraints(character, marks)
+
+
+def face_of_pictures(system, character):
+    in_blender("face", os.environ["HUMAN_HEAD"], f"{FROM}/{WHO}_pictures.json", shaped(character, False), f"{FROM}/{WHO}_like.fbx", f"{FROM}/{WHO}_likeness.json")
+    u, t = unreal.FbxImportUI(), unreal.AssetImportTask()
+    u.import_as_skeletal, u.mesh_type_to_import, u.import_materials, u.import_textures = False, unreal.FBXImportType.FBXIT_STATIC_MESH, False, False
+    for k in ("remove_degenerates", "auto_generate_collision", "generate_lightmap_u_vs", "build_nanite"):
+        u.static_mesh_import_data.set_editor_property(k, False)
+    t.filename, t.destination_path, t.destination_name, t.automated, t.replace_existing, t.save, t.options = f"{FROM}/{WHO}_like.fbx", WORK, f"like_{WHO}", True, True, False, u
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
+    like = need(lib.load_asset(f"{WORK}/like_{WHO}"), "Unreal did not take the shape made from the pictures")
+    how = unreal.ImportFromTemplateParams()
+    for k, v in dict(match_vertices_by_u_vs=True, use_eye_meshes=False, use_teeth_mesh=False).items():
+        how.set_editor_property(k, v)
+    how.set_editor_property("alignment_options", type(how.get_editor_property("alignment_options")).NONE)    # else it moves the head a centimetre or two on its neck. The type has another name in every Unreal
+    came = system.import_from_template(character, like, None, None, None, how)
+    need("SUCCESS" in str(came).upper(), f"Epic's tool did not take the shape made from the pictures: {came}")
+    system.commit_face_state(character)
+
+
+def like_pictures(system, character, said):
+    """What the pictures say of the body, then of the face, and last the millimetres the file asks for on top."""
+    if "body" in said["pictures"]:
+        girths(system, character)
+    if "front" in said["pictures"]:
+        face_of_pictures(system, character)
+        more = {k: v for k, v in said["person"]["face"].items() if k != "mix"}
+        if more:
+            need(optional("meta_looks"), "no meta_looks.py").reshape(system, character, more)
+
+
 def body(said):
     person = said["person"]
     if lib.does_asset_exist(SELF):
@@ -72,9 +149,10 @@ def body(said):
     looks = optional("meta_looks")
     with Editing(character) as system:
         if looks:
-            looks.look(system, character, person)
+            looks.look(system, character, dict(person, face={k: v for k, v in person["face"].items() if k == "mix"}) if "front" in said["pictures"] else person)
         else:
             say("no meta_looks.py: the face and body stay the preset's")
+        like_pictures(system, character, said)
         say("rigging and painting in Epic's cloud")
         rig, paint = unreal.MetaHumanCharacterAutoRiggingRequestParams(), unreal.MetaHumanCharacterTextureRequestParams()
         rig.blocking, rig.report_progress, rig.rig_type = True, False, unreal.MetaHumanRigType.JOINTS_AND_BLEND_SHAPES
@@ -87,14 +165,7 @@ def body(said):
             say(f"the cloud did not finish; trying again in {wait} s")
             time.sleep(wait)
         need(system.can_build_meta_human(character), "Epic's cloud did not finish the rig or the textures in four tries: are you signed in, and online, or is another MetaHuman being rigged? The log says more")
-        how = unreal.MetaHumanGeometryExportParams()
-        how.project_path, how.full_body_skeletal_mesh, how.head_skeletal_mesh, how.body_skeletal_mesh, how.overwrite_existing_assets = WORK, True, False, False, True
-        unreal.MetaHumanCharacterExportBlueprintLibrary.export_geometry(character, how)
-    bare = next((m for m in map(unreal.load_asset, lib.list_assets(WORK)) if isinstance(m, unreal.SkeletalMesh) and m.get_name() == f"MH_{WHO}_FullBody"), None)
-    t = unreal.AssetExportTask()
-    t.object, t.filename, t.automated, t.prompt, t.replace_identical = need(bare, "Unreal gave no bare body"), f"{FROM}/bare.fbx", True, False, True
-    t.exporter, t.options = unreal.SkeletalMeshExporterFBX(), unreal.FbxExportOption()
-    need(unreal.Exporter.run_asset_export_task(t), "Unreal did not write bare.fbx")
+        shaped(character, True)
     need(lib.save_loaded_asset(character, False), f"could not save {SELF}")
 
 

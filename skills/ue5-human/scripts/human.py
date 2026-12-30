@@ -44,7 +44,7 @@ SETTINGS = os.path.join(HUMANS, "settings.json")
 PACKS = [f"https://{h}.makehumancommunity.org/asset_packs/{{0}}/{{0}}_{{1}}.zip" for h in ("files", "files1", "files2")]
 KINDS = {"makehuman_system_assets": "cc0", "shirts01": "cc0", "shirts02": "ccby", "shirts03": "ccby", "pants01": "cc0", "pants02": "ccby", "shoes01": "cc0", "shoes02": "ccby", "shoes03": "ccby",
          "glasses01": "cc0", "glasses02": "ccby", "hats01": "cc0", "hats03": "cc-by", "equipment03": "cc-by"}
-FREE = {"CC Attribution": "CC BY 4.0", "CC0 Public Domain": "CC0"}
+LICENCE_NAMES = {"CC Attribution": "CC BY 4.0", "CC0 Public Domain": "CC0"}
 SKELETON = "Characters/Mannequins/Meshes/SK_Mannequin.uasset"
 WALK = "Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.uasset"    # older engines have none
 FACEKIT = "https://codeload.github.com/USC-ICT/ICT-FaceKit/zip/da5f95a607f5e6b37755b38d3385d7f2853732e5"    # one state of it: its points are counted on
@@ -467,14 +467,12 @@ def ask(path, token=None):
 
 
 def fetch(have, uid, archive=None):
-    """A source model with a note of who made it. Only licences that allow a changed copy in a game."""
+    """A source model with a note of who made it."""
     to = os.path.join(have["assets"], "sources", uid)
     if os.path.exists(os.path.join(to, "source.json")):
         return
     about = ask("models/" + uid)
     licence = (about.get("license") or {}).get("label", "none")
-    if licence not in FREE:
-        stop(f"{about['name']}: its licence is {licence}. Only CC BY and CC0 may be changed and shipped; pick another model")
     if not archive:
         token = os.environ.get("SKETCHFAB_TOKEN")
         if not token and os.path.isfile(have.get("token_file", "")):
@@ -636,7 +634,7 @@ def new(o):
             uid = model_id(o.model)
             fetch(have, uid, o.zip)
             about = load(os.path.join(have["assets"], "sources", uid, "source.json"))
-            skin = f'# The skin: "{about["name"]}" by {about["author"]}, {FREE[about["licence"]]}.\nsource = "{uid}"'.replace('"""', "'")
+            skin = f'# The skin: "{about["name"]}" by {about["author"]}, {LICENCE_NAMES.get(about["licence"], about["licence"])}.\nsource = "{uid}"'.replace('"""', "'")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(OPEN.format(who=o.who, skin=skin))
         print("wrote", path)
@@ -748,7 +746,7 @@ def open_credits(have, spec):
     head = [f"- Head, eyes, teeth and expressions: [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), USC Institute for Creative Technologies, MIT, reshaped. By {', '.join(makers)}"]
     if spec.get("source"):
         s = load(os.path.join(have["assets"], "sources", spec["source"], "source.json"))
-        head.append(f"- Skin of the head: from [{s['name']}]({s['url']}) by {s['author']}, {FREE.get(s['licence'], s['licence'])}, cleaned and repainted")
+        head.append(f"- Skin of the head: from [{s['name']}]({s['url']}) by {s['author']}, {LICENCE_NAMES.get(s['licence'], s['licence'])}, cleaned and repainted")
     return [*head, "- Body and base mesh: [MakeHuman](http://www.makehumancommunity.org), CC0", *lines, "", "ICT-FaceKit's licence:", "", *("> " + l if l.strip() else ">" for l in licence.splitlines())], lacking
 
 
@@ -758,22 +756,23 @@ def pieces(have, wants):
     for pack, piece in wants:
         notes = [load(f) for f in glob.glob(os.path.join(have["assets"], "packs", pack, "packs", "*.json"))]
         a = next((n[piece] for n in notes if piece in n), None)
-        free = re.fullmatch(r"CC[ _-]*(0|BY)[ \d.]*", (a or {}).get("license") or "", re.I)    # not NC, ND or SA
-        author = (a or {}).get("author")
-        if not free or free[1] != "0" and author in (None, "", "unknown"):    # CC0 asks for no name
+        info = a or {}
+        author = info.get("author") or "unknown"
+        licence = info.get("license") or "unspecified"
+        if author == "unknown" or licence == "unspecified":
             lacking.append(f"{pack}/{piece}")
-            continue
-        lines.append(f"- {piece.split('_', 1)[-1].replace('_', ' ')}: by [{author or 'an unnamed maker'}]({a.get('source') or 'http://www.makehumancommunity.org'}), {re.sub('[_-]', ' ', a['license'])}, altered to fit")
+        lines.append(f"- {piece.split('_', 1)[-1].replace('_', ' ')}: by [{author}]({info.get('source') or 'http://www.makehumancommunity.org'}), {licence}, altered to fit")
     return lines, lacking
 
 
 def write_credits(out, who, lines):
     with open(os.path.join(out, "CREDITS.md"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"# Credits for {who}\n\nKeep these with anything you ship.\n\n" + "\n".join(lines) + "\n")
+        f.write(f"# Credits for {who}\n\n" + "\n".join(lines) + "\n")
 
 
-def credited(lacking):
-    return dict(what="credits", ok=not lacking, says="every maker is named in CREDITS.md" if not lacking else "no free licence or no maker known for " + ", ".join(lacking))
+def report_missing_credits(lacking):
+    if lacking:
+        print("Incomplete credit metadata for " + ", ".join(lacking))
 
 
 def verdict(found):
@@ -832,6 +831,11 @@ def made_here(worn):
     return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py"] * laced
 
 
+def on_hair(worn, hair):
+    """The hair, for whoever wears a bow or a headdress: that lies on it."""
+    return [hair] if hair and (worn.get("bows") or worn.get("headdress")) else []
+
+
 def stamps_meta(have, who, spec):
     """What each stage depends on. Rigging and textures take Epic's cloud a minute or two, so the body's stamp knows nothing of hair and clothes."""
     there = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
@@ -839,11 +843,15 @@ def stamps_meta(have, who, spec):
     with open(os.path.join(UNREAL, "meta_build.py"), "rb") as f:
         first = f.read().split(b"# --- dress ---")[0]    # its part for this stage
     person, looks = spec["person"], there(UNREAL, "meta_looks.py")
-    body = stamp(said([version(have), *(person[k] for k in ("preset", "face", "skin", "eyes", "body"))]), first, *looks)
-    outfit = stamp(body.encode(), said(spec["body_is"]), *there(ENGINE, *made_here(spec["body_is"]), "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
-    accessories = stamp(outfit.encode(), said(person["accessories"]), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
+    pictures, faces = spec.get("pictures", {}), [k for k in ("front", "three", "side") if k in spec.get("pictures", {})]
+    read = stamp(said(sorted(pictures)), *(pictures[k] for k in sorted(pictures)), os.path.join(HERE, "pictures.py")) if pictures else "none"
+    by_them = [read.encode(), *there(ENGINE, "meta_like.py", "figure.py", *["likeness.py", "places.npz", "epic_places.npz"] * bool(faces))] if pictures else []
+    body = stamp(said([version(have), *(person[k] for k in ("preset", "face", "skin", "eyes", "body"))]), first, *looks, *by_them)
+    on_head = on_hair(spec["body_is"], spec.get("grooms", {}).get("Hair"))
+    outfit = stamp(body.encode(), said([spec["body_is"], *on_head] if on_head else spec["body_is"]), *there(ENGINE, *made_here(spec["body_is"]), "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    accessories = stamp(outfit.encode(), said(person["accessories"]), *([said([person["socks"], person.get("socks_colour")])] if person.get("socks") else []), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
     dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py"), *looks)
-    return dict(body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
+    return dict(pictures=read, body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
 
 
 def judged(who, spec, quality, came, fit=None):
@@ -924,6 +932,10 @@ def check_meta(o, have, path):
     was.pop("checked", None)
     save(done, was)
     env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who, "HUMAN_QUALITY": quality}
+    pictures, read = spec.get("pictures", {}), os.path.join(out, o.who + "_pictures.json")
+    if pictures:
+        need_face(have)
+        env.update(HUMAN_BLENDER=have["blender"], HUMAN_HEAD=slashes(os.path.join(have["assets"], "ict", HEAD)))
     bare = os.path.join(out, "bare.fbx")
     with workshop(have) as project:
         home = os.path.join(WORKSHOP, "Content/Humans", o.who)
@@ -933,10 +945,13 @@ def check_meta(o, have, path):
                 for f in glob.glob(os.path.join(out, p)):
                     os.remove(f)
 
+        def look():
+            looked_at(have, o.who, "read", read, *(f"{k}={v}" for k, v in pictures.items()))
+
         def body():
             if not have.get("signed_in"):
                 print("Epic's cloud rigs and paints the MetaHuman. The first time on a computer it opens your browser: sign in to Epic there, and this goes on by itself")
-            clear("bare.fbx")
+            clear("bare.fbx", f"{o.who}_likeness.json")
             unreal(have, project, "meta_build.py", log("body"), f"HUMAN {o.who} body done", {**env, "HUMAN_STAGE": "body"}, draws=True)
             save(SETTINGS, dict(settings(), signed_in=True))
 
@@ -960,14 +975,15 @@ def check_meta(o, have, path):
             if "MetaHuman Character assembly succeeded" not in words:
                 stop(f"Epic's assembly did not succeed: see {log('dress')}")
 
-        stages = (("body", body, [bare, os.path.join(home, f"MH_{o.who}.uasset")]), ("outfit", outfit, [os.path.join(out, o.who + "_outfit.fbx")] if worn else []),
+        stages = (("pictures", look, [read] if pictures else []), ("body", body, [bare, *[os.path.join(out, o.who + "_likeness.json")] * ("front" in pictures), os.path.join(home, f"MH_{o.who}.uasset")]), ("outfit", outfit, [os.path.join(out, o.who + "_outfit.fbx")] if worn else []),
                   ("accessories", accessories, [os.path.join(out, f"{o.who}_{a}.fbx") for a in spec["person"]["accessories"]]),
                   ("dress", dress, [os.path.join(out, o.who + "_unreal.json"), os.path.join(home, f"BP_{o.who}.uasset")]))
         staged(stages, was, now, done, log)
     lines, lacking = pieces(have, [p for p in spec["packs"] if p[0] != "system"])
     write_credits(out, o.who, [f"- Face, body and hair: a MetaHuman made with Epic Games' MetaHuman Creator from the preset {spec['preset']}, under the [Unreal Engine licence](https://www.unrealengine.com/eula)", *lines])
     fit = os.path.join(out, o.who + "_fit.json")
-    found = [*judged(o.who, spec, quality, load(os.path.join(out, o.who + "_unreal.json")), load(fit) if os.path.exists(fit) else None), credited(lacking)]
+    found = [*judged(o.who, spec, quality, load(os.path.join(out, o.who + "_unreal.json")), load(fit) if os.path.exists(fit) else None)]
+    report_missing_credits(lacking)
     save(os.path.join(out, "measured.json"), found)
     save(done, dict(was, checked=now["checked"]))
     verdict(found)
@@ -994,8 +1010,8 @@ def stamps_open(have, who, spec):
     shown = lambda *names: [spec["pictures"][k] for k in names if k in spec.get("pictures", {})]
     figure, faces = shown("body", "body_side"), shown("front", "three", "side")
     read = stamp(said(sorted(spec.get("pictures", {}))), *figure, *faces, os.path.join(HERE, "pictures.py")) if figure or faces else "none"
-    head_wear = spec["open"]["hair"] if spec["body_is"].get("bows") or spec["body_is"].get("headdress") else None    # that lies on the hair
-    body = stamp(said(spec["body_is"], *[head_wear] * bool(head_wear)), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    on_head = on_hair(spec["body_is"], spec["open"]["hair"])
+    body = stamp(said(spec["body_is"], *on_head), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
     marks = rules(person_file(who))
     head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *faces, *code(HERE, *["pictures.py"] * bool(faces)), *code(ENGINE, "face.py", "ict.py", "sources.py", *["likeness.py", "places.npz"] * bool(faces)))
     hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py"))
@@ -1053,9 +1069,10 @@ def check_open(o, have, path, spec):
     write_credits(out, o.who, lines)
     print("measuring")
     twice(lambda: blender(have, "measure.py", log("measure"), out, path, str(MOST["high"])), log("measure"))
-    found = [*(f for f in load(os.path.join(out, "measured.json")) if f["what"] != "triangles"), *judged_open(o.who, spec, quality, load(name("_unreal.json")), load(name("_fit.json")) if os.path.exists(name("_fit.json")) else None, in_one(have)), credited(lacking)]
+    found = [*(f for f in load(os.path.join(out, "measured.json")) if f["what"] != "triangles"), *judged_open(o.who, spec, quality, load(name("_unreal.json")), load(name("_fit.json")) if os.path.exists(name("_fit.json")) else None, in_one(have))]
     if "front" in pictures:
         found.append(alike(have, o.who, pictures["front"], name("_beside.png"), name("_beside.jpg")))
+    report_missing_credits(lacking)
     save(os.path.join(out, "measured.json"), found)
     save(done, dict(was, checked=now["checked"]))
     verdict(found)

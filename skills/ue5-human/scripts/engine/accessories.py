@@ -1,4 +1,4 @@
-"""Glasses, hats and bags for a MetaHuman: each becomes a mesh of its own on the MetaHuman's bones, to be worn, left off or swapped alone.
+"""Glasses, hats, bags and socks for a MetaHuman: each becomes a mesh of its own on the MetaHuman's bones, to be worn, left off or swapped alone.
 
 person.py imports WARDROBE from here to check names; that needs no Blender. The build does:
 blender -b -P accessories.py -- <assets folder> <out folder> <person file> <bare body of the MetaHuman, .fbx>
@@ -35,11 +35,12 @@ WARDROBE = dict(
     trilby=dict(pack="hats03", piece="elvs_male_trilby_hat", where="skull", tris=3900, off=.011, sit=(.84, .84, -.026, 9, 0), grey=True, kind="felt", colour=(.115, .080, .055), hair=ROOMY),
     shoulder_bag=dict(pack="equipment03", piece="punkduck_handbag01", where="hip", tris=7900, split="bright", kind="leather", colour=(2.6, 1.15, .55), other=("metal", (.62, .58, .50))),
 )
+MADE = dict(socks=dict(where="leg", kind="cloth"))    # made here, from their own legs. The person file has the words socks and socks_colour for them
 
 
 def packs(names):
     """(pack, piece) of each: what to download and whom to credit."""
-    return [(WARDROBE[n]["pack"], WARDROBE[n]["piece"]) for n in names]
+    return [(WARDROBE[n]["pack"], WARDROBE[n]["piece"]) for n in names if n in WARDROBE]
 
 
 def chosen(path):
@@ -57,6 +58,9 @@ def chosen(path):
     for where, what in (("nose", "pair of glasses"), ("skull", "hat")):
         if sum(WARDROBE[n]["where"] == where for n in names) > 1:
             raise SystemExit(f"STOP: accessories: one {what} at a time")
+    if said.get("socks"):
+        MADE["socks"].update(high=said["socks"], colour=tuple(said.get("socks_colour", (.6, .6, .58))))
+        names.append("socks")
     return names
 
 
@@ -502,6 +506,60 @@ def bag(o, s, worn):
     return limit(w, 8)
 
 
+def ribbed(name, size=256, ribs=8):
+    """One tile of ribbed cotton: its colour, without one, and its slopes."""
+    x = (np.arange(size) + .5) / size * ribs * math.tau
+    y = (np.arange(size) + .5) / size * 24 * math.tau
+    shade = np.repeat((.80 + .20 * (.5 + .5 * np.cos(x)))[None], size, 0) * (.96 + .04 * np.cos(y))[:, None]
+    lean = np.repeat((.45 * np.sin(x))[None], size, 0)
+    n = np.stack([lean, np.repeat((.12 * np.sin(y))[:, None], size, 1), np.ones((size, size))], 2)
+    n = n / np.linalg.norm(n, axis=2, keepdims=True) * .5 + .5
+    return dict(colour=keep_picture(np.repeat(shade[..., None], 3, 2), name + "_colour"), normal=keep_picture(n, name + "_normal"))
+
+
+def sock(s, what, shoes, thick=.0009, cuff=.024):
+    """Their own feet and shins, a little thicker, on the very bones of the skin under it: nothing can come through. What a shoe hides is left out.
+    shoes: a tree of them, or None."""
+    o = s.body.copy()
+    o.data = s.body.data.copy()
+    bpy.context.scene.collection.objects.link(o)
+    high = what["high"]
+    leg = s.w[:, [i for i, n in enumerate(s.names) if n.startswith(("calf", "foot", "ball", "thigh")) or "toe" in n]].sum(1) > .5
+
+    def cut(bm):
+        bm.verts.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not leg[v.index] or v.co.z > high + .05], context="VERTS")
+        bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=(0, 0, high), plane_no=(0, 0, 1), clear_outer=True)
+    edit(o, cut)
+    o.data.update()
+    p, n = places(o).astype(float), np.empty(len(o.data.vertices) * 3, np.float32)
+    o.data.vertices.foreach_get("normal", n)
+    n = n.reshape(-1, 3).astype(float)
+    if shoes:
+        under = np.array([shoes.ray_cast(Vector(v), Vector(m), .03)[0] is not None for v, m in zip(p, n)])
+        near = wear.tree(p[~under]) if (~under).any() else None
+        gone = under & np.array([near is None or near.find(v)[2] > .015 for v in p])
+
+        def take(bm):
+            bm.verts.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(gone)[0]], context="VERTS")
+        edit(o, take)
+        p, n = p[~gone], n[~gone]
+    folded = np.clip((p[:, 2] - high + cuff) / .0015, 0, 1)    # the cuff lies on double
+    put(o, p + n * (thick * (1 + .8 * folded))[:, None])
+    uv = o.data.uv_layers[0].data
+    for f in o.data.polygons:
+        side = 1 if p[f.vertices[0], 0] > 0 else -1
+        at = p[list(f.vertices)]
+        middle = np.array([p[(p[:, 0] * side > 0) & (p[:, 2] > high - .05)][:, k].mean() for k in (0, 1)]) if (side, "at") not in what else what[side, "at"]
+        what[side, "at"] = middle
+        turn = np.arctan2(at[:, 1] - middle[1], at[:, 0] - middle[0]) / math.tau
+        turn = np.where(turn - turn[0] > .5, turn - 1, np.where(turn - turn[0] < -.5, turn + 1, turn))
+        for l, a, z in zip(f.loop_indices, turn, at[:, 2]):
+            uv[l].uv = (a * 6, z / .06)
+    return o
+
+
 # --- one after the other ------------------------------------------------------------------------------------------------------------------
 
 def finish(o, what, maps, name):
@@ -550,10 +608,13 @@ def main():
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     old = os.path.join(OUT, who + "_outfit.fbx")
-    worn = np.zeros((0, 3))
+    worn, shoes = np.zeros((0, 3)), None
     if os.path.exists(old):
         cloth, rig = metahuman.bring(old)
         worn = places(cloth).astype(float)
+        soles = [i for i, m in enumerate(cloth.data.materials) if m.name.startswith("shoes")]
+        faces = [tuple(f.vertices) for f in cloth.data.polygons if f.material_index in soles]
+        shoes = BVHTree.FromPolygons(worn.tolist(), faces) if faces else None
         for x in (cloth, rig):
             bpy.data.objects.remove(x)
 
@@ -578,14 +639,20 @@ def main():
     skin = BVHTree.FromPolygons(s.rest.tolist(), [tuple(f.vertices) for f in s.body.data.polygons])
     said, done = {}, []
     for n in names:
-        what = WARDROBE[n]
+        what = WARDROBE.get(n) or MADE[n]
         print("ACCESSORY", n)
-        o, maps = piece(what, base)
         name = f"{who}_{n}"
+        o, maps = (sock(s, what, shoes), None) if what["where"] == "leg" else piece(what, base)
         o.name = o.data.name = name
         w = None
         if what["where"] == "skull":
             hat(o, what, here, there, skin)
+        elif what["where"] == "leg":
+            w = wear.pulls(o)[0]
+            o.vertex_groups.clear()
+            o.data.materials.clear()
+            o.data.materials.append(bpy.data.materials.get("main") or bpy.data.materials.new("main"))
+            o.data.polygons.foreach_set("material_index", [0] * len(o.data.polygons))
         elif what["where"] == "nose":
             glasses(o, what, here_eyes, eyes, s.rest[head], skin)
         else:
@@ -606,15 +673,16 @@ def main():
                     modified(o, "DECIMATE", ratio=what["tris"] / count(o) * .985)
             w = np.zeros((len(o.data.vertices), len(s.names)), np.float32)
             w[:, s.names.index("head")] = 1    # the face hangs on bones under it, but a stiff thing goes with the head alone
-        said[n] = dict(slots=finish(o, what, maps, name), where=what["where"], hair=what.get("hair", ()))
+        said[n] = dict(slots=finish(o, what, maps, name) if maps else dict(main=dict(kind=what["kind"], colour=what["colour"], maps=ribbed(name))), where=what["where"], hair=what.get("hair", ()))
         o.data.shade_smooth()
-        o.data.set_sharp_from_angle(angle=math.radians(50))
+        if what["where"] != "leg":
+            o.data.set_sharp_from_angle(angle=math.radians(50))
         for j in np.nonzero((w > .004).any(0))[0]:
             g = o.vertex_groups.new(name=s.names[j])
             for i in np.nonzero(w[:, j] > .004)[0]:
                 g.add([int(i)], float(w[i, j]), "REPLACE")
         print("ACCESSORY", n, count(o), "triangles, from", places(o).min(0).round(3).tolist(), "to", places(o).max(0).round(3).tolist(), list(said[n]["slots"]))
-        if count(o) > (8000 if what["where"] == "hip" else 4000):
+        if count(o) > dict(hip=8000, leg=30000).get(what["where"], 4000):
             raise SystemExit(f"STOP: {n} has {count(o)} triangles")
         done.append(o)
     for o in (s.rig, s.body, *done):
