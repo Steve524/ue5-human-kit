@@ -124,6 +124,32 @@ class Fall:
         bm.free()
         print("SKIRT over the shirt:", len(low), "faces of its tail cut off")
 
+    def under(self, o, arm):
+        """A blouse worn over the skirt: where it hangs over it, it lies outside, and goes with the hips and thighs as the skirt does."""
+        p = places(o)
+        mine = np.nonzero((arm < .3) & (p[:, 2] < WAIST + .03) & (abs(p[:, 0]) < .30))[0]
+        if not len(mine):
+            return
+        off = p[mine, :2] - self.middle
+        r, a = np.linalg.norm(off, axis=1), np.arctan2(off[:, 1], off[:, 0]) / math.tau % 1 * WAYS
+        row = np.clip((WAIST - p[mine, 2]) / self.long * 59, 0, 58.999)
+        i, j, f, g = a.astype(int) % WAYS, row.astype(int), a % 1, row % 1
+        skirt = sum(self.r[j + n, (i + m) % WAYS] * (g if n else 1 - g) * (f if m else 1 - f) for n in (0, 1) for m in (0, 1))
+        clear = skirt + .007 + self.style["deep"] * np.clip(row / 59 * 2, 0, 1)
+        push = np.maximum(clear - r, 0) * np.clip((WAIST + .03 - p[mine, 2]) / .04, 0, 1)
+        p[mine, :2] += off / np.maximum(r, 1e-6)[:, None] * push[:, None]
+        put(o, p)
+        share = np.clip((WAIST - .02 - p[mine, 2]) / .04, 0, 1)
+        for k in mine[share > 0]:
+            for x in o.data.vertices[k].groups:
+                x.weight *= 1 - float(np.clip((WAIST - .02 - p[k, 2]) / .04, 0, 1))
+        for n, w in zip(BONES, pulls(p[mine])):
+            g_ = o.vertex_groups.get(n) or o.vertex_groups.new(name=n)
+            for k, much in zip(mine, w * share):
+                if much > .004:
+                    g_.add([int(k)], float(much), "ADD")
+        print("SKIRT under the blouse:", int((push > .001).sum()), "points of it moved out, by at most", round(float(push.max()) * 1000), "mm")
+
     def edge(self, side):
         """The middle of the waistband behind (side 1) or in front (-1), and the way out."""
         return np.array((0, self.middle[1] + side * (self.r[1, (WAYS // 4 * (1 if side > 0 else 3))] + .012), WAIST - .045)), np.array((0, float(side), 0))

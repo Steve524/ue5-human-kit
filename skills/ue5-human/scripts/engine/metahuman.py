@@ -9,7 +9,7 @@ from mathutils import Matrix
 
 from mesh import corners, triangles
 from raster import draw
-from wear import Wearer, fit, joints
+from wear import Wearer, booted, fit, joints
 
 SPINE = ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head")
 LIMBS = (("clavicle", "upperarm"), ("upperarm", "lowerarm"), ("lowerarm", "hand"), ("hand", "middle_01"), ("thigh", "calf"), ("calf", "foot"))
@@ -70,7 +70,8 @@ class Meta(Wearer):
 
     def back(s, whole):
         whole = super().back(whole)
-        s.hide = sheet(s.body, s.unseen)
+        s.hide, feet = sheet(s.body, s.unseen), booted(s.body, whole)
+        s.feet = sheet(s.body, feet[triangles(s.body)[0]].all(1)) if feet.any() else None
         s.fit = fit(s.rig, s.body, whole, unseen=s.unseen)
         for pose, x in s.fit["poses"].items():
             print("WEAR fit", pose, {k: v for k, v in x.items() if v}, "of", s.fit["covered"])

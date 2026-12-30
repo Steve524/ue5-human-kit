@@ -28,7 +28,7 @@ MARKS = dict(
 # Lengths in centimetres on a head of middle size. way: how it is led (see Flow). top, side: how long it is up there and just over the ears. low: at its lowest edge.
 # lift: how far the outermost hair stands off the skull. hug: how strongly falling hair is drawn to the neck. cut: ends so far below the chin. count: strands. points: of each strand.
 # clump: how much locks draw together at their ends. sway: how far locks go their own way, sideways. tuck: how much the ends turn in. frame: how much shorter it is round the face. curl: (radius, one turn's length). stray: share of hairs that go their own way. part: how far to their left the parting lies.
-# ears: "free" keeps the hair off them.
+# ears: "free" keeps the hair off them. way "drawn": not grown by rule but laid as somebody drew it, strand by strand, in the file named after the style. rests: it goes with the shoulders where it lies on them, not with the head. thick: how far it stands off under a headdress and under a bow at the back, where lift does not say it.
 STYLES = dict(
     side=dict(way="across", top=8.5, side=2.6, low=.7, lift=2.0, part=3.6, clump=.55, count=46000, points=26, ears="free", stray=.02),
     back=dict(way="back", top=11.5, side=5.0, low=1.0, lift=1.7, clump=.6, count=46000, points=28, ears="free", stray=.015),
@@ -38,6 +38,7 @@ STYLES = dict(
     wavy=dict(way="fall", top=72, side=72, low=72, lift=1.5, hug=.45, cut=17, part=1.6, clump=.72, sway=1.2, tuck=.3, frame=6, curl=(.85, 7.5), count=56000, points=60, stray=.035),
     curls=dict(way="curl", top=6.2, side=3.4, low=1.4, lift=3.0, clump=.85, sway=.35, curl=(.48, 1.9), count=42000, points=44, ears="free", stray=.03),
     afro=dict(way="out", top=4.6, side=3.6, low=1.2, lift=4.5, clump=.35, sway=.4, curl=(.20, .75), count=56000, points=40, ears="free", stray=.02),
+    shag=dict(way="drawn", top=30, side=30, low=20, count=60000, points=18, thin=2., thick=(2.2, 3.6), rests=True),
     buzz=dict(way="stand", top=.55, side=.38, low=.16, lift=2.0, clump=0, count=80000, points=6, ears="free", stray=0),
 )
 BEARDS = dict(
@@ -53,7 +54,7 @@ BROWS = dict(
     full=dict(high=.05, thick=1.15, tail=.42, count=2500, length=1.0),
 )
 DYE = dict(melanin=.72, redness=.5, white=0)    # each 0 to 1: how dark, how red, how many of the strands have gone white
-OPTIONS = dict(length=1, volume=1, part=None, recede=None)    # length and volume: times the style's own. part: centimetres to their left. recede: 0 to 1, how far the temples have gone back
+OPTIONS = dict(length=1, volume=1, part=None, recede=None, tips=None)    # length and volume: times the style's own. part: centimetres to their left. recede: 0 to 1, how far the temples have gone back. tips: the colour the lower ends are dyed, as clothes have theirs
 
 
 def wanted(hair, man=False):
@@ -80,6 +81,10 @@ def wanted(hair, man=False):
                 raise ValueError(f"{part} does not know {k}. It knows style, {', '.join(known)}")
             if k in (*DYE, "recede") and v is not None and not 0 <= v <= 1:
                 raise ValueError(f"{part}: {k} = {v} has to lie between 0 and 1")
+            if k == "tips" and v is not None and not (isinstance(v, (tuple, list)) and len(v) == 3 and all(isinstance(x, (int, float)) and 0 <= x <= 1 for x in v)):
+                raise ValueError(f"{part}: tips = {v!r} has to be a colour, such as (.3, .03, .035)")
+            if k in ("part", "recede") and v is not None and table[said["style"]]["way"] == "drawn":
+                raise ValueError(f"{part}: {said['style']} has no {k}: it is laid as it was drawn")
             if k in ("length", "volume") and not .3 <= v <= 2:
                 raise ValueError(f"{part}: {k} = {v} has to lie between .3 and 2")
         own = {k: top.get(k, v) for k, v in DYE.items()}    # beard and brows have the colour of the hair, if they say nothing else

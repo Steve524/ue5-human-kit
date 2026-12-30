@@ -828,8 +828,9 @@ def workshop(have, kind="metahuman"):
 
 def made_here(worn):
     """The scripts behind the clothes that are nobody's model. Whoever wears none is not made anew when these change."""
-    laced = any(worn.get(k) for k in ("lace", "bows", "headdress"))
-    return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py"] * laced
+    laced = any(worn.get(k) for k in ("frills", "lace", "bows", "headdress"))
+    own = [str(worn.get(k))[len("made/"):] for k in ("shirt", "trousers", "shoes") if str(worn.get(k)).startswith("made/clothes/")]
+    return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py"] * laced + [f"{c}/{f}" for c in own for f in sorted(os.listdir(os.path.join(ENGINE, c)))]
 
 
 def on_hair(worn, hair):
@@ -957,7 +958,7 @@ def check_meta(o, have, path):
             save(SETTINGS, dict(settings(), signed_in=True))
 
         def outfit():
-            clear(f"{o.who}_outfit.fbx", f"{o.who}_fit.json", f"{o.who}_hidden.png")
+            clear(f"{o.who}_outfit.fbx", f"{o.who}_fit.json", f"{o.who}_hidden.png", f"{o.who}_feet.png")
             if worn:
                 blender(have, "body.py", log("outfit"), have["assets"], out, path, bare)
 
@@ -1015,7 +1016,7 @@ def stamps_open(have, who, spec):
     body = stamp(said(spec["body_is"], *on_head), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", *BAKED))
     marks = rules(person_file(who))
     head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *faces, *code(HERE, *["pictures.py"] * bool(faces)), *code(ENGINE, "face.py", "ict.py", "sources.py", *["likeness.py", "places.npz"] * bool(faces)))
-    hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py"))
+    hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py", "shag.npz"))
     dress = stamp(hair.encode(), said(version(have), have.get("quality", "high")), *code(UNREAL, "open_build.py", "import_person.py"))
     return dict(pictures=read, body=body, head=head, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
 

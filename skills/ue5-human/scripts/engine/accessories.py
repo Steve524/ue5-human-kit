@@ -517,9 +517,9 @@ def ribbed(name, size=256, ribs=8):
     return dict(colour=keep_picture(np.repeat(shade[..., None], 3, 2), name + "_colour"), normal=keep_picture(n, name + "_normal"))
 
 
-def sock(s, what, shoes, thick=.0009, cuff=.024):
+def sock(s, what, shoes, boots=None, thick=.0009, cuff=.024):
     """Their own feet and shins, a little thicker, on the very bones of the skin under it: nothing can come through. What a shoe hides is left out.
-    shoes: a tree of them, or None."""
+    shoes: a tree of them, or None. boots: their points, if they are this kit's own, in whose sole the foot stands."""
     o = s.body.copy()
     o.data = s.body.data.copy()
     bpy.context.scene.collection.objects.link(o)
@@ -539,6 +539,8 @@ def sock(s, what, shoes, thick=.0009, cuff=.024):
         under = np.array([shoes.ray_cast(Vector(v), Vector(m), .03)[0] is not None for v, m in zip(p, n)])
         near = wear.tree(p[~under]) if (~under).any() else None
         gone = under & np.array([near is None or near.find(v)[2] > .015 for v in p])
+        if boots is not None:    # one looks into their shafts: there it goes on down to where the foot itself is left out
+            gone = wear.in_boots(p * 100, boots * 100)
 
         def take(bm):
             bm.verts.ensure_lookup_table()
@@ -608,13 +610,15 @@ def main():
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     old = os.path.join(OUT, who + "_outfit.fbx")
-    worn, shoes = np.zeros((0, 3)), None
+    worn, shoes, boots = np.zeros((0, 3)), None, None
     if os.path.exists(old):
         cloth, rig = metahuman.bring(old)
         worn = places(cloth).astype(float)
         soles = [i for i, m in enumerate(cloth.data.materials) if m.name.startswith("shoes")]
         faces = [tuple(f.vertices) for f in cloth.data.polygons if f.material_index in soles]
         shoes = BVHTree.FromPolygons(worn.tolist(), faces) if faces else None
+        if faces and os.path.exists(os.path.join(OUT, who + "_feet.png")):    # body.py draws it for such boots alone
+            boots = worn[np.unique(np.concatenate(faces))]
         for x in (cloth, rig):
             bpy.data.objects.remove(x)
 
@@ -642,7 +646,7 @@ def main():
         what = WARDROBE.get(n) or MADE[n]
         print("ACCESSORY", n)
         name = f"{who}_{n}"
-        o, maps = (sock(s, what, shoes), None) if what["where"] == "leg" else piece(what, base)
+        o, maps = (sock(s, what, shoes, boots), None) if what["where"] == "leg" else piece(what, base)
         o.name = o.data.name = name
         w = None
         if what["where"] == "skull":

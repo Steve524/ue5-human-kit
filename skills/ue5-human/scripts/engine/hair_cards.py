@@ -16,7 +16,7 @@ SHEET = (2048, 1024)    # wide, high: tiles side by side, roots at the top
 TILES = 16
 MOST = 19500    # triangles for hair and beard together
 PLAN = dict(    # strips and pieces along each, by how the hair is worn, and tufts: hair that stands up would show nothing to who looks along it
-    fall=(820, 9, 0), knot=(1200, 6, 0), across=(1200, 6, 0), back=(1150, 6, 0), curl=(900, 5, 2600), out=(800, 4, 3600), beard=(1000, 2, 0))
+    fall=(820, 9, 0), drawn=(1050, 8, 0), knot=(1200, 6, 0), across=(1200, 6, 0), back=(1150, 6, 0), curl=(900, 5, 2600), out=(800, 4, 3600), beard=(1000, 2, 0))
 TUFT, ROWS = .015, 8    # metres from a tuft's middle to its edge; tufts one above the other on a tile
 PAINTED = .75    # centimetres: hair shorter than this is only painted on the skin
 unit = grow.unit
@@ -99,16 +99,16 @@ def strips(X, st, room, many, parts, g):
     for _ in range(3):
         half[:, 1:-1] = half[:, 1:-1] * .5 + (half[:, :-2] + half[:, 2:]) * .25
     half = np.clip(half, .0022, .017)
-    return mid, side, unit(np.cross(side, along)), half, at, x / half[at], y, k, length
+    return mid, side, unit(np.cross(side, along)), half, at, x / half[at], y, k, length, on
 
 
-def picture(tiles, of, colour, white, g, sheet):
-    """Draws the strands of chosen bundles, each on a tile of its own: x across from -1 to 1, y from the root, 0 to 1."""
+def picture(tiles, of, colour, white, g, sheet, tips=None):
+    """Draws the strands of chosen bundles, each on a tile of its own: x across from -1 to 1, y from the root, 0 to 1, and how far it is dyed. tips: with which colour."""
     H, W = sheet.shape[:2]
     w = W // TILES
     rows = np.arange(H)
     pale = np.array((.72, .70, .66))
-    for nth, (tile, (x, y, half)) in enumerate(zip(tiles, of)):
+    for nth, (tile, (x, y, half, dyed)) in enumerate(zip(tiles, of)):
         light = np.interp(nth / max(len(of) - 1, 1), (0, .45, 1), (1.25, 1., .55))    # the full ones lie underneath, where it is dark
         for i in g.permutation(len(x)):
             down = y[i] - max(y[i][0], 0) * .9 * np.clip(1 - y[i] / .5, 0, 1)    # all start near the top, or a parting is bare
@@ -122,7 +122,10 @@ def picture(tiles, of, colour, white, g, sheet):
             steep = np.sqrt(1 + np.clip(np.gradient(c), -4, 4) ** 2)
             left = (len(ok) - np.arange(len(ok))) / len(ok)
             thick = .78 * np.interp(left, (0, .35), (.45, 1)) * steep * g.uniform(.8, 1.25)
-            tone = (pale if g.random() < white else colour * g.uniform(.94, 1.07, 3)) * g.uniform(.45, 1.5) * light
+            tone = pale if g.random() < white else colour * g.uniform(.94, 1.07, 3)
+            if tips is not None:
+                tone = tone + (np.asarray(tips) - tone) * np.interp(ok, yy + np.arange(len(yy)) * 1e-6, dyed[i])[:, None]
+            tone = tone * g.uniform(.45, 1.5) * light
             shade = (.42 + .58 * np.clip(np.arange(len(ok)) / (.20 * H), 0, 1))[:, None] * tone
             for dx in range(-3, 4):
                 xi = np.floor(c).astype(int) + dx
@@ -258,10 +261,13 @@ def main(out, who, head, room, grown, want, about):
     first, meshes = 0, {}
     for k, (X, more, st) in parts.items():
         g = np.random.default_rng(5)
+        dyed = more.get("dyed", np.zeros(X.shape[:2]))
         if "joint" in more:    # tied hair turns at the knot, where no strip can follow: one lot of strips over the skull, one for the tail
             n, j = more["joint"]
             half = g.random(n) < .6
-            X = np.concatenate([grow.even(X[:n][half][:, :j + 1], 24), grow.even(X[:n][~half][:, j - 1:], 24)])
+            with_dye = np.concatenate([X, dyed[..., None] * 1e-7], 2)    # as a fourth coordinate too small to count
+            X = np.concatenate([grow.even(with_dye[:n][half][:, :j + 1], 24), grow.even(with_dye[:n][~half][:, j - 1:], 24)])
+            X, dyed = X[..., :3], X[..., 3] * 1e7
         many, pieces, tuft = PLAN[st["way"]]
         tiles = (12 if k == "hair" else 4) if len(parts) > 1 else TILES
         if st.get("only"):
@@ -270,20 +276,32 @@ def main(out, who, head, room, grown, want, about):
         if tuft:
             tiles -= 4
             more_ = tufts(X, st, room, tuft, np.arange(4) + first + tiles, dye(want[k]["melanin"], want[k]["redness"]), want[k]["white"], g, sheet)
-        mid, side, face, half, at, x, y, count, length = strips(X, st, room, many, pieces, g)
+        mid, side, face, half, at, x, y, count, length, on = strips(X, st, room, many, pieces, g)
+        dyed = dyed[on]
         n = len(mid)
         # the pictures come from full bundles; the sparse ones wear one of the thinner ones
         order = np.argsort(count / half.mean(1))
         order = order[length[order] > .5 * np.median(length)]
         chosen = order[(np.linspace(.25, .97, tiles) * (len(order) - 1)).astype(int)]
-        picture(range(first, first + tiles), [(x[at == c], y[at == c], half[c]) for c in chosen], dye(want[k]["melanin"], want[k]["redness"]), want[k]["white"], g, sheet)
+        red = np.bincount(at, dyed.mean(1), n) / count    # how far each strip is dyed
+        plain, some = order[red[order] < .06], order[red[order] >= .06]
+        apart = min(len(plain), len(some)) >= tiles    # some locks are dyed and others are not: each kind has pictures of its own
+        if apart:
+            many_plain = tiles // 2
+            some = some[np.argsort(red[some])]
+            chosen = np.concatenate([plain[(np.linspace(.25, .97, many_plain) * (len(plain) - 1)).astype(int)], some[(np.linspace(.04, .97, tiles - many_plain) * (len(some) - 1)).astype(int)]])
+        shades = red[chosen]
+        picture(range(first, first + tiles), [(x[at == c], y[at == c], half[c], dyed[at == c]) for c in chosen], dye(want[k]["melanin"], want[k]["redness"]), want[k]["white"], g, sheet, want[k].get("tips"))
         whole = length > (.22 if st["way"] in ("fall", "knot") else 0) * np.median(length)    # the short hairs at the edge are left to the painted scalp
-        mid, side, face, half, count, length = (a[whole] for a in (mid, side, face, half, count, length))
+        mid, side, face, half, count, length, red = (a[whole] for a in (mid, side, face, half, count, length, red))
         n = len(mid)
         rank = np.argsort(np.argsort(count / half.mean(1))) / n
         high = room.at(mid[:, mid.shape[1] // 3])[0]
         inner = 1 - np.argsort(np.argsort(high)) / n
-        wear = np.clip((.35 * rank + .65 * inner) * tiles + g.normal(0, 1.8, n), 0, tiles - 1).astype(int) + first
+        wear = np.clip((.35 * rank + .65 * inner) * tiles + g.normal(0, 1.8, n), 0, tiles - 1).astype(int)
+        if apart:
+            wear = np.where(red < .06, wear * many_plain // tiles, many_plain + np.argmin(np.abs(red[:, None] - shades[None, many_plain:]) + g.uniform(0, .04, (n, tiles - many_plain)), 1))
+        wear = wear + first
         meshes[k] = mesh(k, mid, side, face, half, pieces, wear, g.random(n) < .5, more_)
         about[k]["cards"] = meshes[k][1]
         first += tiles + (4 if tuft else 0)

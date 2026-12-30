@@ -1,0 +1,4 @@
+name lace_boots
+diffuseTexture lace_boots_colour.png
+normalmapTexture lace_boots_normal.png
+masksTexture lace_boots_masks.png
