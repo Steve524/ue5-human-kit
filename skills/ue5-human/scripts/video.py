@@ -22,9 +22,9 @@ WIDTH, LIMIT = 480, 5_000_000    # of a GIF: pixels across, bytes
 LASTS = 6                        # seconds an mp4 goes on at least: unlike a GIF it does not start over by itself
 
 
-def join(blender, patterns, mp4=None, gif=None, fps=FPS, width=WIDTH, limit=LIMIT):
+def join(blender, patterns, mp4=None, gif=None, fps=FPS, width=WIDTH, limit=LIMIT, sound=None):
     """One film of all of them side by side. Give clips of one animation, or their loops will not meet."""
-    said = dict(patterns=[os.path.abspath(p) for p in patterns], mp4=mp4 and os.path.abspath(mp4), gif=gif and os.path.abspath(gif), fps=fps, width=width, limit=limit)
+    said = dict(patterns=[os.path.abspath(p) for p in patterns], mp4=mp4 and os.path.abspath(mp4), gif=gif and os.path.abspath(gif), fps=fps, width=width, limit=limit, sound=sound and os.path.abspath(sound))
     for out in (mp4, gif):
         if out:
             os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
@@ -45,8 +45,8 @@ def inside(blender, said, makes=()):
     return [line for line in ran.stdout.splitlines() if line.startswith("FILM ")]
 
 
-def film(blender, folder, to=None):
-    with open(os.path.join(folder, "film.json"), encoding="utf-8") as f:
+def film(blender, folder, to=None, shots="film.json"):
+    with open(os.path.join(folder, shots), encoding="utf-8") as f:
         shot = json.load(f)
     inside(blender, dict(close=[[os.path.abspath(os.path.join(folder, p)) for p in pair] for c in shot["clips"].values() for pair in zip(c["views"], c["leads"])]))
     with ThreadPoolExecutor(4) as several:    # each in a Blender of its own
@@ -54,7 +54,7 @@ def film(blender, folder, to=None):
         for name, clip in shot["clips"].items():
             for kind in ("mp4", "gif"):
                 out = os.path.join(to or folder, f"{shot['who']}_{name}.{kind}")
-                jobs.append(several.submit(join, blender, [os.path.join(folder, v) for v in clip["views"]], fps=shot["fps"], **{kind: out}))
+                jobs.append(several.submit(join, blender, [os.path.join(folder, v) for v in clip["views"]], fps=shot["fps"], sound=clip.get("sound") and os.path.join(folder, clip["sound"]), **{kind: out}))
         return [line for j in jobs for line in j.result()]
 
 
@@ -96,12 +96,12 @@ def read(path):
     return a
 
 
-def write_mp4(clips, path, fps):
+def write_mp4(clips, path, fps, sound=None):
     """Blender's own video editor, with the pictures side by side on it."""
     import bpy
     sizes = [read(c[0]).shape for c in clips]
     long = max(map(len, clips))
-    total = long * max(1, math.ceil(LASTS * fps / long))
+    total = long if sound else long * max(1, math.ceil(LASTS * fps / long))
     scene = bpy.context.scene
     r = scene.render
     r.resolution_x, r.resolution_y, r.resolution_percentage = sum(s[1] for s in sizes) // 2 * 2, max(s[0] for s in sizes) // 2 * 2, 100
@@ -122,7 +122,10 @@ def write_mp4(clips, path, fps):
         r.image_settings.media_type = "VIDEO"
     r.image_settings.file_format = "FFMPEG"
     f = r.ffmpeg
-    f.format, f.codec, f.constant_rate_factor, f.ffmpeg_preset, f.gopsize, f.audio_codec = "MPEG4", "H264", "HIGH", "GOOD", fps, "NONE"
+    f.format, f.codec, f.constant_rate_factor, f.ffmpeg_preset, f.gopsize, f.audio_codec = "MPEG4", "H264", "HIGH", "GOOD", fps, "AAC" if sound else "NONE"
+    if sound:
+        strips.new_sound("sound", sound, len(clips) + 1, 1)
+        f.audio_bitrate = 160
     r.filepath, r.use_file_extension = path, False
     bpy.ops.render.render(animation=True)
     print(f"FILM {path}: {r.resolution_x} x {r.resolution_y}, {total} frames, {os.path.getsize(path) / 1e6:.1f} MB")
@@ -275,7 +278,7 @@ def main():
         if said.get("gif"):
             write_gif(clips, said["gif"], said["fps"], said["width"], said["limit"])
         if said.get("mp4"):
-            write_mp4(clips, said["mp4"], said["fps"])
+            write_mp4(clips, said["mp4"], said["fps"], said.get("sound"))
         return
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("pictures", nargs="*")
@@ -284,12 +287,13 @@ def main():
     a.add_argument("--gif")
     a.add_argument("--film")
     a.add_argument("--to")
+    a.add_argument("--shots", default="film.json", help="another list of clips than film.json")
     a.add_argument("--fps", type=int, default=FPS)
     a.add_argument("--width", type=int, default=WIDTH)
     o = a.parse_args()
     if not o.film and not (o.pictures and (o.mp4 or o.gif)):
         a.error("name --film, or pictures and --mp4 or --gif")
-    print(*(film(o.blender, o.film, o.to) if o.film else join(o.blender, o.pictures, o.mp4, o.gif, o.fps, o.width)), sep="\n")
+    print(*(film(o.blender, o.film, o.to, o.shots) if o.film else join(o.blender, o.pictures, o.mp4, o.gif, o.fps, o.width)), sep="\n")
 
 
 if __name__ == "__main__":

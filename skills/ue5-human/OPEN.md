@@ -56,7 +56,7 @@ pictures = dict(front="pictures/ada_front.png", three="pictures/ada_three.png", 
 
 ## The face in Unreal
 
-The mesh of `BP_<who>` carries 53 morph targets with ARKit's names, left and right apart (`eyeBlink_L`, `jawOpen`, `mouthSmile_R` ...). Whatever drives such names, such as Live Link Face, can drive them; the kit itself brings no lip sync.
+The mesh of `BP_<who>` carries 53 morph targets with ARKit's names, left and right apart (`eyeBlink_L`, `jawOpen`, `mouthSmile_R` ...). Whatever drives such names, such as Live Link Face, can drive them. For a recording, use `human.py say`: see [SKILL.md](SKILL.md). People made before this came need `check` and `import` once more: until then no animation could move their faces.
 
 ## Limits
 

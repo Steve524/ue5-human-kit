@@ -60,6 +60,10 @@ Edit their file, then steps 5 to 9. When the user has approved a look, copy the 
 
 ## Layers
 
+## Make them speak
+
+`human.py say <who> <sound file> --text "what is said in it"` lets somebody who is in the project speak a recording of one voice. It puts two files into `/Game/Humans/<who>`: the sound `S_<who>_<name>` and the animation `A_<who>_<name>`, for the part Body of an open person (who stands in the mannequin's idle meanwhile) or the part Face of a MetaHuman (whose body goes on with whatever it does). Start both at once. A film with the sound comes to `humans/<who>/says`: look at it with the sound on before you show it. `--text` makes the mouth fit better and is for English; for another language say `--language other`. The first time it fetches Rhubarb Lip Sync (about 90 MB); nothing leaves the computer.
+
 In Unreal the person is one blueprint, `/Game/Humans/<who>/BP_<who>`, and body, hair, clothes and each accessory are parts of it that can be shown, hidden or swapped alone; at `light` the clothes stay on, because the skin under them is gone. With `shirt`, `trousers` and `shoes` all `None` the body stands in plain underwear.
 
 ## Limits

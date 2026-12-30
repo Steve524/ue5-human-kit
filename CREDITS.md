@@ -68,3 +68,8 @@ In glasses and hats (`accessories.jpg`):
 - ladies sunglass1 (Kofi) and male trilby hat (Ruth): by Elvaerwyn, [sunglasses](http://www.makehumancommunity.org/node/1414) and [hat](http://www.makehumancommunity.org/node/1413), CC BY, altered to fit
 - tbm glasses frames 01 (Ruth): by [spamrakuen](http://www.makehumancommunity.org/node/3330), CC0, altered to fit
 - at optical glasses (Nora): by [kwnet_at](http://www.makehumancommunity.org/node/928), CC0, altered to fit
+
+Speaking (`speech.gif`):
+
+- Mila of the open route and Vera, a MetaHuman: as above
+- Which mouth is made when: heard by [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync) by Daniel Wolf, MIT
