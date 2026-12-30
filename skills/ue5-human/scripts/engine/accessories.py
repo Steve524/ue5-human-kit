@@ -1,7 +1,8 @@
-"""Glasses, hats, bags and socks for a MetaHuman: each becomes a mesh of its own on the MetaHuman's bones, to be worn, left off or swapped alone.
+"""Glasses, hats and bags, and a MetaHuman's socks: each becomes a mesh of its own on their bones, to be worn, left off or swapped alone.
 
 person.py imports WARDROBE from here to check names; that needs no Blender. The build does:
-blender -b -P accessories.py -- <assets folder> <out folder> <person file> <bare body of the MetaHuman, .fbx>
+blender -b -P accessories.py -- <assets folder> <out folder> <person file> [<bare body of the MetaHuman, .fbx>]
+Without a bare body it is a person of the open route: body, head and eyes are then read from <who>.fbx and <who>_face.npz, which face.py wrote.
 Writes <who>_<accessory>.fbx and its maps for each one, and <who>_accessories.json, what the materials need to know.
 A bag is hung over the clothes if <who>_outfit.fbx is in the out folder already: run body.py first.
 """
@@ -19,6 +20,7 @@ CLOSE = FLAT + ("Hair_S_Cornrows", "Hair_S_BrushCut", "Hair_M_TwistedBraids", "H
 ROOMY = CLOSE + ("Hair_S_HairLoss", "Hair_S_LowPonytail", "Hair_S_PulledBack", "Hair_M_BobBangs", "Hair_L_Straight", "Hair_L_StraightBangs")
 
 # where: how it is fitted. off: metres a hat stands off the skull, all round. sit: how a hat made to go over hair is brought down to a head: its width and depth times so much, metres up, degrees back, degrees to its left. tris: at most so many. kind and colour: of its main material, see scripts/unreal/meta_accessories.py.
+# Without a pack it is made here, and nobody has to be credited.
 # grey: the picture is made colourless, so that `colour` alone dyes it. split: "clear" or "bright" parts of the picture are other materials, of the kind and colour in `other`.
 WARDROBE = dict(
     glasses=dict(pack="glasses01", piece="spamrakuen_tbm_glasses_frames_01", where="nose", tris=3900, smooth=1, plain=True, lenses=True,
@@ -30,7 +32,7 @@ WARDROBE = dict(
     sunglasses=dict(pack="glasses02", piece="elvs_ladies_sunglass1", where="nose", tris=3900, plain=True, split="clear",
                     kind="metal", colour=(.62, .46, .24), other=("tinted", (.006, .007, .006))),
     beanie=dict(pack="hats03", piece="mindfront_knitted_hat_01", where="skull", tris=3900, smooth=1, thick=.0035, off=.011, grey=True, kind="wool", colour=(.10, .12, .16), hair=CLOSE),
-    cap=dict(pack="hats01", piece="toigo_maga_hat", where="skull", tris=3900, off=.011, sit=(1, 1, .002, 8, 0), grey=True, clean=((.37, .035), (.64, .130), .12), kind="cloth", colour=(.030, .045, .085), hair=ROOMY),
+    cap=dict(where="skull", tris=3900, off=.011, sit=(1, 1, .002, 4, 0), thick=.0018, kind="cloth", colour=(.030, .045, .085), hair=ROOMY),
     flat_cap=dict(pack="hats03", piece="elvs_male_flat_cap1", where="skull", tris=3900, off=.011, sit=(.90, .90, -.003, 5, -13), kind="wool", colour=(.55, .50, .44), hair=ROOMY),
     trilby=dict(pack="hats03", piece="elvs_male_trilby_hat", where="skull", tris=3900, off=.011, sit=(.84, .84, -.026, 9, 0), grey=True, kind="felt", colour=(.115, .080, .055), hair=ROOMY),
     shoulder_bag=dict(pack="equipment03", piece="punkduck_handbag01", where="hip", tris=7900, split="bright", kind="leather", colour=(2.6, 1.15, .55), other=("metal", (.62, .58, .50))),
@@ -40,7 +42,7 @@ MADE = dict(socks=dict(where="leg", kind="cloth"))    # made here, from their ow
 
 def packs(names):
     """(pack, piece) of each: what to download and whom to credit."""
-    return [(WARDROBE[n]["pack"], WARDROBE[n]["piece"]) for n in names if n in WARDROBE]
+    return [(WARDROBE[n]["pack"], WARDROBE[n]["piece"]) for n in names if "pack" in WARDROBE.get(n, ())]
 
 
 def chosen(path):
@@ -58,7 +60,7 @@ def chosen(path):
     for where, what in (("nose", "pair of glasses"), ("skull", "hat")):
         if sum(WARDROBE[n]["where"] == where for n in names) > 1:
             raise SystemExit(f"STOP: accessories: one {what} at a time")
-    if said.get("socks"):
+    if said.get("socks") and "preset" in said:    # on the open route they are part of the clothes
         MADE["socks"].update(high=said["socks"], colour=tuple(said.get("socks_colour", (.6, .6, .58))))
         names.append("socks")
     return names
@@ -76,7 +78,7 @@ if __name__ == "__main__":
     import wear
     from mesh import alone, export, limit, part, pieces, places, put
 
-    FOLDER, OUT, FILE, BARE = sys.argv[sys.argv.index("--") + 1:]
+    FOLDER, OUT, FILE, *BARE = sys.argv[sys.argv.index("--") + 1:]
     SKIN = .0010    # metres that glasses stay off the skin
     turned = lambda p: np.stack([p[:, 0], -p[:, 2], p[:, 1]], 1) / 10    # MakeHuman's decimetres, Y up, to metres, Z up, facing -Y
 
@@ -216,14 +218,6 @@ def keep_picture(a, name):
     return name
 
 
-def cleaned(a, box):
-    """Paints over what is written on a thing, with its own cloth from a little further up."""
-    (x0, y0), (x1, y1), up = box
-    h, w = a.shape[:2]
-    a[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = a[int((y0 + up) * h):int((y0 + up) * h) + int(y1 * h) - int(y0 * h), int(x0 * w):int(x1 * w)]
-    return a
-
-
 def greyed(a):
     g = a[..., :3].max(2)
     g = g / max(np.percentile(g, 60), .02) * .72
@@ -284,6 +278,77 @@ def hat(o, what, here, there, skin):
     print("ACCESSORY room for hair, in mm:", {k: [round(float(np.percentile(v, q)), 1) for q in (5, 50)] for k, v in room.items() if v})
     print("ACCESSORY the skull comes through it by at most", round(float(lacking(p).max() * 1000), 1), "mm of what was asked")
     put(o, p)
+
+
+def cap(at, round_=60, up=14, wide=26, deep=8):
+    """A baseball cap round a skull, six panels and a peak. The picture has the panels in its lower part and the peak above. hat() then puts it on."""
+    tall, half = at["top"] - at["eye"], (at["back"] - at["front"]) / 2
+    middle, low = (at["back"] + at["front"]) / 2, at["eye"] + .33 * tall
+    grown = .015 if BARE else .008    # room for Epic's hair, which stays as it stands; hair.py presses its own down
+
+    def crown(a, t):
+        """a: round the head from the forehead, t: from the band (0) to the button (1)."""
+        ahead = max(0, math.cos(a))
+        edge = low - .040 * (1 - math.cos(a)) / 2
+        lean = math.cos(t * math.pi / 2) ** (.86 - .30 * ahead ** 2)    # the front panels stand up
+        return ((at["wide"] + grown) * math.sin(a) * lean, middle - (half + grown) * math.cos(a) * lean, edge + (at["top"] + grown - edge) * math.sin(t * math.pi / 2) ** .92)
+
+    def peak(u, v):
+        a = u * 1.05
+        x, y, z = crown(a, 0)
+        out = v * (1 - abs(u) ** 2.6) ** .55    # nothing at its corners, so that it runs into the band
+        return x * (1 - .05 * out), y - .074 * out, z + .001 - out * (.007 + .030 * u * u)
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.verify()
+
+    def sheet(rows, places_, closed):
+        v = [[bm.verts.new(x) for x in r] for r in rows]
+        for i in range(len(v) - 1):
+            many = len(v[i])
+            for j in range(many if closed else many - 1):
+                k = (j + 1) % many
+                f = bm.faces.new((v[i][j], v[i][k], v[i + 1][k], v[i + 1][j]))
+                for l, (a, b) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))):
+                    l[uv].uv = places_(a, b)
+        return v
+    dome = sheet([[crown(math.tau * j / round_, i / up * .985) for j in range(round_)] for i in range(up + 1)], lambda a, b: (b / round_, .60 * a / up), True)
+    f = bm.faces.new(dome[-1])
+    for l in f.loops:
+        l[uv].uv = (.5, .59)
+    sheet([[peak(2 * j / wide - 1, i / deep) for j in range(wide + 1)] for i in range(deep + 1)], lambda a, b: (b / wide, .64 + .34 * a / deep), False)
+    top = np.array(crown(0, 1)) * (0, 0, 1) + (0, middle, .0005)
+    sheet([[tuple(top + (.008 * math.cos(q) * math.sin(math.tau * j / 14), .008 * math.cos(q) * math.cos(math.tau * j / 14), .0045 * math.sin(q))) for j in range(14)] for q in (0, .6, 1.1, 1.45)], lambda a, b: (.5 + .01 * b / 14, .55 + .01 * a), True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if sum(f.normal.dot(f.calc_center_median() - Vector((0, middle, low))) for f in dome[2][0].link_faces) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    m = bpy.data.meshes.new("cap")
+    bm.to_mesh(m)
+    bm.free()
+    o = bpy.data.objects.new("cap", m)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def panels(name, size=1024):
+    """The cap's picture: twill, a seam between every two panels with stitches beside it, and rows of stitches on the peak."""
+    y, x = (np.mgrid[:size, :size] + .5) / size
+    twill = np.sin((x * 3 + y) * size / 4 * math.tau / 2)
+    high = .12 * twill
+    dark = np.ones((size, size))
+    dome = y < .62
+    seam = np.where(dome, np.abs(x * 6 - np.round(x * 6)) / 6, 1)    # one of them in the middle of the forehead
+    high -= 1.5 * np.exp(-(seam / .0016) ** 2)
+    dark -= .35 * np.exp(-(seam / .0016) ** 2)
+    dashes = lambda t: (np.sin(t * size / 9 * math.tau / 2) > -.35).astype(float)
+    row = np.exp(-((seam - .0062) / .0011) ** 2) * dashes(y)
+    band = np.where(dome, np.exp(-((y - .055) / .0016) ** 2) * dashes(x * 2), 0)
+    rows = np.where(y > .64, sum(np.exp(-((y - .64 - .34 * k) / .0018) ** 2) for k in (.18, .34, .50, .66, .82, .95)) * dashes(x), 0)
+    stitch = np.clip(row + band + rows, 0, 1)
+    high += .9 * stitch
+    dark = dark * (1 + .16 * stitch) * (1 + .035 * twill)
+    n = np.stack([np.roll(high, 1, 1) - np.roll(high, -1, 1), np.roll(high, 1, 0) - np.roll(high, -1, 0), np.full((size, size), 1.6)], 2)
+    n = n / np.linalg.norm(n, axis=2, keepdims=True) * .5 + .5
+    return dict(colour=keep_picture(np.repeat(np.clip(.72 * dark, 0, 1)[..., None], 3, 2), name + "_colour"), normal=keep_picture(n, name + "_normal"))
 
 
 def glasses(o, what, here_eyes, eyes, body, skin):
@@ -595,14 +660,32 @@ def finish(o, what, maps, name):
     if other.any():
         out["other"] = dict(kind=what["other"][0], colour=what["other"][1], maps={})
     if not what.get("plain"):
-        if "clean" in what:
-            a = cleaned(a, what["clean"])
         if what.get("grey"):
             a = greyed(a)
         out["main"]["maps"]["colour"] = keep_picture(a, name + "_colour")
         if "normalmap" in maps:
             out["main"]["maps"]["normal"] = keep_picture(picture(maps["normalmap"]), name + "_normal")
     return out
+
+
+def eyes_of(body):
+    """The middle of each eye of a MetaHuman: a ball of its own, some 28 mm across, to one side of the middle."""
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    balls = [np.array([v.co for v in i]) for i in pieces(bm) if len(i) > 200]
+    bm.free()
+    balls = [b.mean(0) for b in balls if (.02 < np.ptp(b, 0)).all() and (np.ptp(b, 0) < .036).all() and abs(b[:, 0].mean()) > .02]
+    if len(balls) != 2:
+        raise SystemExit(f"STOP: found {len(balls)} eyes in {BARE[0]}")
+    return np.array(sorted(balls, key=lambda b: -b[0]))
+
+
+def open_eyes(path):
+    """The same of an open head, whose points are the same on everybody."""
+    head = np.load(path)
+    on = np.unique(head["F"][head["part"] == [str(n) for n in head["names"]].index("eye")])
+    p = head["P"][on[on >= 0]].astype(float)
+    return np.array([(q.max(0) + q.min(0)) / 2 for q in (p[p[:, 0] > 0], p[p[:, 0] < 0])])
 
 
 def main():
@@ -623,20 +706,12 @@ def main():
             bpy.data.objects.remove(x)
 
     class Bare:
-        body, rig = metahuman.bring(BARE)
+        body, rig = metahuman.bring(BARE[0] if BARE else os.path.join(OUT, who + ".fbx"))
     s = Bare()
     s.rest = places(s.body).astype(float)
     s.w, s.names = wear.pulls(s.body)
     head = s.w[:, s.names.index("head")] > .5
-    bm = bmesh.new()
-    bm.from_mesh(s.body.data)
-    balls = [np.array([v.co for v in i]) for i in pieces(bm) if len(i) > 200]
-    bm.free()
-    # An eye is a ball of its own, some 28 mm across, to one side of the middle.
-    balls = [b.mean(0) for b in balls if (.02 < np.ptp(b, 0)).all() and (np.ptp(b, 0) < .036).all() and abs(b[:, 0].mean()) > .02]
-    if len(balls) != 2:
-        raise SystemExit(f"STOP: found {len(balls)} eyes in {BARE}")
-    eyes = np.array(sorted(balls, key=lambda b: -b[0]))
+    eyes = eyes_of(s.body) if BARE else open_eyes(os.path.join(OUT, who + "_face.npz"))
     base, flesh, here_eyes = base_body()
     here, there = skull(flesh, here_eyes), skull(s.rest[head], eyes)
     print("ACCESSORY MakeHuman's skull", {k: round(float(v), 3) for k, v in here.items()}, "this one", {k: round(float(v), 3) for k, v in there.items()})
@@ -646,17 +721,18 @@ def main():
         what = WARDROBE.get(n) or MADE[n]
         print("ACCESSORY", n)
         name = f"{who}_{n}"
-        o, maps = (sock(s, what, shoes, boots), None) if what["where"] == "leg" else piece(what, base)
+        o, maps = (sock(s, what, shoes, boots), None) if what["where"] == "leg" else piece(what, base) if "pack" in what else (cap(there), None)
         o.name = o.data.name = name
         w = None
-        if what["where"] == "skull":
-            hat(o, what, here, there, skin)
-        elif what["where"] == "leg":
-            w = wear.pulls(o)[0]
-            o.vertex_groups.clear()
+        if not maps:    # made here: one material, and finish() does not see it
             o.data.materials.clear()
             o.data.materials.append(bpy.data.materials.get("main") or bpy.data.materials.new("main"))
             o.data.polygons.foreach_set("material_index", [0] * len(o.data.polygons))
+        if what["where"] == "skull":
+            hat(o, what, here if maps else there, there, skin)
+        elif what["where"] == "leg":
+            w = wear.pulls(o)[0]
+            o.vertex_groups.clear()
         elif what["where"] == "nose":
             glasses(o, what, here_eyes, eyes, s.rest[head], skin)
         else:
@@ -677,7 +753,7 @@ def main():
                     modified(o, "DECIMATE", ratio=what["tris"] / count(o) * .985)
             w = np.zeros((len(o.data.vertices), len(s.names)), np.float32)
             w[:, s.names.index("head")] = 1    # the face hangs on bones under it, but a stiff thing goes with the head alone
-        said[n] = dict(slots=finish(o, what, maps, name) if maps else dict(main=dict(kind=what["kind"], colour=what["colour"], maps=ribbed(name))), where=what["where"], hair=what.get("hair", ()))
+        said[n] = dict(slots=finish(o, what, maps, name) if maps else dict(main=dict(kind=what["kind"], colour=what["colour"], maps=(ribbed if what["where"] == "leg" else panels)(name))), where=what["where"], hair=what.get("hair", ()))
         o.data.shade_smooth()
         if what["where"] != "leg":
             o.data.set_sharp_from_angle(angle=math.radians(50))

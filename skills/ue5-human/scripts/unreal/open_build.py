@@ -577,17 +577,18 @@ def files():
     return sorted(seen)
 
 
-def cleared():
+def cleared(accessories):
     """Takes the last build of this person away: a mesh that is imported over another is built five times as slowly, and hair stays bound to the old one."""
-    for name in (f"BP_{WHO}", *(f"{WHO}_{p}{x}" for p in HAIRY for x in ("_Binding", "", "_cards")), WHO, f"{WHO}_outfit", f"{WHO}_whole"):
+    for name in (f"BP_{WHO}", *(f"{WHO}_{p}{x}" for p in HAIRY for x in ("_Binding", "", "_cards")), WHO, f"{WHO}_outfit", f"{WHO}_whole", *(f"{WHO}_{a}" for a in accessories)):
         if lib.does_asset_exist(f"{HOME}/{name}"):
             lib.delete_asset(f"{HOME}/{name}")
 
 
 def main():
-    cleared()
     with open(f"{FROM}/{WHO}_said.json", encoding="utf-8") as f:
         said = json.load(f)
+    accessories = said.get("accessories") or []
+    cleared(accessories)
     hair = {}
     if there(f"{WHO}_hair.json"):
         with open(f"{FROM}/{WHO}_hair.json", encoding="utf-8") as f:
@@ -601,10 +602,7 @@ def main():
     meshes = dict(Body=mesh(f"{WHO}_whole" if whole else WHO, wears, True))
     if dressed and not whole:
         meshes["Outfit"] = mesh(f"{WHO}_outfit", wears, False)
-    accessories = said.get("person", said).get("accessories")
-    if accessories and not SCRIPTS:
-        say("this Unreal is older than 5.9: no accessories")
-    elif accessories:
+    if accessories:
         import meta_accessories
         for n, m in meta_accessories.bring(WHO, dict(accessories=accessories), FROM, need(lib.load_asset(MANNEQUIN + "/Meshes/SK_Mannequin"), "no mannequin")).items():
             meshes[n.capitalize()] = m

@@ -9,7 +9,7 @@ import numpy as np
 
 import bake
 import person
-from hair import BEARDS, BROWS, MARKS, STYLES, wanted
+from hair import BEARDS, BROWS, MARKS, PRESSED, STYLES, wanted
 from mesh import nearest, places, triangles
 from paint import load
 from raster import noise, sample
@@ -801,10 +801,12 @@ def alembic(path, part, X, more, head, dyed=None, lying=None):
 def main(given):
     _, out, path = given
     began = time.time()
-    who, said, man = chosen(path)
+    who, said, man, hat = chosen(path)
     want = wanted(said, man)
     head = Head(os.path.join(out, who + "_face.npz"))
     style = STYLES[want["hair"]["style"]] if want["hair"] else {}
+    if hat and style:
+        style = dict(style, lift=min(style["lift"], PRESSED / max(want["hair"]["volume"], .01)))
     long = style.get("rests")    # it reaches the shoulders, or lies on them
     deep = {"drawn": 20, "fall": style.get("cut", 0) + 10, "knot": style.get("tail", 0) + 4}.get(style.get("way"), 12)
     floor = head.P[CHIN][2] - deep * head.cm * (want["hair"]["length"] if want["hair"] else 1)
@@ -822,7 +824,7 @@ def main(given):
             continue
         face = os.path.join(out, who + "_face_colour.png")
         more = dict(picture=load(face)[..., :3]) if part == "brows" and os.path.exists(face) else {}
-        X, more = grow(head, room, table[want[part]["style"]], want[part], np.random.default_rng((zlib.crc32(who.encode()), i)), **more)    # no two people have the same locks
+        X, more = grow(head, room, style if part == "hair" else table[want[part]["style"]], want[part], np.random.default_rng((zlib.crc32(who.encode()), i)), **more)    # no two people have the same locks
         if not np.isfinite(X).all():
             raise SystemExit(f"STOP: {part} has strands that lead nowhere")
         room.map = room.all if table[want[part]["style"]].get("way") in ("fall", "knot", "drawn") else room.skin    # between neck and collar is not inside
@@ -843,8 +845,9 @@ def main(given):
 
 
 def chosen(path):
-    """Their name, what the person file says of hair, and whether they are a man. The file is Python and runs as code."""
+    """Their name, what the person file says of hair, whether they are a man, and whether they wear a hat. The file is Python and runs as code."""
     said = {"np": np, "EYES": person.EYES}
     with open(path, encoding="utf-8") as f:
         exec(compile(f.read(), path, "exec"), said)
-    return os.path.splitext(os.path.basename(path))[0], said.get("hair") or {}, (said.get("body") or {}).get("gender", 0) >= .5
+    hat = any(person.wardrobe().get(a, {}).get("where") == "skull" for a in said.get("accessories") or ())
+    return os.path.splitext(os.path.basename(path))[0], said.get("hair") or {}, (said.get("body") or {}).get("gender", 0) >= .5, hat

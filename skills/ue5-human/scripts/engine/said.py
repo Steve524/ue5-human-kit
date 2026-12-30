@@ -20,5 +20,8 @@ out = {k: spec[k] for k in ("source", "preset", "grooms", "person") if k in spec
 with open(to, "w", encoding="utf-8") as f:
     if "face" in spec:
         out["open"] = {k: spec[k] for k in ("face", "eyes", "complexion", "hair")}
+        if spec["accessories"]:
+            out["accessories"] = spec["accessories"]
+            out["hat"] = any(person.wardrobe()[a]["where"] == "skull" for a in spec["accessories"])
     out["pictures"] = spec["pictures"]
     json.dump(dict(out, packs=person.packs(spec), body_is={k: v for k, v in spec.items() if k not in APART}), f, indent=1)
