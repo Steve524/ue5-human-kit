@@ -21,7 +21,7 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 ## Defaults
 
 - **Match the references.** Approved drawings are the target, and the aim is a nearly identical result. Keep every distinctive feature, and go ahead without asking whether a close likeness is meant.
-- **No triangle limit.** Use what the visible detail needs, and report counts for information only. `light` is for crowds the user asks for.
+- **Detail within the limit.** Use what the visible detail needs, up to what `check` allows: 150,000 triangles for a dressed person without the hair, 40,000 with `light`, which is for crowds the user asks for. The fitting workshop has no limit; report its count.
 - **Resolve routine choices yourself.** Ask only when conflicting or missing information changes the result. If something technical prevents a match, name it briefly and get as close as possible.
 
 ## Fit an approved turnaround
