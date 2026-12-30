@@ -473,6 +473,37 @@ class Pictured:
         return blur(paint.to_light(a) / np.maximum(self.skin, 1e-3), max(1, int(.012 * np.linalg.norm(at[10] - at[152])))).astype(np.float32)
 
 
+class Ready:
+    """A face that is finished, from the folder heads: where every point of the kit's head lies on it, its paint on the kit's own sheets, and its eyes."""
+
+    def __init__(self, name):
+        with np.load(os.path.join(person.HEADS, name + ".npz")) as f:
+            d = {k: f[k] for k in f.files}
+        self.skin, self.whole, self.R, self.s, self.eyes = d["skin"].astype(float), d["whole"].astype(float), d["R"].astype(float), float(d["size"]), d["eyes"].astype(float)
+        self.sheets = [np.concatenate([paint.to_light(a[..., :3] / np.float32(255)), a[..., 3:] / np.float32(255)], 2) for a in (d["face"], d["back"])]
+        self.iris, self.tone, self.bare = paint.to_light(d["iris"] / np.float32(255)), as_skin(d["tone"].astype(float), SPEC["body"]["race"][1]) * d["tone"], d["bare"].astype(float)
+
+    def shape(self):
+        p = self.whole + bound(V[:SKIN], self.skin - self.whole[:SKIN])
+        for (own, c, r), pupil, eye in zip(balls(p), pupils_of(p), self.eyes):    # eye: the ball's middle and radius, then the middle of the iris
+            k = eye[3] / r
+            p[own] = (p[own] - pupil) * k + (eye[4], eye[1] - (c[1] - pupil[1]) * k, eye[6])
+        p += bound(V[:SKIN], features(p)[:SKIN] * self.s @ self.R.T)
+        with open(os.path.join(OUT, WHO + "_likeness.json"), "w") as f:    # a camera straight before the face, as a portrait is taken
+            json.dump(dict(R=np.eye(3).tolist(), scale=4000., at=[450, 450], far=2.7, middle=[0, EYES[1], EYES[2] - .030], size=[900, 900]), f)
+        return gripped(bitten(p + EYES - pupils_of(p).mean(0))), self.s, self.R
+
+    def over(self, sheet, colour):
+        """Its own paint over what was made up, in the light the materials want."""
+        own = sample(self.sheets[sheet.k], sheet.places)
+        paint_ = own[:, :3] / self.bare
+        dark = np.maximum(grey(paint_ * self.bare) / grey(self.bare), 1e-3)[:, None]
+        brow = ease(.010, .005, sheet.where["brow"])[:, None] if sheet.k == 0 else 0.
+        some = ease(.12, .40, dark) * (1 - brow)    # Unreal's light makes its own shadows: of the painted ones half stays, and all of a line drawn round the eye and of the brows, which have no hairs over them
+        paint_ = np.maximum(paint_ / dark, 1e-3) ** (1 + .2 * some) * dark ** (1 - .5 * some + .6 * brow)    # and rouge and lips get a little more colour, which the sun takes away
+        return colour + (paint_ * self.tone * TONE["light"] - colour) * own[:, 3:]
+
+
 def as_pictured(like):
     """The finished shape of somebody who has pictures. Their size cannot be told from one: half of it is what their pupils say, half the plain head's."""
     s = 2 * LOOK["apart"] / math.sqrt(np.linalg.norm(np.subtract(*pupils_of(like.shape))) * np.linalg.norm(np.subtract(*pupils_of(V))))
@@ -927,7 +958,7 @@ def surveyed(plain, src):
         if k == 0:
             src.tone = np.median(rgb[fit], 0)
             tone = src.like.paint if src.like else src.tone
-            src.gain = as_skin(tone, SPEC["body"]["race"][1]) * tone / src.tone
+            src.gain = src.ready.tone / src.tone if src.ready else as_skin(tone, SPEC["body"]["race"][1]) * tone / src.tone
             low = fit & (sheet.home[:, 2] < 0) & (sheet.home[:, 1] > -.10)
             src.jaw = np.median(rgb[low if low.sum() > 1000 else fit], 0)
         w = sure * (1 - meant)
@@ -1027,10 +1058,14 @@ def tile(k, plain, src, size, body_at, hollow, p):
     rough = np.where(where["lips"] > 0, rough + where["lips"] * (np.minimum(rough, .40 + .10 * fine) - rough), rough)    # never dry
     rough = rough - .22 * ease(.0016, .0004, where["eye"])    # the wet edge of the lids
     rough = rough * (1 - share[:, 0]) + .56 * share[:, 0]
+    if src.ready:
+        rough = np.maximum(rough, .62 * ease(.05, .02, grey(src.ready.over(sheet, done))))    # a line drawn round the eye is dry
     if TONE["freckles"] and k == 0:
         spot = ease(.68, .80, noise(home, .0032, 51, 2)) * ease(.35, .65, sheet.slow(.025, 52, 2)) * np.exp(-((home[:, 2] - .010) / .028) ** 2) * (home[:, 1] < -.04) * TONE["freckles"]
         done = done * (1 - spot[:, None] * np.array((.22, .40, .50)))
     done = done * sheet.more[:, 11:14]
+    if src.ready:
+        done = src.ready.over(sheet, done)
     done = done * (1 - share) + theirs * (1 + grain * .6) * share
     nostril = ease(.10, .40, sheet.more[:, 7]) * np.exp(-(((np.abs(home[:, 0]) - .0068) / .0065) ** 2 + ((home[:, 1] + .110) / .012) ** 2 + ((home[:, 2] + .0085) / .0065) ** 2)) if k == 0 else 0 * deep
     deep = np.maximum(deep, np.clip(1.5 * nostril, 0, 1))    # the sun shines into it, and its wall glowed
@@ -1298,7 +1333,7 @@ def made_up(sheet, src, done):
     return done
 
 
-def paint_eye(size=1024, wide=1., colour=None):
+def paint_eye(size=1024, wide=1., colour=None, own=None):
     """One sheet for both eyes: white with veins, an iris with threads, a pupil. Measured on the plain head, in millimetres from the middle of the pupil. wide: how much larger than an ordinary one the iris is."""
     f = np.nonzero(SLOT == SLOTS.index("eye"))[0]
     f = f[V[F[f][:, 0], 0] > 0]
@@ -1321,6 +1356,10 @@ def paint_eye(size=1024, wide=1., colour=None):
     white = white * (1 - veins[..., None] * np.array((.10, .42, .42)))
     rim = ease(5.65, 6.45, r + .12 * threads[..., 0])[..., None]
     out = (iris * (1 - rim) + white * rim) * (.02 + .98 * ease(1.75, 2.05, r)[..., None])
+    if own is not None:    # a picture of the front of the eye, as wide as the ball: its iris
+        flat = np.stack([got[..., 0] - mid[0], got[..., 2] - mid[2]], 2) / balls(V)[0][2]
+        seen_there = sample(own[::-1].copy(), np.clip(.5 + .5 * flat.reshape(-1, 2), 0, 1).astype(np.float32)).reshape(size, size, 3)
+        out = out + (seen_there - out) * ease(.455, .41, np.linalg.norm(flat, axis=2))[..., None]
     paint.save(OUT, WHO + "_eye_colour", spread(paint.to_srgb(out.astype(np.float32)), seen, 12))
 
 
@@ -1555,7 +1594,10 @@ def main():
     lying = laid(s * (V + np.tensordot(w, I, 1)) @ R.T + t, src)
     told("the source is measured")
     src.like = Pictured() if "front" in (SPEC["pictures"] or {}) else None
-    if src.like:
+    src.ready = Ready(LOOK["head"]) if "head" in LOOK else None
+    if src.ready:
+        p, s, R = src.ready.shape()
+    elif src.like:
         p, s, R = as_pictured(src.like)
     else:
         like = like_their_body(P, skins) if LOOK["like_body"] else None
@@ -1602,7 +1644,7 @@ def main():
     hollow = np.maximum(hollows(p), hollows(V) * (V[:SKIN, 1] < -.09))    # a small nose is as hollow inside as any
     for k in (0, 1):
         tile(k, plain, src, size if k == 0 else 2048, blend, hollow, p)
-    paint_eye(wide=src.like.iris if src.like else 1., colour=src.like.eyes if src.like and SPEC["eyes"].get("seen") else None)
+    paint_eye(wide=src.like.iris if src.like else 1., colour=src.like.eyes if src.like and SPEC["eyes"].get("seen") else None, own=src.ready.iris if src.ready else None)
     paint_lash()
     paint_mouth()
     paint_shade()

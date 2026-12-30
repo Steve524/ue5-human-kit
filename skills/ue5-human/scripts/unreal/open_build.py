@@ -165,7 +165,7 @@ def profile():
     if not lib.does_asset_exist(path):
         a = tools.create_asset(f"SP_Skin_v{VERSION}", SHARED, unreal.SubsurfaceProfile, unreal.SubsurfaceProfileFactory())
         s = a.get_editor_property("settings")
-        for k, v in dict(enable_burley=False, scatter_radius=.50, subsurface_color=(.40, .34, .30), falloff_color=(1., .76, .66), roughness0=.75, roughness1=1.3, lobe_mix=.85).items():    # the finer way, Burley's, leaves skin grainy; with less green and blue in the falloff every shadow on a face turns crimson
+        for k, v in dict(enable_burley=False, scatter_radius=.25, subsurface_color=(.40, .34, .30), falloff_color=(.90, .90, .88), roughness0=.75, roughness1=1.3, lobe_mix=.85).items():    # the finer way, Burley's, leaves skin grainy; with more red than green and blue in the falloff, or light that goes further, the shadows of eyes, nose and lips turn crimson
             s.set_editor_property(k, unreal.LinearColor(*v, 1) if isinstance(v, tuple) else v)
         a.set_editor_property("settings", s)
         keep(a)

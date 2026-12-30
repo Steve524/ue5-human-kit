@@ -86,7 +86,8 @@ TALLEST = 30    # over the crown: no band lies on more
 SKINS = [f"{age}_{race}_{sex}" for age in ("young", "middleage", "old") for race in ("african", "asian", "caucasian") for sex in ("female", "male")]
 FEATURES = ("nose_width", "nose_length", "nose_bridge", "mouth_width", "lips", "jaw_width", "chin", "cheekbones", "cheeks", "brow", "eye_size", "ears")    # millimetres: more is wider, longer, further out or fuller
 MOST_MM = 8
-IS_FACE = dict(seed=3, own=.35, uneven=.3, like_body=.6, apart=.0317, **dict.fromkeys(FEATURES, 1.5))
+HEADS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "heads")    # faces that are ready: mars.npz is head="mars"
+IS_FACE = dict(head="mars", seed=3, own=.35, uneven=.3, like_body=.6, apart=.0317, **dict.fromkeys(FEATURES, 1.5))
 FACE = dict(seed=None, own=.35, uneven=.3, like_body=.6)
 IS_MARKS = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), hairy=RULE, waste=RULE)
 MARKS = dict(turn=(0, 0, 0), eyes=None)
@@ -196,7 +197,15 @@ def opened(path, said):
     face = said.pop("face")
     if "front" in pictures and isinstance(face, dict) and {"seed", "own", "like_body", "uneven"} & set(face):
         raise Wrong("face: seed, own, like_body and uneven make up a face, but this one comes from pictures. Leave them out; the lengths in millimetres still work")
-    face = filled(face, IS_FACE, dict(FACE, apart=.0322 if man else .0312, **(dict(seed=1) if "front" in pictures else {})), "face")
+    if isinstance(face, dict) and "head" in face:
+        ready = sorted(f[:-4] for f in os.listdir(HEADS) if f.endswith(".npz"))
+        if face["head"] not in ready:
+            raise Wrong(f"face: head = {face['head']!r} is not one of the ready ones. Choose from: {', '.join(ready)}")
+        if "front" in pictures:
+            raise Wrong("face: head is a finished face, and pictures give one too: keep one of them")
+        if {"seed", "own", "like_body", "uneven", "apart"} & set(face):
+            raise Wrong("face: seed, own, like_body, uneven and apart make up a face, but head is a finished one. Leave them out; the lengths in millimetres still work")
+    face = filled(face, IS_FACE, dict(FACE, apart=.0322 if man else .0312, **(dict(seed=1) if "front" in pictures or "head" in face else {})), "face")
     between("face", {k: face[k] for k in ("own", "uneven", "like_body")})
     between("face", {k: v for k, v in face.items() if k in FEATURES}, -MOST_MM, MOST_MM)
     between("face", dict(apart=face["apart"]), .027, .037)

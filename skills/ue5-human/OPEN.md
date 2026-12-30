@@ -57,6 +57,15 @@ pictures = dict(front="pictures/ada_front.png", three="pictures/ada_three.png", 
 - `check` ends with `likeness` and writes `<who>_beside.jpg`: the picture, the head still bald, and both over one another with the points found on each. `import` does the same in Unreal, with hair and light, as `unreal_beside.jpg`. **Look at both:** the number knows the features, not the ears, the hair or the skin.
 - Not from pictures: ears, hair, how tall they are and how long their limbs are. Everybody stands on the mannequin's bones.
 
+## A finished face
+
+`face = dict(head="mars")` gives them a face that is ready: its own shape, painted make-up and eyes, with the kit's 53 expressions, hair, body and clothes. `people/open/mars.py` is the whole person.
+
+- `skin` still names one of MakeHuman's, for the body. Leave out `seed`, `own`, `like_body`, `uneven`, `apart` and pictures. The lengths in millimetres still work.
+- `eyes` has no say in the colour of the irises: they are painted. With painted brows, `hair` says `brows=None`.
+- `import` also writes `unreal_like.png`, a portrait from straight before the face.
+- Only for open people: a MetaHuman's face is Epic's own. What a head file holds is in `scripts/engine/heads/README.md`.
+
 ## The face in Unreal
 
 The mesh of `BP_<who>` carries 53 morph targets with ARKit's names, left and right apart (`eyeBlink_L`, `jawOpen`, `mouthSmile_R` ...). Whatever drives such names, such as Live Link Face, can drive them. For a recording, use `human.py say`: see [SKILL.md](SKILL.md). People made before this came need `check` and `import` once more: until then no animation could move their faces.

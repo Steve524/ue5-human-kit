@@ -754,3 +754,39 @@ def test_the_same_for_a_metahuman(tmp_path, hair, more, swings):
 def test_swing_is_yes_or_no(tmp_path):
     with pytest.raises(person.Wrong, match="swing"):
         open_person(tmp_path, 'hair = dict(style="long", swing=1)')
+
+
+def test_a_ready_face_is_nobody_elses(tmp_path):
+    f = tmp_path / "ada.py"
+    say = lambda face: f.write_text(f'skin = "young_caucasian_female"\nface = {face}\nbody = dict(gender=0)\n', encoding="utf-8")
+    say('dict(head="mars", ears=1)')
+    assert person.load(str(f))[1]["face"]["head"] == "mars"
+    for wrong, why in (('dict(head="nobody")', "mars"), ('dict(head="mars", seed=2)', "seed"), ('dict(head="mars", apart=.031)', "apart")):
+        say(wrong)
+        with pytest.raises(person.Wrong, match=why):
+            person.load(str(f))
+
+
+def test_ready_faces_fit_the_kits_head():
+    np = pytest.importorskip("numpy")
+    for name in os.listdir(person.HEADS):
+        if name.endswith(".npz"):
+            with np.load(os.path.join(person.HEADS, name)) as d:
+                assert d["skin"].shape == (11248, 3) and d["whole"].shape[0] > 11248 and np.isfinite(d["skin"]).all()
+                assert d["eyes"].shape == (2, 7) and d["eyes"][0, 0] > 0 > d["eyes"][1, 0]
+                assert np.allclose(d["R"] @ d["R"].T, np.eye(3), atol=1e-6)
+                assert d["face"].shape[2] == d["back"].shape[2] == 4
+
+
+def test_no_drawn_strand_turns_back_on_itself():
+    np = pytest.importorskip("numpy")
+    import ast
+    src = open(os.path.join(os.path.dirname(person.HEADS), "hair_grow.py"), encoding="utf-8").read()    # by itself: the module wants Blender
+    space = dict(np=np)
+    exec(compile(ast.Module([n for n in ast.parse(src).body if getattr(n, "name", "") == "looped"], []), "hair_grow.py", "exec"), space)
+    t = np.linspace(0, 1, 18)
+    straight = np.stack([0 * t, 0 * t, -t], 1)
+    curved = np.stack([np.sin(1.5 * t), 0 * t, np.cos(1.5 * t)], 1)
+    ring = np.stack([np.sin(7 * t), 0 * t, np.cos(7 * t)], 1)
+    back = np.stack([0 * t, 0 * t, -np.minimum(t, 1.2 - t)], 1)
+    assert space["looped"](np.stack([straight, curved, ring, back])).tolist() == [False, False, True, True]

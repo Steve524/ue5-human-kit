@@ -802,6 +802,8 @@ def open_credits(have, spec):
     with open(os.path.join(have["assets"], "ict", "LICENSE"), encoding="utf-8") as f:
         licence = f.read().strip()
     head = [f"- Head, eyes, teeth and expressions: [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), USC Institute for Creative Technologies, MIT, reshaped. By {', '.join(makers)}"]
+    if "head" in spec.get("open", {}).get("face", {}):
+        head.append("- Shape and paint of the face: by Steven, made with [GNM](https://github.com/google/GNM), Google's model of heads, Apache-2.0, reshaped")
     if spec.get("source"):
         s = load(os.path.join(have["assets"], "sources", spec["source"], "source.json"))
         head.append(f"- Skin of the head: from [{s['name']}]({s['url']}) by {s['author']}, {LICENCE_NAMES.get(s['licence'], s['licence'])}, cleaned and repainted")
@@ -1072,7 +1074,8 @@ def stamps_open(have, who, spec):
     on_head = on_hair(spec["body_is"], spec["open"]["hair"])
     body = stamp(said(spec["body_is"], *on_head), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", *BAKED))
     marks = rules(person_file(who))
-    head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *faces, *code(HERE, *["pictures.py"] * bool(faces)), *code(ENGINE, "face.py", "ict.py", "sources.py", *["likeness.py", "places.npz"] * bool(faces)))
+    ready = [f"heads/{spec['open']['face']['head']}.npz"] if "head" in (spec["open"]["face"] or {}) else []
+    head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *faces, *code(HERE, *["pictures.py"] * bool(faces)), *code(ENGINE, "face.py", "ict.py", "sources.py", *["likeness.py", "places.npz"] * bool(faces), *ready))
     on = spec.get("accessories") or []
     accessories = stamp(head.encode(), said(on), *code(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py")) if on else "none"
     hair = stamp(head.encode(), said(spec["open"]["hair"], *["hat"] * bool(spec.get("hat"))), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py", "shag.npz"))
