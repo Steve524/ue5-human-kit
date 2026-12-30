@@ -1,0 +1,162 @@
+namespace bake
+
+/// A ray as a triangle is tested against it: seen along its longest side, so that no ray slips through between two triangles (Woop, Benthin and Wald, 2013).
+/// The arithmetic is Blender's, step by step: what this finds is what Blender finds.
+priv struct Ray {
+    from: simd<f32, 4>
+    over: simd<f32, 4>
+    x: u64
+    y: u64
+    z: u64
+    lean: [f32; 3]
+}
+
+@derive(Copy)
+priv struct Struck {
+    far: f32
+    id: u64
+}
+
+/// The same way, one long.
+@inline
+priv fn whole(a: simd<f32, 4>) -> simd<f32, 4> {
+    let v = a.to_array()
+    let d = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
+    if d > 1e-35 { scaled(a, 1.0 / d.sqrt()) } else { std.simd.f32x4.splat(0.0) }
+}
+
+priv fn Ray.of(from: simd<f32, 4>, way: simd<f32, 4>) -> Ray {
+    let d = whole(way).to_array()
+    let a = [d[0].abs(), d[1].abs(), d[2].abs()]
+    let z: u64 = if a[0] > a[1] { if a[0] > a[2] { 0 } else { 2 } } else if a[1] > a[2] { 1 } else { 2 }
+    let x = (z + 1) % 3
+    let y = (x + 1) % 3
+    if d[z] < 0.0 {
+        let k = x
+        x = y
+        y = k
+    }
+    let one: f32 = 1.0 / d[z]
+    let over: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for i in 0..3 { over[i] = 1.0 / (if a[i] > 1e-12 { d[i] } else { 1e-12 }) }
+    Ray { from: from, over: std.simd.f32x4.from_array(over), x: x, y: y, z: z, lean: [d[x] * one, d[y] * one, one] }
+}
+
+/// How far along the ray the triangle is, or -1.
+@inline
+priv fn strikes(r: Ray, t: Tri) -> f32 {
+    let a = (t.a - r.from).to_array()
+    let b = (t.b - r.from).to_array()
+    let c = (t.c - r.from).to_array()
+    let ax = a[r.x] - r.lean[0] * a[r.z]
+    let ay = a[r.y] - r.lean[1] * a[r.z]
+    let bx = b[r.x] - r.lean[0] * b[r.z]
+    let by = b[r.y] - r.lean[1] * b[r.z]
+    let cx = c[r.x] - r.lean[0] * c[r.z]
+    let cy = c[r.y] - r.lean[1] * c[r.z]
+    let u = cx * by - cy * bx
+    let v = ax * cy - ay * cx
+    let w = bx * ay - by * ax
+    if (u < 0.0 || v < 0.0 || w < 0.0) && (u > 0.0 || v > 0.0 || w > 0.0) { return -1.0 }
+    let det = u + v + w
+    if det == 0.0 { return -1.0 }
+    let far = (u * a[r.z] + v * b[r.z] + w * c[r.z]) * r.lean[2]
+    if (far < 0.0) != (det < 0.0) && far != 0.0 { return -1.0 }
+    far * (1.0 / det)
+}
+
+/// How far along the ray a box begins, or 1e30 if it is missed. A little wide: what lies in the box is then tested itself.
+@inline
+priv fn enters(r: Ray, b: Box4) -> f32 {
+    if b.lo.to_array()[0] > b.hi.to_array()[0] { return 1e30 }    // nothing in it
+    let little = std.simd.f32x4.splat(0.001)
+    let p = (b.lo - little - r.from) * r.over
+    let q = (b.hi + little - r.from) * r.over
+    let near = p.min(q).to_array()
+    let away = p.max(q).to_array()
+    let first = std.f32.max(near[0], std.f32.max(near[1], std.f32.max(near[2], 0.0)))
+    if first <= std.f32.min(away[0], std.f32.min(away[1], away[2])) { first } else { 1e30 }
+}
+
+/// The first triangle on a ray that is nearer than `reach`; its id is NOWHERE if there is none.
+priv fn Tree.struck(t: Tree, r: Ray, reach: f32) -> Struck {
+    let best = Struck { far: reach, id: NOWHERE }
+    let boxes = t.boxes.view_of()
+    let tris = t.tris.view_of()
+    let todo: [u64; 40] = [0; 40]
+    let gaps: [f32; 40] = [0.0; 40]
+    let left: u64 = 1
+    todo[0] = 1
+    gaps[0] = enters(r, boxes[1])
+    while left > 0 {
+        left -= 1
+        let n = todo[left]
+        if gaps[left] >= best.far { continue }
+        if n >= t.leaves {
+            let i = (n - t.leaves) * 4
+            let end = std.num.min(i + 4, tris.len())
+            while i < end {
+                let far = strikes(r, tris[i])
+                if far >= 0.0 && far < best.far { best = Struck { far: far, id: i } }
+                i += 1
+            }
+            continue
+        }
+        let a = enters(r, boxes[n * 2])
+        let b = enters(r, boxes[n * 2 + 1])
+        let near = if a <= b { n * 2 } else { n * 2 + 1 }
+        todo[left] = near ^ 1
+        gaps[left] = std.f32.max(a, b)
+        todo[left + 1] = near
+        gaps[left + 1] = std.f32.min(a, b)
+        left += 2
+    }
+    best
+}
+
+/// How far a triangle faces along a way.
+@inline
+priv fn faces(t: Tri, way: simd<f32, 4>) -> f64 {
+    let n = whole(cross(t.a - t.b, t.b - t.c)).to_array()
+    let w = way.to_array()
+    n[0].to_f64() * w[0].to_f64() + n[1].to_f64() * w[1].to_f64() + n[2].to_f64() * w[2].to_f64()
+}
+
+/// What wear.through() asks of each spot: the nearest place on the cloth as bake_nearest gives it, then the triangle it has come out through (or -1) and how far.
+/// Spots that lie well under the cloth are not looked at any further.
+@export("bake_through")
+pub fn bake_through(points: [f32], corners: [i32], spots: [f32], ways: [f32], fold: [f64], reach: f64, mut out: [f32]) -> i32 {
+    let t = Tree.of(points, corners)
+    let most = reach.to_f32()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 1536) { k, part =>
+            let last = NOWHERE
+            for i in 0..part.len() / 6 {
+                let s = k * 256 + i
+                let p = at(spots, s)
+                let way = at(ways, s)
+                let h = t.nearest(p, 1e30, last)
+                last = h.id
+                let far = h.far.sqrt()
+                part[i * 6] = t.tris[h.id].id.to_f32()
+                part[i * 6 + 1] = h.v
+                part[i * 6 + 2] = h.w
+                part[i * 6 + 3] = far
+                part[i * 6 + 4] = -1.0
+                part[i * 6 + 5] = 0.0
+                let near = t.tris[h.id]
+                let n = cross(near.b - near.a, near.c - near.a)
+                let off = dot(p - h.at, whole(n))
+                // a sliver of a triangle does not tell which side is out: there the rays decide
+                if far > 2.0 * most + 0.01 || dot(n, n) > 0.00000001 && off < -0.03 && off < -0.5 * far - 0.01 { continue }
+                let behind = t.struck(Ray.of(p, scaled(way, -1.0)), most)
+                if behind.id == NOWHERE || faces(t.tris[behind.id], way) <= 0.2 { continue }
+                let before = t.struck(Ray.of(p, way), most * 2.0)
+                if before.id != NOWHERE && (faces(t.tris[before.id], way) > 0.0 || before.far.to_f64() < fold[s]) { continue }
+                part[i * 6 + 4] = t.tris[behind.id].id.to_f32()
+                part[i * 6 + 5] = behind.far
+            }
+        }
+    }
+    0
+}

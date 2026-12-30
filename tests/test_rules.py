@@ -124,6 +124,42 @@ def test_nearest_place():
         bake.call("bake_nearest", p, corners + 60, spots, out)
 
 
+@sums
+def test_what_comes_through_cloth_is_what_every_ray_against_every_triangle_finds():
+    rng = np.random.default_rng(2)
+    q = np.repeat(rng.uniform(0, 20, (500, 1, 3)), 3, 1).reshape(-1, 3) + rng.normal(0, 1.5, (1500, 3))
+    corners, spots, ways, fold = np.arange(1500).reshape(-1, 3), rng.uniform(0, 20, (3000, 3)), rng.normal(0, 1, (3000, 3)), rng.choice([0., 2.], 3000)
+    ways /= np.linalg.norm(ways, axis=1, keepdims=True)
+    for k in range(3):    # straight along an axis, a little out from a triangle that faces that way
+        n = np.cross(q[1::3] - q[::3], q[2::3] - q[::3])
+        ways[k], spots[k] = np.eye(3)[k], q[(n[:, k] / np.linalg.norm(n, axis=1)).argmax() * 3:][:3].mean(0) + np.eye(3)[k] * .01
+    out = np.empty((3000, 6), np.float32)
+    bake.call("bake_through", bake.of(q), bake.of(corners, np.int32), bake.of(spots), bake.of(ways), fold, 3., out)
+    near = np.empty((3000, 4), np.float32)
+    bake.call("bake_nearest", bake.of(q), bake.of(corners, np.int32), bake.of(spots), near)
+    assert np.array_equal(out[:, :4], near)
+    a, ab, ac = q[corners[:, 0]], q[corners[:, 1]] - q[corners[:, 0]], q[corners[:, 2]] - q[corners[:, 0]]
+    n = np.cross(ab, ac)
+
+    def first(p, w, reach):
+        with np.errstate(all="ignore"):
+            slope, side = (n * w).sum(1), np.cross(w, p - a)
+            u, v, far = (side * ac).sum(1) / slope, -(side * ab).sum(1) / slope, ((a - p) * n).sum(1) / slope
+        far = np.where((u >= 0) & (v >= 0) & (u + v <= 1) & (far >= 0) & (far < reach), far, 9e9)
+        return far.argmin(), far.min()
+    came = 0
+    for i, (p, w) in enumerate(zip(spots, ways)):
+        faces = n / np.linalg.norm(n, axis=1, keepdims=True) @ w
+        (f, behind), (g, before) = first(p, -w, 3.), first(p, w, 6.)
+        well_under = ((p - (q[corners[int(near[i, 0])]] * np.array([1 - near[i, 1] - near[i, 2], *near[i, 1:3]])[:, None]).sum(0)) * n[int(near[i, 0])]).sum() / np.linalg.norm(n[int(near[i, 0])]) < min(-.02, -.5 * near[i, 3])
+        if well_under:
+            continue    # wear.through() leaves these out itself
+        through = behind < 9e9 and faces[f] > .2 and not (before < 9e9 and (faces[g] > 0 or before < fold[i]))
+        assert (out[i, 4] == f and abs(out[i, 5] - behind) < 1e-4) if through else out[i, 4] == -1
+        came += through
+    assert came > 50 and (out[:3, 4] >= 0).any()
+
+
 # --- Person files -------------------------------------------------------------------------------------------------------------------------
 GOOD = dict(source="'" + "a1" * 16 + "'", face="dict(seed=3)", body="dict(gender=0)")
 
