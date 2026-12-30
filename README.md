@@ -82,7 +82,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag; MetaHu
 ## Good to know
 
 - **Not yet:** lip sync from a sound file, swinging hair, glasses, hats and bags on the open route, belts, scarves, backpacks.
-- **Tested on** Windows 11 with Blender 5.3 and Unreal 5.9. Mac and Linux paths are in the code, but nobody has tried them.
+- **Works on** Windows, Mac (Apple processors) and Linux, with Blender 5.3. Unreal's part was tested on Windows 11 with 5.9.
 
 ## Working on the kit
 
@@ -90,10 +90,11 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag; MetaHu
 pip install numpy hypothesis pytest
 python -m pytest tests                                            # rules, in seconds
 python tests/faults.py <blender> humans/kofi humans/kofi.py       # puts faults into a finished person: are they found?
-sh native/build.sh                                                # after a change to native/
+sh native/build.sh                                                # after a change to native/, on Windows and on a Mac
+sh native/linux.sh                                                # the same for Linux
 ```
 
-The slow parts, cloth and painting, are written in [Blood](https://github.com/anomalyco/blood) in `native/` and shipped built, as `bake.dll`, so nobody has to install a compiler. It is for 64-bit Windows. Everywhere else the kit falls back on Blender's cloth and numpy: about twice as slow, and clothes fold a little differently.
+The slow parts, cloth and painting, are written in [Blood](https://github.com/anomalyco/blood) in `native/` and shipped built, so nobody has to install a compiler: `bake.dll` for Windows, `libbake.dylib` for macOS 15 or newer on Apple processors, `libbake.so` for Linux on Intel and AMD (glibc 2.27 or newer). Where it does not load, such as on an older macOS, the kit falls back on Blender's cloth and numpy: about twice as slow, and clothes fold a little differently.
 
 ## Thanks
 

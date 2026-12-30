@@ -62,7 +62,7 @@ def test_noise_does_not_depend_on_the_company_a_place_keeps(seed, octaves):
 
 
 # --- What Blood does ----------------------------------------------------------------------------------------------------------------------
-sums = pytest.mark.skipif(not bake.LIB, reason="bake.dll does not load here")
+sums = pytest.mark.skipif(not bake.LIB, reason="Blood's library does not load here")
 
 
 def both(what):
