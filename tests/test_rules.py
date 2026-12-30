@@ -114,10 +114,10 @@ def test_blood_works_out_every_place_as_numpy_does(deep):
     rng = np.random.default_rng(deep)
     values, tri, shares = rng.normal(0, 1, (30000, deep)).astype(np.float32), rng.integers(0, 10000, 200001), rng.dirichlet((1, 1, 1), 200001)
     ways = rng.normal(0, 1, (70001, 3)).astype(np.float32)
-    ways[:2] = 0
+    ways[:2], ways[2, 0], values[0] = 0, np.nan, np.nan
     for what in (lambda: raster.inside(values, tri, shares), lambda: raster.ease(.012, -.004, values), lambda: raster.ease(0, 1, values.T), lambda: raster.unit(ways)):
         a, b = both(what)
-        assert a.dtype == b.dtype == np.float32 and np.array_equal(a, b)
+        assert a.dtype == b.dtype == np.float32 and np.array_equal(a, b, equal_nan=True)
 
 
 @sums

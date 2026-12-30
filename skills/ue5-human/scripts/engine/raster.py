@@ -154,7 +154,7 @@ def unit(v):
 
 def inside(a, tri, shares):
     """Values given at the corners of triangles, (3 n, deep), at places inside them: the triangle of each, and its shares of the three corners."""
-    if in_blood(a):
+    if bake.LIB and a.dtype == np.float32 and shares.dtype == np.float64 and len(tri) > 9999:
         out = np.empty((len(tri), a.shape[1]), np.float32)
         bake.call("bake_take", bake.of(a), a.shape[1], bake.of(tri, np.int64), bake.of(shares, float), out)
         return out

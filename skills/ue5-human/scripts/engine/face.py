@@ -1209,9 +1209,10 @@ def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks, seam):
     done = done * aged * bare + skin * (1 - bare)
     beside = np.zeros((size, size, 1), np.float32)
     y, x = np.nonzero(seen & (at[..., 2] > seam[:, 2].min() - .06) & (np.abs(at[..., 0]) < .22))
-    edge = seam.astype(np.float32)
-    near, _, _ = nearest(edge, np.repeat(np.arange(len(edge)), 3).reshape(-1, 3), at[y, x])    # each of its points as a triangle of no size
-    beside[y, x, 0] = ease(.050, .006, np.linalg.norm(at[y, x] - edge[near], axis=1))
+    if len(y):
+        edge = seam.astype(np.float32)
+        near, _, _ = nearest(edge, np.repeat(np.arange(len(edge)), 3).reshape(-1, 3), at[y, x])    # each of its points as a triangle of no size
+        beside[y, x, 0] = ease(.050, .006, np.linalg.norm(at[y, x] - edge[near], axis=1))
     beside = beside * bare    # a strap that crosses the seam keeps its edge
     even = blur(np.concatenate([done * bare, bare], 2).astype(np.float32), size / 2048 * 9)
     done = done * (1 - beside) + even[..., :3] / np.maximum(even[..., 3:], 1e-3) * beside
