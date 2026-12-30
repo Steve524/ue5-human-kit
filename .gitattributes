@@ -4,3 +4,6 @@
 *.gif binary
 *.dll binary
 *.exe binary
+*.dylib binary
+*.so binary
+skills/ue5-human/fitting/programs/** binary
