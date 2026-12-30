@@ -89,7 +89,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can ea
 
 ## Good to know
 
-- **Not yet:** swinging hair, belts, scarves, backpacks.
+- **Not yet:** belts, scarves, backpacks.
 - **Works on** Windows, Mac (Apple processors) and Linux, with Blender 5.3. Unreal's part was tested on Windows 11 with 5.9.
 
 ## Working on the kit

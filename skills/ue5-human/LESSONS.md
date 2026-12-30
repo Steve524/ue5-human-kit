@@ -114,6 +114,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - Hair that hangs in the air where the head stood at rest: it is bound to a level of the body that is not drawn. Light people get a coarser first level, never `min_lod`.
 - Hair follows skin only with `r.SkinCache.CompileShaders`. `init --project-settings` adds it.
 - Hair in dots from a metre away: `use_stable_rasterization`.
+- Swinging hair that looks right in a film can still fly apart in a game: the solver behaves differently at 30, 60 and 120 pictures a second, and when the person goes through the world and does not run on the spot. Try a change to `swing.py` in all of these, and after a jump. Damping of the bend without damping of the stretch explodes.
 - Brown hair comes out black with the melanin that looks right in Blender (`tones`), and cards come out blond with the colour that looks right on strands (`locks`).
 - Fine lines across the skin: Unreal's own `DefaultNormal` picture has tiles in it. Draw a flat one.
 - Grainy skin: Burley's way of spreading light. Grain round the eyes: brows that throw a shadow.

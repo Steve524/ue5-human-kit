@@ -15,8 +15,8 @@ try:
     _, spec = person.load(path)
 except person.Wrong as e:
     raise SystemExit(f"STOP: {e}")
-APART = ("head", "source", "preset", "grooms", "person", "accessories", "face", "marks", "eyes", "complexion", "hair", "pictures")
-out = {k: spec[k] for k in ("source", "preset", "grooms", "person") if k in spec}
+APART = ("head", "source", "preset", "grooms", "person", "accessories", "swings", "face", "marks", "eyes", "complexion", "hair", "pictures")
+out = {k: spec[k] for k in ("source", "preset", "grooms", "person", "swings") if k in spec}
 with open(to, "w", encoding="utf-8") as f:
     if "face" in spec:
         out["open"] = {k: spec[k] for k in ("face", "eyes", "complexion", "hair")}

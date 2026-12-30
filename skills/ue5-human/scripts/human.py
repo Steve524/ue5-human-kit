@@ -856,7 +856,7 @@ def stamps_meta(have, who, spec):
     on_head = on_hair(spec["body_is"], spec.get("grooms", {}).get("Hair"))
     outfit = stamp(body.encode(), said([spec["body_is"], *on_head] if on_head else spec["body_is"]), *there(ENGINE, *made_here(spec["body_is"]), "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", *BAKED))
     accessories = stamp(outfit.encode(), said(person["accessories"]), *([said([person["socks"], person.get("socks_colour")])] if person.get("socks") else []), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
-    dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py"), *looks)
+    dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high"), spec.get("swings")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py", "swing.py"), *looks)
     return dict(pictures=read, body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
 
 
@@ -1023,7 +1023,7 @@ def stamps_open(have, who, spec):
     on = spec.get("accessories") or []
     accessories = stamp(head.encode(), said(on), *code(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py")) if on else "none"
     hair = stamp(head.encode(), said(spec["open"]["hair"], *["hat"] * bool(spec.get("hat"))), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py", "shag.npz"))
-    dress = stamp(hair.encode(), *([accessories.encode(), *code(UNREAL, "meta_accessories.py")] if on else []), said(version(have), have.get("quality", "high")), *code(UNREAL, "open_build.py", "import_person.py"))
+    dress = stamp(hair.encode(), *([accessories.encode(), *code(UNREAL, "meta_accessories.py")] if on else []), said(version(have), have.get("quality", "high"), spec.get("swings")), *code(UNREAL, "open_build.py", "import_person.py", "swing.py"))
     return dict(pictures=read, body=body, head=head, accessories=accessories, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
 
 

@@ -25,6 +25,8 @@ import unreal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import swing
+
 FROM, WHO, QUALITY = os.environ["HUMAN_FROM"].replace("\\", "/"), os.environ["HUMAN_WHO"], os.environ.get("HUMAN_QUALITY", "high")
 HOME, SHARED, BLUEPRINT = f"/Game/Humans/{WHO}", "/Game/Humans/Shared", f"/Game/Humans/{WHO}/BP_{WHO}"
 MANNEQUIN = "/Game/Characters/Mannequins"
@@ -408,7 +410,7 @@ def strand_material(part, said):
     return worn(part, parent("M_OpenHair"), {}, dict(Tips=(*tips, 1)) if tips else {}, dict(tones(said), Dyed=float(bool(tips)), **(dict(Shine=.12, Rough=.55, Scatter=.2) if part == "brows" else {})))    # no other hair shades a brow, and it shone grey
 
 
-def grown(part, said):
+def grown(part, said, swings=False):
     """One groom, with strands up close and cards from afar; for light people cards all the way."""
     t, o = unreal.AssetImportTask(), unreal.GroomImportOptions()
     turn = o.get_editor_property("conversion_settings")    # the files are in Unreal's own axes and centimetres
@@ -454,7 +456,7 @@ def grown(part, said):
             share, thick = STRANDS[min(i, len(STRANDS) - 1)] if i < len(STRANDS) else (.25 / (i - 1), 2.2 * (i - 1))
             l = unreal.HairLODSettings()
             for k, v in dict(curve_decimation=share if strand else 1., vertex_decimation=1. if i == 0 else .6, thickness_scale=thick if strand else 1., screen_size=SIZES[i], visible=True, geometry_type=kinds.STRANDS if strand else kinds.CARDS,
-                             simulation=override.DISABLE, global_interpolation=bend).items():    # it goes with the skin it grows from, and not by itself: physics throws it up at every step
+                             simulation=override.DISABLE, global_interpolation=bend).items():
                 l.set_editor_property(k, v)
             lods.append(l)
         h = unreal.HairGroupsLOD()
@@ -472,13 +474,7 @@ def grown(part, said):
                 rows.append(c)
         groom.set_editor_property("hair_groups_cards", rows)
     groom.set_editor_property("enable_global_interpolation", bool(said.get("rests")))
-    still = []
-    for g in groom.get_editor_property("hair_groups_physics"):
-        s = g.get_editor_property("solver_settings")
-        s.set_editor_property("enable_simulation", False)
-        g.set_editor_property("solver_settings", s)
-        still.append(g)
-    groom.set_editor_property("hair_groups_physics", still)
+    swing.groom(groom, swings, own_guides=False)
     return keep(groom)
 
 
@@ -614,8 +610,9 @@ def main():
     layers = {k: (unreal.SkeletalMeshComponent, dict(skeletal_mesh_asset=m)) for k, m in meshes.items()}
     parts = [p for p in HAIRY if there(f"{WHO}_{p}.abc") and (QUALITY == "high" or p == "brows" or there(f"{WHO}_{p}_cards.fbx"))]    # brows are a few strands at any quality; a shaved head is its scalp
     for p in parts:
-        groom = grown(p, hair.get(p, hair.get("hair", {})))
-        layers[HAIRY[p]] = (unreal.GroomComponent, dict(groom_asset=groom, binding_asset=bound(groom, meshes["Body"], 180 if hair.get(p, {}).get("rests") else 100), cast_shadow=p != "brows"))    # so few hairs throw no shadow, only grain
+        swings = p == "hair" and bool(said.get("swings")) and QUALITY == "high"
+        groom = grown(p, hair.get(p, hair.get("hair", {})), swings)
+        layers[HAIRY[p]] = (unreal.GroomComponent, dict(groom_asset=groom, binding_asset=bound(groom, meshes["Body"], 180 if hair.get(p, {}).get("rests") else 100), cast_shadow=p != "brows", **(dict(simulation_settings=swing.settings()) if swings else {})))    # so few hairs throw no shadow, only grain
     step("hair")
     assembled(layers)
     step("blueprint")

@@ -22,7 +22,7 @@ Go through every view, one place at a time. Zoom in where a place is small.
 | Poses | Any of these that only shows when walking, sitting, reaching or turning the head |
 | The whole | Is this the person described? Would you take them for a photographed person at three metres? |
 
-Things that are so by design, not faults: plain light and floor, a calm face, hair that does not swing.
+Things that are so by design, not faults: plain light and floor, a calm face, tied, short and covered hair that does not swing.
 
 Reply with this and nothing else:
 
