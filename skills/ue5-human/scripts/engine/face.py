@@ -414,11 +414,6 @@ def somebody(w, s, R, t, laid_at, like):
     return gripped(rested(bitten(p), s, R))
 
 
-def painted(seen):
-    """The colour skin has to be painted to look like this in a photograph, where light and film make it paler: measured on seven people of the kit, dark to fair, in Unreal's daylight."""
-    return np.exp(np.log(np.maximum(seen, 1e-3)) * (1.66, 1.53, 1.55) + (.23, -.06, -.06))
-
-
 class Pictured:
     """Somebody by their pictures: the shape that lies on the points found there, where each picture was taken from, and its colours."""
 
@@ -440,7 +435,7 @@ class Pictured:
         for k, (mid, worst) in zip(self.order, self.fit.off(pics, self.fit.shape() + bound(V[:SKIN], self.rest))):
             print("LIKE", f"{k}: the points lie {mid:.1f} mm apart, nine tenths of them less than {worst:.1f}; seen from {self.fit.views[self.order.index(k)].far} m, turned {likeness.yaw_of(self.fit.views[self.order.index(k)].R):.0f} degrees")
         self.skin, self.lips = (np.array(self.read["front"][k]) for k in ("skin", "lips"))
-        self.paint, self.lip_paint = painted(self.skin), painted(self.lips)
+        self.paint, self.lip_paint = likeness.painted(self.skin), likeness.painted(self.lips)
 
     def seen_at(self):
         """For every point, where the front picture shows it (0 to 1, v up) and how squarely."""

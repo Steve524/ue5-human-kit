@@ -90,3 +90,106 @@ def like(wanted, body_of, tris, said):
         if best is None or cost < best[0]:
             best = cost, float(weight), k, now
     return best[1], dict(zip(GIRTHS, best[2].round(3).tolist())), dict(zip(KEYS, best[3]))
+
+
+REACH = (.80, 1.25)    # so much narrower or wider a row is made at most
+
+
+def ladder(front):
+    """Rows by which one body's heights are laid on another's: a drawn one has longer legs, or hair on top. None if they cannot be told."""
+    split = lambda r: any(-.17 < s[0] and s[1] <= .012 for s in r) and any(s[0] >= -.012 and s[1] < .17 for s in r)
+    at = lambda share: int(share * ROWS)
+    fork = next((i for i in range(at(.42), at(.85)) if all(split(r) for r in front[i:i + 4])), None)
+    trunk = [max((s for s in r if s[0] < .02 and s[1] > -.02), key=lambda s: s[1] - s[0], default=None) for r in front]
+    between = [i for i in range(at(.20), at(.48)) if len(front[i]) >= 3 and trunk[i]]    # the arms
+    if fork is None or len(between) < 12:
+        return None
+    pit = between[0]
+    waist = min((i for i in range(pit + 6, at(.46)) if trunk[i]), key=lambda i: trunk[i][1] - trunk[i][0], default=None)
+    if waist is None:
+        return None
+    size, hip = (lambda i: trunk[i][1] - trunk[i][0]), min(fork, at(.54)) - 4
+    slim = trunk[hip] is not None and size(waist) < .88 * min(size(hip), size(pit + 2))    # on many men the narrowest row lies anywhere
+    return dict(fork=min(fork, at(.56)), waist=waist, pit=pit, slim=slim)
+
+
+def widths(front, side=None):
+    """For each row the width of the trunk, that of one leg, and how deep it is from the side, in shares of the height; nan where that cannot be seen."""
+    size = lambda s: s[1] - s[0]
+    out = {k: np.full(ROWS, np.nan) for k in ("trunk", "leg", "deep")}
+    for i, r in enumerate(front):
+        legs = [s for s in r if -.17 < s[0] and s[1] < .17]
+        if len(legs) == 2 and legs[0][1] <= .012 and legs[1][0] >= -.012:
+            out["leg"][i] = np.mean([size(s) for s in legs])
+        middle = max((s for s in r if s[0] < .02 and s[1] > -.02), key=size, default=None)
+        if middle and i < .60 * ROWS:
+            out["trunk"][i] = size(middle)
+        if side and side[i]:
+            out["deep"][i] = max(size(s) for s in side[i])
+    return out
+
+
+def evened(a, turns=6):
+    """Smooth, with what is lacking filled from beside it."""
+    ok = np.isfinite(a)
+    a = np.interp(np.arange(len(a)), np.nonzero(ok)[0], a[ok]) if ok.any() else np.ones(len(a))
+    for _ in range(turns):
+        a = np.convolve(np.pad(a, 1, mode="edge"), (.25, .5, .25), "valid")
+    return a
+
+
+def reshaped(p, arm, tris, front, side=None, fork=None):
+    """Points of a standing body (metres, x to its left, looking to -y) with the outline of the pictures: each row of trunk and legs as wide and as deep as drawn, about its own middle.
+    arm: how much each point is of an arm or a hand, 0 to 1. They stay, and so do head and feet. fork: how high the legs part, where touching thighs hide it. Gives the points, or None if the pictures or the body cannot be read."""
+    own = arm < .5
+    keep = own[tris].all(1)
+    used, back = np.unique(tris[keep], return_inverse=True)
+    low, tall = p[:, 2].min(), np.ptp(p[:, 2])
+
+    def seen(points, aside):
+        """Its rows without the arms, which from the side lie before the trunk."""
+        return rows(points[used], back.reshape(-1, 3), aside)
+    ours, theirs = ladder(rows(p, tris)), ladder(front)
+    if not ours or not theirs:
+        return None
+    if fork is not None:
+        ours["fork"] = int(np.clip((low + tall - fork) / tall * ROWS, .42 * ROWS, .60 * ROWS))
+    lies = lambda l: (l["waist"] - l["pit"]) / (l["fork"] - l["pit"])
+    waists = ours["slim"] and theirs["slim"] and abs(lies(ours) - lies(theirs)) < .08    # or it is no waist, but the narrowest row of a straight back
+    names = ("pit", "waist", "fork") if waists else ("pit", "fork")
+    knots = lambda l: np.array([0, *(l[n] for n in names), ROWS - 1], float)
+    if not waists:
+        ours["waist"] = int(np.interp(.55, (0, 1), (ours["pit"], ours["fork"])))
+    match = np.interp(np.arange(ROWS), knots(ours), knots(theirs))    # which of their rows lies where ours is
+    drawn = {k: np.interp(match, np.arange(ROWS), evened(v, 1)) if np.isfinite(v).any() else None for k, v in widths(front, side).items()}
+    known = {k: np.interp(match, np.arange(ROWS), np.isfinite(v).astype(float)) > .5 for k, v in widths(front, side).items()}
+    fade = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+    every = np.arange(ROWS)
+    much = fade(ours["pit"] + 2, ours["waist"] - 2, every) * fade(.955 * ROWS, .86 * ROWS, every)    # not the chest, which the arms hide in part, nor the feet
+    knee = ours["fork"] + .45 * (.955 * ROWS - ours["fork"])
+    leggy, along = fade(ours["fork"] - 8, ours["fork"] + 16, every), fade(knee, ours["fork"], every)    # along: a thigh goes aside with the hip it hangs on, less and less down to the knee
+    at, free, sign = np.clip((low + tall - p[:, 2]) / tall * ROWS - .5, 0, ROWS - 1), 1 - np.clip(arm * 2, 0, 1), np.sign(p[:, 0])
+    of = lambda a: np.interp(at, every, a)
+    middle, near = np.full((ROWS, 2), np.nan), np.round(at).astype(int)    # of each row: how far aside the middle of a leg lies, and how far back that of trunk and leg
+    for i in range(ROWS):
+        on = own & (near == i)
+        if on.sum() > 6:
+            x, y = abs(p[on, 0]), p[on, 1]
+            middle[i] = (x.min() + x.max()) / 2, (y.min() + y.max()) / 2
+    aside, back_ = (of(evened(c, 12)) for c in middle.T)
+    grow, q = {k: np.zeros(ROWS) for k in ("trunk", "leg", "deep")}, p
+    for turn in range(5):
+        now = widths(seen(q, False), seen(q, True))
+        for k, g in grow.items():    # what is asked for is gathered, and smoothed as a whole: smoothed turn by turn it got sharp again, and hips a step
+            ok = known[k] & np.isfinite(now[k]) if drawn[k] is not None else np.zeros(ROWS, bool)
+            if ok.any():
+                wide = np.full(ROWS, np.nan)
+                wide[ok] = g[ok] + np.log(drawn[k][ok] / now[k][ok])
+                grow[k] = evened(np.clip(wide, *np.log(REACH)), 50)
+        t, l, d = (np.exp(grow[k]) - 1 for k in ("trunk", "leg", "deep"))
+        m, leg = of(much) * free, of(leggy)
+        q = p.copy()
+        q[:, 0] += m * ((1 - leg) * p[:, 0] * of(t) + leg * ((p[:, 0] - sign * aside) * of(l) + sign * aside * of(along) * t[ours["fork"] - 4]))
+        q[:, 1] += m * (p[:, 1] - back_) * of(d)
+        q = p + np.clip(q - p, -.06, .06)
+    return q

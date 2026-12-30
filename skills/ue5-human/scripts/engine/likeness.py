@@ -20,6 +20,11 @@ def table():
         return dict(k)
 
 
+def painted(seen):
+    """The colour skin has to be painted to look like this in a photograph, where light and film make it paler: measured on seven people of the kit, dark to fair, in Unreal's daylight."""
+    return np.exp(np.log(np.maximum(seen, 1e-3)) * (1.66, 1.53, 1.55) + (.23, -.06, -.06))
+
+
 def spin(a):
     """A turn by a vector's length about it."""
     angle = np.linalg.norm(a)

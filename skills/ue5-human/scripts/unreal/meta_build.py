@@ -7,6 +7,7 @@ whole  in the user's project, after the files are copied: is everything there th
 
 Everything lands in /Game/Humans: <who>/ holds the person, Shared/ what people have in common, Epic's parts and the kit's.
 """
+import array
 import ast
 import json
 import os
@@ -111,7 +112,34 @@ def girths(system, character):
         system.set_body_constraints(character, marks)
 
 
-def face_of_pictures(system, character):
+def outlined(system, character):
+    """What the measures cannot reach is done to the points themselves, and Epic's tool moves the bones along."""
+    ask = next((getattr(system, n) for n in ("get_mesh_for_body_conforming_from_template", "get_mesh_for_body_conforming") if hasattr(system, n)), None)
+    if not ask or not hasattr(system, "set_body_mesh"):
+        return say("this Unreal is too old to move the points of a body: it stays as its measures have it")
+    bare, points, to = shaped(character, True), f"{FROM}/{WHO}_points.bin", f"{FROM}/{WHO}_outline.bin"
+    how = unreal.MetaHumanGeometryExportParams()
+    how.project_path, how.full_body_skeletal_mesh, how.head_skeletal_mesh, how.body_skeletal_mesh, how.overwrite_existing_assets = WORK, False, True, True, True
+    unreal.MetaHumanCharacterExportBlueprintLibrary.export_geometry(character, how)
+    came = ask(character, *(need(lib.load_asset(f"{WORK}/MH_{WHO}_{part}"), f"Unreal gave no {part}") for part in ("Body", "Head")), False)
+    came = came[-1] if isinstance(came, tuple) else came
+    need(len(came), "Epic's tool gave no points of the body")
+    with open(points, "wb") as f:
+        array.array("f", [x for v in came for x in (v.x, v.y, v.z)]).tofile(f)
+    if os.path.exists(to):
+        os.remove(to)
+    in_blender("outline", f"{FROM}/{WHO}_pictures.json", bare, points, to)
+    if not os.path.exists(to):
+        return
+    a = array.array("f")
+    with open(to, "rb") as f:
+        a.frombytes(f.read())
+    kind = type(came[0])
+    need(system.set_body_mesh(character, [kind(*a[i:i + 3]) for i in range(0, len(a), 3)], True), "Epic's tool did not take the outline of the body")
+    system.commit_body_state(character)
+
+
+def face_of_pictures(system, character, skin):
     in_blender("face", os.environ["HUMAN_HEAD"], f"{FROM}/{WHO}_pictures.json", shaped(character, False), f"{FROM}/{WHO}_like.fbx", f"{FROM}/{WHO}_likeness.json")
     u, t = unreal.FbxImportUI(), unreal.AssetImportTask()
     u.import_as_skeletal, u.mesh_type_to_import, u.import_materials, u.import_textures = False, unreal.FBXImportType.FBXIT_STATIC_MESH, False, False
@@ -127,14 +155,23 @@ def face_of_pictures(system, character):
     came = system.import_from_template(character, like, None, None, None, how)
     need("SUCCESS" in str(came).upper(), f"Epic's tool did not take the shape made from the pictures: {came}")
     system.commit_face_state(character)
+    if not {"tone", "red"} & set(skin):    # what the file says of it counts more
+        with open(f"{FROM}/{WHO}_likeness.json", encoding="utf-8") as f:
+            seen = json.load(f)["skin"]
+        all_ = character.skin_settings
+        s = all_.skin
+        s.u, s.v = seen["tone"], seen["red"]
+        all_.skin = s
+        system.commit_skin_settings(character, all_)
 
 
 def like_pictures(system, character, said):
     """What the pictures say of the body, then of the face, and last the millimetres the file asks for on top."""
     if "body" in said["pictures"]:
         girths(system, character)
+        outlined(system, character)
     if "front" in said["pictures"]:
-        face_of_pictures(system, character)
+        face_of_pictures(system, character, said["person"]["skin"])
         more = {k: v for k, v in said["person"]["face"].items() if k != "mix"}
         if more:
             need(optional("meta_looks"), "no meta_looks.py").reshape(system, character, more)
