@@ -377,6 +377,10 @@ def mesh(name, wears, morphs):
     how = u.skeletal_mesh_import_data
     for k, v in dict(vertex_color_import_option=unreal.VertexColorImportOption.REPLACE, normal_import_method=unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS, update_skeleton_reference_pose=False, use_t0_as_ref_pose=False, import_morph_targets=morphs).items():
         how.set_editor_property(k, v)
+    try:    # that a curve moves a morph target is written on the mesh. By itself Unreal writes it on the skeleton, which stays behind in the workshop, and no animation would move the face
+        u.anim_sequence_import_data.set_editor_property("add_curve_metadata_to_skeleton", False)    # among the settings for animations, but read for meshes too
+    except Exception:    # an older Unreal may know no other place
+        say("this Unreal marks the face's curves on the skeleton only")
     m = K["brought"](f"{FROM}/{name}.fbx", HOME, u)
     slots = list(m.materials)
     for x in slots:

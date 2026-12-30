@@ -59,7 +59,7 @@ Six skirts, cut round whoever wears them, for both routes, with lace, bows, sock
 
 Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots and, on the open route, a layered haircut with dyed ends.
 
-## The four commands
+## The commands
 
 Your agent runs these. You can too.
 
@@ -69,6 +69,9 @@ Your agent runs these. You can too.
 | `new` | Starts a person: from one of Epic's 29 presets, or on the open route from a free skin or a Sketchfab head |
 | `check` | Builds the person in a workshop of its own and looks for faults by itself |
 | `import` | Puts them into your project, photographs them and films them walking, running and speaking |
+| `say` | Gives them a recording to speak: a sound and an animation in your project, with lips, blinks and brows, on both routes |
+
+![An open person and a MetaHuman speak the same recording](docs/speech.gif)
 
 Everything about a person is in one short file, `humans/<name>.py`; the rest of that folder is made from it and stays out of git. Change a line and run `check` again: only what changed is made anew.
 
@@ -86,7 +89,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can ea
 
 ## Good to know
 
-- **Not yet:** lip sync from a sound file, swinging hair, belts, scarves, backpacks.
+- **Not yet:** swinging hair, belts, scarves, backpacks.
 - **Works on** Windows, Mac (Apple processors) and Linux, with Blender 5.3. Unreal's part was tested on Windows 11 with 5.9.
 
 ## Working on the kit
@@ -103,4 +106,4 @@ The slow parts, cloth and painting, are written in [Blood](https://github.com/an
 
 ## Thanks
 
-By **Steven** ([Steve524](https://github.com/Steve524)), **Matt** ([whydew](https://github.com/whydew)) and **Paul** ([pauls0309](https://github.com/pauls0309)). The method and most of the engine are by **Matt**, who made them for the game BuckWild and let this kit be built from them. [MIT licence](LICENSE). The people in the pictures are credited in [CREDITS.md](CREDITS.md). The idea of pairing automatic checks with a reviewer that did not do the work comes from [Impeccable](https://github.com/pbakaus/impeccable).
+By **Steven** ([Steve524](https://github.com/Steve524)), **Matt** ([whydew](https://github.com/whydew)) and **Paul** ([pauls0309](https://github.com/pauls0309)). The method and most of the engine are by **Matt**, who made them for the game BuckWild and let this kit be built from them. [MIT licence](LICENSE). The people in the pictures are credited in [CREDITS.md](CREDITS.md). The idea of pairing automatic checks with a reviewer that did not do the work comes from [Impeccable](https://github.com/pbakaus/impeccable). Which mouth is made when is heard by [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync) by Daniel Wolf, MIT.

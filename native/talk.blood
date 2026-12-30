@@ -1,0 +1,183 @@
+namespace bake
+
+/// What a face does while it speaks, a row of these for every frame. engine/talk.py has their names in this order.
+const MOVES: u64 = 16
+/// How many of them belong to the mouth; then come blink, inner and outer brows, and the eyes to the left, the right and down.
+const MOUTH: u64 = 10
+
+/// Rhubarb's nine mouths, A to H and X, as jaw, funnel, pucker, stretch, smile, upper lip up, lower lip down, press, lower and upper lip rolled in.
+const MOUTHS: [[f64; 10]; 9] = [
+    [0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.28, 0.16, 0.14],
+    [0.09, 0.00, 0.00, 0.20, 0.08, 0.18, 0.30, 0.00, 0.00, 0.00],
+    [0.26, 0.00, 0.00, 0.14, 0.05, 0.22, 0.32, 0.00, 0.00, 0.00],
+    [0.46, 0.00, 0.00, 0.08, 0.00, 0.26, 0.34, 0.00, 0.00, 0.00],
+    [0.25, 0.34, 0.14, 0.00, 0.00, 0.14, 0.20, 0.00, 0.00, 0.00],
+    [0.11, 0.34, 0.52, 0.00, 0.00, 0.04, 0.08, 0.00, 0.00, 0.00],
+    [0.05, 0.00, 0.00, 0.06, 0.00, 0.30, 0.00, 0.00, 0.46, 0.00],
+    [0.23, 0.00, 0.00, 0.10, 0.04, 0.24, 0.26, 0.00, 0.00, 0.00],
+    [0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00],
+]
+/// Seconds each of them takes to go over into the next: a jaw is slower than lips, and lips are slowest to round.
+const SLOW: [f64; 10] = [0.042, 0.050, 0.052, 0.036, 0.050, 0.034, 0.034, 0.024, 0.024, 0.024]
+/// A mouth is there a little before one hears it.
+const AHEAD: f64 = 0.035
+
+@inline
+priv fn over(x: f64) -> f64 { 1.0 / (1.0 + (-1.7 * x).exp()) }
+
+/// A number from 0 to 1, always the same for the same two.
+priv fn chance(seed: i64, n: u64) -> f64 {
+    let x = ((seed.to_f64() * 12.9898 + n.to_f64() * 78.233).sin() * 43758.5453)
+    x - x.floor()
+}
+
+/// Up in .09 s, shut for .04, open again in .17.
+priv fn blink(t: f64) -> f64 {
+    if t <= 0.0 || t >= 0.30 { return 0.0 }
+    let x = if t < 0.09 { t / 0.09 } else if t < 0.13 { 1.0 } else { (0.30 - t) / 0.17 }
+    x * x * (3.0 - 2.0 * x)
+}
+
+@inline
+priv fn bell(x: f64) -> f64 { (-0.5 * x * x).exp() }
+
+/// How loud each frame is, 1 for a stressed syllable of this voice.
+priv fn loudness(sound: [f32], rate: f64, fps: f64, frames: u64) -> Vec<f64> {
+    let half = (rate * 0.02).to_u64()
+    let raw: Vec<f64> = Vec.filled(frames, 0.0)
+    for f in 0..frames {
+        let mid = (f.to_f64() / fps * rate).to_u64()
+        let from = if mid > half { mid - half } else { 0 }
+        let to = std.num.min(mid + half, sound.len())
+        let sum = 0.0
+        let i = from
+        while i < to {
+            let x = sound[i].to_f64()
+            sum += x * x
+            i += 1
+        }
+        if to > from { raw[f] = (sum / (to - from).to_f64()).sqrt() }
+    }
+    let order = raw.clone()
+    order.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let high = std.num.max(order[frames * 92 / 100], 1e-6)
+    let out: Vec<f64> = Vec.filled(frames, 0.0)
+    for f in 0..frames {
+        let sum = 0.0
+        let much = 0.0
+        for k in 0..5 {
+            let j = f + k
+            if j < 2 || j - 2 >= frames { continue }
+            let w: f64 = if k == 2 { 3.0 } else if k == 1 || k == 3 { 2.0 } else { 1.0 }
+            sum += w * raw[j - 2]
+            much += w
+        }
+        out[f] = std.num.min(sum / much / high, 1.3)
+    }
+    out
+}
+
+/// A face that says what is heard. sound: one channel. begins and mouths: when each of Rhubarb's mouths begins, in seconds, and which it is, 0 to 8; the last one lasts to the end.
+/// out: MOVES numbers for every frame, 0 to 1. The seed decides where it blinks and looks: the same one gives the same face.
+@export("bake_talk")
+pub fn bake_talk(sound: [f32], rate: u64, begins: [f64], mouths: [i32], fps: f64, seed: i64, mut out: [f32]) -> i32 {
+    let frames = out.len() / MOVES
+    if frames == 0 || begins.len() == 0 { return 0 }
+    let lasts = frames.to_f64() / fps
+    let many = begins.len()
+    let loud = loudness(sound, rate.to_f64(), fps, frames)
+    let face: Vec<f64> = Vec.filled(frames * MOVES, 0.0)
+    for f in 0..frames {
+        let t = f.to_f64() / fps + AHEAD
+        for c in 0..many {
+            let from = begins[c]
+            let to = if c + 1 < many { begins[c + 1] } else { lasts + 1.0 }
+            if to < t - 0.4 || from > t + 0.4 { continue }
+            let mouth = MOUTHS[mouths[c].to_u64()]
+            for m in 0..MOUTH {
+                if mouth[m] == 0.0 { continue }
+                let first = if c == 0 { 1.0 } else { over((t - from) / SLOW[m]) }
+                face[f * MOVES + m] += mouth[m] * (first - over((t - to) / SLOW[m]))
+            }
+        }
+        // louder is wider
+        let much = 0.62 + 0.52 * loud[f]
+        face[f * MOVES] *= much
+        face[f * MOVES + 6] *= 0.5 + 0.5 * much
+        // lips meet for every m, b and p, and teeth lie on the lip for every f and v, however short: this is what an eye looks for
+        for c in 0..many {
+            if mouths[c] != 0 && mouths[c] != 6 { continue }
+            let from = begins[c]
+            let to = if c + 1 < many { begins[c + 1] } else { lasts }
+            let wide = std.num.max((to - from) / 2.0, 0.03)
+            let away = std.num.max((t - (from + to) / 2.0).abs() - wide + 0.02, 0.0)
+            if away > 0.2 { continue }
+            let shut = bell(away / 0.028)
+            let row = f * MOVES
+            if mouths[c] == 0 {
+                for m in 0..MOUTH - 3 { face[row + m] *= 1.0 - shut * (if m == 1 || m == 2 { 0.6 } else { 0.97 }) }
+                for m in MOUTH - 3..MOUTH { face[row + m] = std.num.max(face[row + m], MOUTHS[0][m] * shut) }
+            } else {
+                face[row] += (0.05 - face[row]) * shut
+                face[row + 6] *= 1.0 - shut
+                face[row + 8] = std.num.max(face[row + 8], MOUTHS[6][8] * shut)
+            }
+        }
+        for m in 0..MOUTH { face[f * MOVES + m] = std.num.max(face[f * MOVES + m], 0.0) }
+        face[f * MOVES + 4] += 0.07
+    }
+    // it blinks every two to five seconds, where it can in a pause
+    let n: u64 = 0
+    let at = 0.6 + chance(seed, 0)
+    while at < lasts - 0.35 {
+        for c in 0..many {
+            let to = if c + 1 < many { begins[c + 1] } else { lasts }
+            if mouths[c] == 8 && to - begins[c] > 0.2 && (begins[c] - at).abs() < 0.9 && begins[c] > 0.3 && begins[c] < lasts - 0.35 {
+                at = begins[c] + 0.03
+                break
+            }
+        }
+        for f in 0..frames { face[f * MOVES + 10] = std.num.max(face[f * MOVES + 10], blink(f.to_f64() / fps - at)) }
+        n += 1
+        at += 2.0 + 3.0 * chance(seed, n)
+    }
+    // the brows go up with some of the stressed syllables
+    let last = -1.0
+    for f in 1..frames - 1 {
+        let t = f.to_f64() / fps
+        if loud[f] > 0.95 && loud[f] >= loud[f - 1] && loud[f] > loud[f + 1] && t - last > 0.9 {
+            last = t
+            let high = chance(seed + 7, f)
+            if high < 0.35 { continue }
+            for g in 0..frames {
+                let b = bell((g.to_f64() / fps - t) / 0.16) * high
+                face[g * MOVES + 11] = std.num.max(face[g * MOVES + 11], 0.34 * b)
+                face[g * MOVES + 12] = std.num.max(face[g * MOVES + 12], 0.26 * b)
+            }
+        }
+    }
+    // the eyes stay with whoever listens, and leave them for a moment
+    let k: u64 = 100
+    let look = 0.9 + 1.2 * chance(seed, k)
+    while look < lasts - 0.8 {
+        let long = 0.35 + 0.7 * chance(seed + 1, k)
+        let side = chance(seed + 2, k)
+        let far = 0.12 + 0.20 * chance(seed + 3, k)
+        for f in 0..frames {
+            let t = f.to_f64() / fps
+            let w = over((t - look) / 0.022) - over((t - look - long) / 0.022)
+            if w < 0.001 { continue }
+            face[f * MOVES + (if side < 0.5 { 13 } else { 14 })] += far * w
+            face[f * MOVES + 15] += 0.5 * far * chance(seed + 4, k) * w
+        }
+        k += 1
+        look += long + 1.3 + 2.2 * chance(seed, k)
+    }
+    // from rest and back to it
+    for f in 0..frames {
+        let t = f.to_f64() / fps
+        let e = std.num.clamp(std.num.min(t, lasts - 1.0 / fps - t) / 0.15, 0.0, 1.0)
+        for m in 0..MOVES { out[f * MOVES + m] = std.num.clamp(face[f * MOVES + m] * e, 0.0, 1.0).to_f32() }
+    }
+    0
+}

@@ -51,6 +51,8 @@ WALK = "Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.uasset"    
 FACEKIT = "https://codeload.github.com/USC-ICT/ICT-FaceKit/zip/da5f95a607f5e6b37755b38d3385d7f2853732e5"    # one state of it: its points are counted on
 HEAD = "head_2.npz"    # as ict.py calls what it packs
 AGENT = {"User-Agent": "ue5-human-kit"}
+LISTENER = "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-{}.zip"
+LISTENERS = dict(Windows="62fa416a8d5e382a3828ee4bef358ce520d0b4cabdeaea75a7ac266d098d1fe3", macOS="f991deacac6c973a14a4431a16a58b842f436531e120cfaea142c87c0d3ab4c5", Linux="a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667")
 BAKED = "bake.dll", "libbake.dylib", "libbake.so"    # all of them: a person is as new on one computer as on another
 FINDER = "mediapipe==1.5.0"    # reads faces off pictures, in a Python of its own; it brings numpy and opencv
 FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
@@ -127,13 +129,13 @@ def crash(words, code=0):
         return "the program crashed without saying why, which can be chance. Run the same command again: what is finished is kept"
 
 
-def run(command, log, env=None, says=None):
+def run(command, log, env=None, says=None, cwd=None):
     """Runs a program with its words in a log. Fails if it did, or if a script in it did: Blender and Unreal both leave with 0 after a Python error."""
     os.makedirs(os.path.dirname(log), exist_ok=True)
     began = time.time()
     around = {k: v for k, v in os.environ.items() if k != "SKETCHFAB_TOKEN"}    # no business of theirs
     with open(log, "w", encoding="utf-8", errors="replace") as f:
-        code = subprocess.run(command, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env={**around, "PYTHONUTF8": "1", **(env or {})}).returncode
+        code = subprocess.run(command, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=cwd, env={**around, "PYTHONUTF8": "1", **(env or {})}).returncode
     with open(log, encoding="utf-8", errors="replace") as f:
         words = f.read()
     if code or "Traceback (most recent call last)" in words or re.search(r"^STOP: ", words, re.M) or says and says not in words:
@@ -1225,9 +1227,77 @@ def bring_made(o, have, out, kind):
         print(*sorted(f for kind in ("unreal_beside.jpg", "unreal_*.png", "*.mp4", "*.gif") for f in glob.glob(os.path.join(out, kind))), sep="\n")
 
 
+
+def need_listener(have):
+    """Rhubarb Lip Sync (Daniel Wolf, MIT), fetched on first use: it hears which mouth is made when."""
+    system = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")
+    home = os.path.join(have["assets"], "listener")
+    if not os.path.exists(home):
+        print("fetching what hears speech: Rhubarb Lip Sync (about 90 MB, once per computer)")
+        archive = f"{home}.{os.getpid()}.zip"
+        download(archive, LISTENER.format(system))
+        if digest_of(archive) != LISTENERS[system]:
+            os.remove(archive)
+            stop("the download of Rhubarb Lip Sync is not the file it should be")
+        unpack(archive, home)
+        os.remove(archive)
+    program = next(iter(glob.glob(os.path.join(home, "*", "rhubarb" + ".exe" * (os.name == "nt")))), None)
+    if not program:
+        stop(f"no Rhubarb in {home}. Delete that folder and run this again")
+    if os.name != "nt":
+        os.chmod(program, 0o755)    # a zip does not say what is a program
+    return program
+
+
+def digest_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for part in iter(lambda: f.read(1 << 20), b""):
+            h.update(part)
+    return h.hexdigest()
+
+
+def say(o):
+    """The face of somebody who is in the project moves to a recording: a sound and an animation there, and a film of it here."""
+    have = settings()
+    if "project" not in have or not os.path.exists(have["project"]):
+        stop("no project. Run `human.py init --project <file>.uproject` first")
+    path = read_person(o.who)
+    if not os.path.isfile(o.sound):
+        stop(f"no sound {o.sound}")
+    name = o.name or re.sub(r"\W+", "_", os.path.splitext(os.path.basename(o.sound))[0], flags=re.ASCII).strip("_").lower()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
+        stop(f"{name!r} is no name for it in Unreal. Give one with --name: letters, digits and _, starting with a letter")
+    if not os.path.exists(os.path.join(os.path.dirname(have["project"]), "Content", "Humans", o.who, f"BP_{o.who}.uasset")):
+        stop(f"{o.who} is not in your project. Run `human.py import {o.who}` first")
+    kind, out = "metahuman" if is_meta(path) else "open", os.path.join(HUMANS, o.who)
+    says, log = os.path.join(out, "says"), lambda n: os.path.join(HUMANS, "logs", f"{o.who}_{n}.log")
+    os.makedirs(says, exist_ok=True)
+    listener, file = need_listener(have), os.path.join(says, name)
+    print("listening")
+    blender(have, "talk.py", log("sound"), "sound", os.path.abspath(o.sound), file + ".wav")
+    with tempfile.TemporaryDirectory() as scratch:    # it stumbles over letters that are not English in a path
+        shutil.copy2(file + ".wav", os.path.join(scratch, "said.wav"))
+        more = ["-r", "phonetic"] if o.language == "other" else []
+        if o.text and not more:
+            words = open(o.text, encoding="utf-8").read() if os.path.isfile(o.text) else o.text
+            with open(os.path.join(scratch, "said.txt"), "w", encoding="utf-8") as f:
+                f.write(words)
+            more = ["-d", "said.txt"]
+        run([listener, "-q", "-f", "json", *more, "-o", "cues.json", "said.wav"], log("listen"), cwd=scratch)
+        blender(have, "talk.py", log("talk"), "face", file + ".wav", os.path.join(scratch, "cues.json"), o.who, file + ".json")
+    print("speaking, in Unreal")
+    plugins, _ = lacks(have, kind)
+    mannequin(have, os.path.join(os.path.dirname(have["project"]), "Content"))
+    unreal(have, have["project"], "meta_picture.py", log("says"), f"HUMAN pictures of {o.who} done", {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who, "HUMAN_BLUEPRINT": f"/Game/Humans/{o.who}/BP_{o.who}", "HUMAN_SAYS": name}, draws=True, plugins=plugins)
+    run([sys.executable, "-X", "utf8", os.path.join(HERE, "video.py"), "--blender", have["blender"], "--film", out, "--shots", "says/film.json", "--to", says], log("says_film"))
+    print(f"In the editor, in /Game/Humans/{o.who}: the sound S_{o.who}_{name}, and A_{o.who}_{name}, an animation for the part {'Face' if kind == 'metahuman' else 'Body'} of BP_{o.who}. Play both at once")
+    print(*sorted(glob.glob(os.path.join(says, f"*_{name}.mp4"))), sep="\n")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="do", required=True, metavar="init | new | check | import")
+    sub = p.add_subparsers(dest="do", required=True, metavar="init | new | check | import | say")
     a = sub.add_parser("init")
     for n in ("project", "blender", "unreal", "assets", "token-file"):
         a.add_argument("--" + n)
@@ -1250,6 +1320,13 @@ def main():
     a.add_argument("--anyway", action="store_true", help="although a check fails or the project lacks settings")
     a.add_argument("--replace", action="store_true", help="also files that were changed in the project since the last import: the changes are lost")
     a.set_defaults(go=bring)
+    a = sub.add_parser("say", help="somebody who is in your project speaks a recording")
+    a.add_argument("who")
+    a.add_argument("sound", help="a sound file with one voice")
+    a.add_argument("--text", help="what is said in it, or a file with that: the mouth fits better. English")
+    a.add_argument("--language", choices=("english", "other"), default="english")
+    a.add_argument("--name", help="what the speech is called in the project; else as the file is")
+    a.set_defaults(go=say)
     o = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True, encoding="utf-8")
     o.go(o)

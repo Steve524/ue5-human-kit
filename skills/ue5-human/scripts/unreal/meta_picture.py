@@ -4,20 +4,26 @@ In play, because outside it the editor lets a MetaHuman's head part from the nec
 of the person's time, however long the computer needs for it, and a clip is a whole turn of its animation: it loops.
 
 HUMAN_WHO, HUMAN_FROM (their folder) and HUMAN_BLUEPRINT (/Game/.../BP_who). HUMAN_ONLY may name some of: stills, walk, run, turn, face (up close: it blinks, looks aside, smiles and speaks).
+HUMAN_SAYS names a speech, says/<name>.json and .wav in their folder: then it is brought into the project by speech.py, which saves it there, and filmed, and nothing else is.
 Writes <HUMAN_FROM>/unreal_<view>.png, <HUMAN_FROM>/frames/<clip>_<view>_0000.png and on, and film.json, which video.py reads.
-Nothing is saved to the project: the level and the floor's material are new ones that are never kept.
+But for a speech nothing is saved to the project: the level and the floor's material are new ones that are never kept.
 """
 import glob
 import json
 import math
 import os
+import sys
 import time
 import traceback
 
 import unreal
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 FROM, WHO, BLUEPRINT = (os.environ["HUMAN_" + k].replace("\\", "/") for k in ("FROM", "WHO", "BLUEPRINT"))
 ONLY = os.environ.get("HUMAN_ONLY", "stills walk run turn face").replace(",", " ").split()
+SAYS = os.environ.get("HUMAN_SAYS")
+if SAYS:
+    ONLY = ["say"]
 ANIMS = "/Game/Characters/Mannequins/Anims/Unarmed/"
 IDLE = "MM_Idle"
 FPS, WIDE, HIGH = 30, 960, 1200
@@ -35,6 +41,7 @@ CLIPS = {"walk": ("Walk/MF_Unarmed_Walk_Fwd", {"quarter": ((-300, 430, 125), (0,
          "run": ("Jog/MF_Unarmed_Jog_Fwd", {"quarter": ((-300, 430, 125), (0, 0, 84), 23), "side": ((-520, 0, 105), (0, 0, 84), 23)}),
          "turn": (IDLE, {"front": ((0, 520, 115), (0, 0, 85), 20)}),
          "face": (IDLE, {"close": ((8, 80, 6), (0, 5, 4), 26), "aside": ((-62, 55, 6), (0, 5, 4), 26)})}
+CLIPS["say"] = CLIPS["face"]
 # What the face does in the clip `face`: morph target (both sides, where it has two): (second, how much), ... between which it eases. It ends as it began: the clip loops.
 BLINK = lambda t: ((t, 0), (t + .09, 1), (t + .13, 1), (t + .30, 0))
 FACE = {"eyeBlink": (*BLINK(.35), *BLINK(2.05), *BLINK(4.95)),
@@ -104,6 +111,13 @@ def backdrop(node, link):
     yield node("Constant3Vector", constant=unreal.LinearColor(*BACKDROP)), "MP_EMISSIVE_COLOR"
 
 
+def need_blueprint():
+    blueprint = unreal.load_asset(BLUEPRINT)
+    if not blueprint:
+        raise RuntimeError(f"{BLUEPRINT} is not in this project")
+    return blueprint
+
+
 def scene():
     """Soft daylight, the same for everybody."""
     unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
@@ -143,10 +157,7 @@ def scene():
                          # as in a game, but off in a capture unless one asks: without it the shadow hair throws is grain, one stray ray for every pixel, new in each frame
                          show_flag_settings=[unreal.EngineShowFlagsSetting(show_flag_name="TemporalAA", enabled=True)]).items():
             eye.set_editor_property(k, v)
-    blueprint = unreal.load_asset(BLUEPRINT)
-    if not blueprint:
-        raise RuntimeError(f"{BLUEPRINT} is not in this project")
-    person = spawn(blueprint, tag="person")
+    person = spawn(need_blueprint(), tag="person")
     # Now and not in play: every property set on a blueprint's part builds all its parts anew, and those in hand are rubbish from then on
     for kind, k, v in ((unreal.SkeletalMeshComponent, "visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES),    # a hidden body still has to lead the clothes
                        (unreal.LODSyncComponent, "forced_lod", 0)):
@@ -205,10 +216,17 @@ class Film:
         return unreal.GameplayStatics.get_all_actors_with_tag(s.world, tag)[0]
 
     def roll(s):
+        s.says = None
+        if SAYS:    # before the stage is set: with the person on it already, they were filmed as they look from far off, with coarse skin and a patch of hair missing
+            s.say_it()
+            for _ in range(5):
+                yield
         scene()    # in here, so that the editor closes if it fails
         for name, anim, act in [("stills", IDLE, s.stills), *((n, CLIPS[n][0], s.clip) for n in CLIPS)]:
             if name in ONLY:    # a play of its own for each, with the person in its first pose from the start and every frame drawn: hair that is moved in a jump or unseen flies apart
                 s.spin, s.speaks = name == "turn", name == "face"
+                if name == "say" and s.epics_face():
+                    s.epics_face().override_animation_data(s.says, False, False, 0, 0)
                 if s.speaks and not s.morphs() and not s.rigged():
                     continue
                 s.animate(anim)
@@ -216,7 +234,10 @@ class Film:
                 yield from s.ready(name)
                 yield from act(name)
                 yield from s.stop()
-        with open(FROM + "/film.json", "w", encoding="utf-8") as f:
+        if SAYS:
+            s.clips["say"]["sound"] = f"says/{SAYS}.wav"
+            s.clips = {f"says_{SAYS}": s.clips["say"]}
+        with open(FROM + ("/says/film.json" if SAYS else "/film.json"), "w", encoding="utf-8") as f:
             json.dump(dict(who=WHO, fps=FPS, clips=s.clips), f, indent=1)
 
     def play(s):
@@ -302,15 +323,26 @@ class Film:
 
     def rigged(s):
         """A MetaHuman's face, which moves by a rig."""
-        person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
-        face = next((c for c in person.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == "Face"), None)
+        face = s.epics_face()
         if face:
             face.override_animation_data(talk(face.get_skeletal_mesh_asset().skeleton), False, False, 0, 0)
         return face
 
+    def say_it(s):
+        """Brings the speech into the project: for Body of an open person, for Face of a MetaHuman."""
+        import speech
+        person = spawn(need_blueprint())
+        parts = {c.get_name(): c.get_skeletal_mesh_asset() for c in person.get_components_by_class(unreal.SkeletalMeshComponent)}
+        unreal.get_editor_subsystem(unreal.EditorActorSubsystem).destroy_actor(person)
+        s.says = speech.made(f"{FROM}/says/{SAYS}", SAYS, WHO, parts["Body"], parts.get("Face"), unreal.load_asset(ANIMS + IDLE))
+
+    def epics_face(s):
+        person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
+        return next((c for c in person.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == "Face"), None)
+
     def animate(s, anim):
         """Before play: the first pose is there from the start."""
-        a = unreal.load_asset(ANIMS + anim)
+        a = s.says if s.says and not s.epics_face() else unreal.load_asset(ANIMS + anim)
         if not a:
             raise RuntimeError(f"no {ANIMS + anim} in this project")
         person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
@@ -320,6 +352,7 @@ class Film:
         if s.speaks:    # whole turns of the animation, for as long as the face has something to do
             s.turns = max(math.ceil(FACE_LASTS / s.length - .01), 1)
         s.count = max(round(s.length * FPS), 1)
+        s.lasts = round(s.says.get_play_length() * FPS) if s.says else s.count * s.turns    # frames
         body.override_animation_data(a, True, True, s.length * (-SETTLE % s.count) / s.count, 0)    # it stands still but for what pose() says
         person.set_actor_rotation(unreal.Rotator(yaw=-360 * SETTLE / s.count if s.spin else 0), True)
         s.way = [unreal.AnimPoseExtensions.get_bone_pose(unreal.AnimPoseExtensions.get_anim_pose_at_time(a, s.length * k / s.count, unreal.AnimPoseEvaluationOptions()), "root", unreal.AnimPoseSpaces.WORLD).translation.y for k in range(s.count + 1)]
@@ -335,6 +368,8 @@ class Film:
                 s.body.set_morph_target(n, eased(keys, max(k, 0) / FPS), False)
             if s.face:
                 s.face.set_position(min(max(k, 0) / FPS, FACE_LASTS), False)
+        if s.says and s.face:
+            s.face.set_position(min(max(k, 0) / FPS, s.says.get_play_length()), False)
         if s.spin:
             for a in (s.person, s.floor):    # as on a turntable
                 a.set_actor_rotation(unreal.Rotator(yaw=360 * k / s.count), True)
@@ -399,7 +434,7 @@ class Film:
         for old in glob.glob(f"{glob.escape(FROM)}/frames/{name}_*.png"):
             os.remove(old)
         feet = []
-        many = s.count * s.turns
+        many = s.lasts
         for k in s.frames(many):
             if k is None:
                 yield
@@ -408,7 +443,7 @@ class Film:
             else:
                 s.keep(f"frames/{name}_{{}}_{k:04d}")
                 feet.append(s.body.get_socket_location("foot_l").y)
-        if len(feet) != many or not s.spin and not s.speaks and max(feet) - min(feet) < 20:
+        if len(feet) != many or not s.spin and not s.speaks and not s.says and max(feet) - min(feet) < 20:
             raise RuntimeError(f"{name}: {len(feet)} frames of {many}, or the feet do not move")
         s.clips[name] = dict(frames=many, views=[f"frames/{name}_{v}_%04d.png" for v in s.now], leads=[f"frames/{name}_{v}_lead_%04d.png" for v in s.now])
         s.say(f"{name}: {many} frames, {s.way[-1] - s.way[0]:.0f} cm")
