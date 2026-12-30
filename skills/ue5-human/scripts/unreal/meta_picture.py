@@ -3,7 +3,7 @@
 In play, because outside it the editor lets a MetaHuman's head part from the neck. Every frame is one thirtieth of a second
 of the person's time, however long the computer needs for it, and a clip is a whole turn of its animation: it loops.
 
-HUMAN_WHO, HUMAN_FROM (their folder) and HUMAN_BLUEPRINT (/Game/.../BP_who). HUMAN_ONLY may name some of: stills, walk, run, turn, face (up close, for people whose face has morph targets).
+HUMAN_WHO, HUMAN_FROM (their folder) and HUMAN_BLUEPRINT (/Game/.../BP_who). HUMAN_ONLY may name some of: stills, walk, run, turn, face (up close: it blinks, looks aside, smiles and speaks).
 Writes <HUMAN_FROM>/unreal_<view>.png, <HUMAN_FROM>/frames/<clip>_<view>_0000.png and on, and film.json, which video.py reads.
 Nothing is saved to the project: the level and the floor's material are new ones that are never kept.
 """
@@ -45,6 +45,10 @@ FACE = {"eyeBlink": (*BLINK(.35), *BLINK(2.05), *BLINK(4.95)),
         "mouthFunnel": ((3.36, 0), (3.52, .45), (3.68, .1), (3.9, .1), (4.02, .25), (4.2, 0)), "mouthPucker": ((3.42, 0), (3.56, .3), (3.68, 0)), "mouthStretch": ((3.1, 0), (3.22, .12), (3.36, 0), (3.72, 0), (3.86, .12), (4., 0)),
         "mouthUpperUp": ((2.2, 0), (2.6, .22), (3.0, .22), (3.22, .42), (3.4, .22), (3.66, .30), (3.86, .45), (4.1, .1), (4.9, .15), (5.5, 0)), "browInnerUp": ((3.05, 0), (3.3, .35), (3.9, .1), (4.3, 0))}    # the lip that rises shows the upper teeth, as in anybody who speaks
 FACE_LASTS = 6    # seconds
+# The same for a MetaHuman, whose face has no morph targets but a rig: which of its controls do what each of them does
+RIG = {"eyeBlink": ("eyeBlinkL", "eyeBlinkR"), "eyeLookOut_L": ("eyeLookLeftL",), "eyeLookIn_R": ("eyeLookLeftR",), "browOuterUp": ("browRaiseOuterL", "browRaiseOuterR"), "browInnerUp": ("browRaiseInL", "browRaiseInR"),
+       "mouthSmile": ("mouthCornerPullL", "mouthCornerPullR"), "cheekSquint": ("eyeCheekRaiseL", "eyeCheekRaiseR"), "jawOpen": ("jawOpen",), "mouthStretch": ("mouthStretchL", "mouthStretchR"),
+       "mouthUpperUp": ("mouthUpperLipRaiseL", "mouthUpperLipRaiseR"), "mouthFunnel": tuple("mouthFunnel" + q for q in ("UL", "UR", "DL", "DR")), "mouthPucker": tuple("mouthLipsPurse" + q for q in ("UL", "UR", "DL", "DR"))}
 GROUND = """float2 at = abs(frac(P.xy * SIZE / Every + .5) - .5) * Every;
 float2 soft = max(fwidth(P.xy * SIZE), .01);
 float2 line2 = 1 - smoothstep(.35, .35 + soft, at);
@@ -150,6 +154,23 @@ def scene():
             person.get_components_by_class(kind)[i].set_editor_property(k, v)
 
 
+def talk(skeleton):
+    """What FACE says, as an animation of a MetaHuman's controls. Like the rest here it is never saved."""
+    make = unreal.AnimSequenceFactory()
+    make.set_editor_property("target_skeleton", skeleton)
+    a, tell = unreal.AssetToolsHelpers.get_asset_tools().create_asset("A_talk", "/Game/Humans/Film", unreal.AnimSequence, make), unreal.AnimationLibrary
+    how = a.get_editor_property("controller")
+    how.set_frame_rate(unreal.FrameRate(FPS, 1), False)
+    how.set_number_of_frames(unreal.FrameNumber(FACE_LASTS * FPS), False)
+    times = [k / FPS for k in range(FACE_LASTS * FPS + 1)]
+    for does, controls in RIG.items():
+        for c in controls:
+            name = "CTRL_expressions_" + c
+            tell.add_curve(a, name, unreal.RawCurveTrackTypes.RCT_FLOAT, False)
+            tell.add_float_curve_keys(a, name, times, [eased(FACE[does], t) for t in times])
+    return a
+
+
 def eased(keys, t):
     """Where a morph target stands at a second."""
     if t <= keys[0][0]:
@@ -188,7 +209,7 @@ class Film:
         for name, anim, act in [("stills", IDLE, s.stills), *((n, CLIPS[n][0], s.clip) for n in CLIPS)]:
             if name in ONLY:    # a play of its own for each, with the person in its first pose from the start and every frame drawn: hair that is moved in a jump or unseen flies apart
                 s.spin, s.speaks = name == "turn", name == "face"
-                if s.speaks and not s.morphs():    # a MetaHuman's face moves by its rig
+                if s.speaks and not s.morphs() and not s.rigged():
                     continue
                 s.animate(anim)
                 yield from s.play()
@@ -220,7 +241,7 @@ class Film:
 
     def parts(s):
         meshes = {c.get_name(): c for c in s.person.get_components_by_class(unreal.SkeletalMeshComponent)}
-        s.body, s.epics = meshes["Body"], "Face" in meshes
+        s.body, s.face, s.epics = meshes["Body"], meshes.get("Face"), "Face" in meshes
         grooms = s.person.get_components_by_class(unreal.GroomComponent)
         s.hair = [g for g in grooms if g.get_name() == "Hair"]
         s.layers = dict(body=[*(meshes[n] for n in ("Body", "Face") if n in meshes), *(g for g in grooms if g not in s.hair)], hair=s.hair, clothes=[m for n, m in meshes.items() if n not in ("Body", "Face")])
@@ -247,6 +268,8 @@ class Film:
         middle = unreal.Vector(*(100 * a * b for a, b in zip(c["middle"], (1, -1, 1))))
         away = row(1)
         built = unreal.AnimPoseExtensions.get_ref_bone_pose(unreal.AnimPoseExtensions.get_reference_pose(s.body.get_skeletal_mesh_asset().skeleton), "head", unreal.AnimPoseSpaces.WORLD)
+        if "bone" in c:    # a MetaHuman's head rests as high as they are tall, and not where the skeleton they all share has it
+            built.set_editor_property("translation", unreal.Vector(*(100 * a * b for a, b in zip(c["bone"], (1, -1, 1)))))
         moved = lambda t: unreal.MathLibrary.compose_transforms(unreal.MathLibrary.make_relative_transform(t, built), s.body.get_socket_transform("head"))
         at = moved(unreal.Transform(middle - away * (100 * c["far"]), unreal.MathLibrary.make_rot_from_xz(away, row(2)), unreal.Vector(1, 1, 1)))
         eye.set_actor_location_and_rotation(at.translation, at.rotation.rotator(), False, True)
@@ -277,6 +300,14 @@ class Film:
         s.moves = {n: keys for m, keys in FACE.items() for n in (m, m + "_L", m + "_R") if n in names}
         return s.moves
 
+    def rigged(s):
+        """A MetaHuman's face, which moves by a rig."""
+        person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
+        face = next((c for c in person.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == "Face"), None)
+        if face:
+            face.override_animation_data(talk(face.get_skeletal_mesh_asset().skeleton), False, False, 0, 0)
+        return face
+
     def animate(s, anim):
         """Before play: the first pose is there from the start."""
         a = unreal.load_asset(ANIMS + anim)
@@ -302,6 +333,8 @@ class Film:
         if s.speaks:
             for n, keys in s.moves.items():
                 s.body.set_morph_target(n, eased(keys, max(k, 0) / FPS), False)
+            if s.face:
+                s.face.set_position(min(max(k, 0) / FPS, FACE_LASTS), False)
         if s.spin:
             for a in (s.person, s.floor):    # as on a turntable
                 a.set_actor_rotation(unreal.Rotator(yaw=360 * k / s.count), True)
@@ -384,7 +417,7 @@ class Film:
         level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         while not all(os.path.exists(f) for f in s.files):    # they are written on the side
             yield
-        s.world = s.person = s.floor = s.body = s.hair = s.layers = s.eyes = s.now = None    # what is still held of a play keeps it from closing
+        s.world = s.person = s.floor = s.body = s.face = s.hair = s.layers = s.eyes = s.now = None    # what is still held of a play keeps it from closing
         level.editor_request_end_play()
         while level.is_in_play_in_editor():
             yield

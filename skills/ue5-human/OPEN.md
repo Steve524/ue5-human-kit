@@ -10,7 +10,7 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
 
 2. **Choose the skin, and start the file.** Either
    - `human.py new <who> --skin <name>`: one of MakeHuman's 18, by age, descent and sex. Always there, nothing to credit; softer than a good scan from very close. The old Asian man's and the old Caucasian woman's are ruddy: `red` below 0 in `complexion` cools them. Or
-   - `human.py new <who> <Sketchfab address>`: only the skin of that head is used, so its hair and eyes do not matter much. Search `https://api.sketchfab.com/v3/search?type=models&downloadable=true&license=by&q=realistic+head` (no token needed). Take an adult with a closed mouth, even light and a face at least 1500 pixels wide in the texture, best bald or with the hair off the face, with a colour picture. Any licence but CC BY and CC0 is refused; read the description too, some forbid there what the licence field allows. Never a real person's scan or likeness, never game rips.
+   - `human.py new <who> <Sketchfab address>`: only the skin of that head is used, so its hair and eyes do not matter much. Search `https://api.sketchfab.com/v3/search?type=models&downloadable=true&q=realistic+head` (no token needed). Take an adult with a closed mouth, even light and a face at least 1500 pixels wide in the texture, best bald or with the hair off the face, with a colour picture.
 
    Downloading needs the user's own Sketchfab token in a file outside any repo (`init --token-file`), or they download the glTF by hand and you pass `--zip`. Never print the token.
 
@@ -20,8 +20,8 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
 
 5. **Give them hair.** `style`, `beard` and `brows` are named at the top of `scripts/engine/hair.py`; `melanin`, `redness` and `white` set the colour, `length`, `volume` and `recede` the cut. `tips=(.35, .03, .035)` dyes the lower ends of any style. `shag` is a layered cut with a fringe, drawn by hand and not grown by rule: it has no `part` and no `recede`, and it lies on the shoulders and goes with them.
 
-6. **Dress them,** as in SKILL.md, with the same clothes. On this route they also wear
-   - `socks = .20` and `socks_colour`: how high they reach, in metres. They are painted on, like the underwear, so no shoe lets them through. With `lace = True` they end in a ruffle; `sock_ruffles = 3` makes it three layers under a plain cuff.
+6. **Dress them,** as in SKILL.md, with the same clothes and trimmings. In full:
+   - `socks = .20` and `socks_colour`: how high they reach, in metres. Here they are painted on, like the underwear, so no shoe lets them through; a MetaHuman's are a layer of their own. With `lace = True` they end in a ruffle; `sock_ruffles = 3` makes it three layers under a plain cuff.
    - `bows = ("back", "front", "hair")`, any of them: the first two are tied at a skirt's waist, the last sits at the back of the head.
    - `headdress = True`: a band from ear to ear with lace that stands up from it.
 
@@ -29,7 +29,7 @@ Then `check` and `import`. The import adds a clip of the face, which blinks, loo
 
 ## Make them look like pictures
 
-For a character who exists as drawings or renders, such as sheets from `$ue5-portrait`. The rule about real people stays: never from photographs of somebody real who has not agreed to it.
+This works on both routes; what differs for a MetaHuman is in step 3 of SKILL.md. For a character who exists as drawings or renders, such as sheets from `$ue5-portrait`. The rule about real people stays: never from photographs of somebody real who has not agreed to it.
 
 Put the pictures in `humans/pictures/`, which stays out of git, and name them in the person's file in place of the face:
 

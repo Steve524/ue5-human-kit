@@ -83,8 +83,13 @@ def person(im, name):
     if count < 2:
         stop(f"nobody can be told from the ground in the {name} picture")
     one = (which == 1 + np.argmax(stats[1:, 4])).astype(np.uint8)
-    holes = cv2.findContours(one, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
-    return cv2.drawContours(np.zeros_like(one), holes, -1, 1, -1) > 0
+    whole = cv2.drawContours(np.zeros_like(one), cv2.findContours(one, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], -1, 1, -1)
+    count, which, stats, middles = cv2.connectedComponentsWithStats(whole - one)
+    y = np.nonzero(one.any(1))[0]
+    for i in range(1, count):    # what looks like the ground inside them is a pale button or a light, but for the gap between two legs whose feet a shadow joins
+        if stats[i, 4] > .005 * one.sum() and middles[i, 1] > y[0] + .5 * np.ptp(y):
+            whole[which == i] = 0
+    return whole > 0
 
 
 def light(bgr):

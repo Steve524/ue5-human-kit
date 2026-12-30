@@ -1,5 +1,5 @@
-"""The slow parts of the kit, written in Blood: bake.dll, built from native/ in the kit's repository. Where it does not load (it is for 64-bit Windows)
-LIB is None, and everything that calls it has a slower way of its own."""
+"""The slow parts of the kit, written in Blood and built from native/ in the kit's repository, for the computers Blender 5.3 runs on. Where it does not
+load (Windows without AVX2, macOS before 15) LIB is None, and everything that calls it has a slower way of its own."""
 import ctypes
 import os
 import platform
@@ -7,12 +7,15 @@ import platform
 import numpy as np
 
 
+BUILT = {("Windows", "AMD64"): "bake.dll", ("Darwin", "arm64"): "libbake.dylib", ("Linux", "x86_64"): "libbake.so"}
+
+
 def opened():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bake.dll")
-    if os.name != "nt" or platform.machine() != "AMD64" or not ctypes.windll.kernel32.IsProcessorFeaturePresent(40):    # 40: AVX2
+    name = BUILT.get((platform.system(), platform.machine()))
+    if not name or name == "bake.dll" and not ctypes.windll.kernel32.IsProcessorFeaturePresent(40):    # 40: AVX2
         return None
     try:
-        lib = ctypes.CDLL(path)
+        lib = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
     except OSError:
         return None
     lib.blood_last_trap_msg.restype = ctypes.c_char_p

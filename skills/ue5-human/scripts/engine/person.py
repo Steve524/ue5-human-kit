@@ -57,13 +57,28 @@ IS = dict(shirt="tee", trousers="slim_jeans", shoes="sneakers", shirt_colour=(.4
           slack=dict(shirt=.05), socks=.20, socks_colour=(.6, .6, .58), sock_ruffles=1, lace=True, bows=(), headdress=True, trim_colour=(.75, .73, .70), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
 
 # The same for a MetaHuman. What shapes or paints MakeHuman's skin has no place there.
-SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone", "socks", "socks_colour", "sock_ruffles", "bows", "headdress")
+SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone")
 IS_WORN = {k: v for k, v in IS.items() if k not in SKIN_ONLY}
 IS_META_BODY = dict(IS_BODY, height=168.)    # in centimetres
 TALL = (140, 210)
 IS_HAIR = dict(style="Hair_M_BobStraight", melanin=.5, redness=.5)
 # what the file calls it: (MetaHuman's slot for it, the folder of Epic's grooms that fit there)
 GROOMS = dict(hair=("Hair", "Hair"), beard=("Beard", "Beards"), moustache=("Mustache", "Mustaches"), brows=("Eyebrows", "Eyebrows"), lashes=("Eyelashes", "Eyelashes"))
+
+# How far Epic's hair stands off the skull, in millimetres (85 points in 100 lie lower), measured on the head each was made on: over the ear, two steps up from there, the crown, and the back
+# of the head. A band and a bow lie on it. What is not here is too short to carry either.
+STANDS = dict(
+    Hair_L_AfroCurly=(60, 79, 69, 61, 78), Hair_L_MessyClumps=(17, 15, 16, 26, 35), Hair_L_Straight=(17, 10, 14, 6, 11), Hair_L_StraightBangs=(16, 10, 11, 3, 8),
+    Hair_M_BobBangs=(14, 7, 9, 7, 11), Hair_M_BobCurly=(25, 17, 16, 12, 15), Hair_M_BobMessy=(25, 17, 16, 11, 25), Hair_M_BobSlick=(8, 8, 8, 5, 10),
+    Hair_M_BobStraight=(22, 15, 15, 7, 20), Hair_M_FauxMohawk=(2, 18, 41, 40, 24), Hair_M_Layered=(19, 11, 8, 7, 7), Hair_M_Mohawk=(2, 2, 12, 59, 23),
+    Hair_M_SideSweptFringe=(27, 19, 17, 16, 22), Hair_M_TwistedBraids=(7, 5, 3, 1, 3), Hair_S_AfroFade=(7, 16, 27, 23, 16), Hair_S_BobLayered=(26, 16, 11, 6, 15),
+    Hair_S_BrushCut=(5, 8, 12, 9, 7), Hair_S_Casual=(9, 19, 18, 16, 11), Hair_S_Clean=(12, 19, 26, 22, 16), Hair_S_Coil=(14, 19, 24, 19, 24),
+    Hair_S_Cornrows=(7, 7, 5, 4, 8), Hair_S_CurlyFade=(4, 10, 19, 21, 16), Hair_S_HairLoss=(7, 12, 11, 14, 9), Hair_S_LowPonytail=(11, 12, 12, 10, 10),
+    Hair_S_Messy=(10, 18, 27, 22, 19), Hair_S_Pixie=(15, 19, 20, 13, 22), Hair_S_PulledBack=(2, 10, 16, 15, 12), Hair_S_RecedeMessy=(19, 9, 9, 5, 5),
+    Hair_S_SideSweptFringe=(14, 18, 18, 17, 11), Hair_S_SlickBack=(12, 28, 32, 37, 17), Hair_S_SweptUp=(11, 17, 23, 23, 16), Hair_S_Updo=(7, 10, 11, 28, 17),
+    Hair_S_UpdoBraids=(7, 8, 12, 9, 4), Hair_S_UpdoBuns=(13, 16, 21, 18, 40),
+)
+TALLEST = 30    # over the crown: no band lies on more
 
 # The same for an open head: face.py makes it, hair.py its hair.
 # face: seed picks who they are; own is how much of the source's shape stays, like_body how much they take after `body` (sex, age, descent), uneven how unlike their two sides are, all 0 to 1.
@@ -236,6 +251,18 @@ def trimmed(out, hair):
     return out
 
 
+def on_epics_hair(out, style, accessories):
+    """Whether what goes on the head has something to lie on, and room."""
+    bow, band = "hair" in out.get("bows", ()), out.get("headdress")
+    if bow and style not in STANDS:
+        raise Wrong(f"bows: {style} is too short to tie one in. Choose from: {', '.join(STANDS)}")
+    if band and max(STANDS.get(style, (0,))[:4]) > TALLEST:
+        raise Wrong(f"headdress: {style} stands too high for a band. Choose from: {', '.join(k for k, v in STANDS.items() if max(v[:4]) <= TALLEST)}")
+    hats = [a for a in accessories if wardrobe()[a]["where"] == "skull"]
+    if hats and (bow or band):
+        raise Wrong(f"{hats[0]} and a {'headdress' if band else 'bow in the hair'} do not go on one head: leave one out")
+
+
 def shown(path, given):
     """Their pictures by what they show, each with its whole path. The file names them from its own folder."""
     if given is None:
@@ -284,6 +311,7 @@ def metahuman(path, said):
     body = filled(said.pop("body"), IS_META_BODY, dict(BODY, height=170), "body")
     if not TALL[0] <= body["height"] <= TALL[1]:
         raise Wrong(f"body: height = {body['height']} has to be in centimetres, {TALL[0]} to {TALL[1]}")
+    pictures = shown(path, said.pop("pictures", None))
     inside, known = {}, looks()
     for k in ("face", "skin", "eyes"):
         inside[k] = said.pop(k, {})
@@ -291,17 +319,22 @@ def metahuman(path, said):
             raise Wrong(f"{k} is {kind(inside[k])}, but it has to be a dict")
         if k in known:
             filled(inside[k], known[k], {}, k)
+    if "front" in pictures and "uneven" in inside["face"]:
+        raise Wrong("face: uneven makes two sides unlike, but this face comes from pictures, which have their own. Leave it out; mix and the lengths in millimetres still work")
     hair = said.pop("hair", {})
     chosen = grooms(hair)
     accessories = worn_too(said.pop("accessories", []), chosen["Hair"])
     out = clothed(said, IS_WORN, body["gender"] >= .5)
-    trimmed(dressed(out, dict(body, height=.5)), {})
+    trimmed(dressed(out, dict(body, height=.5)), dict(hair=chosen["Hair"]))
+    on_epics_hair(out, chosen["Hair"], accessories)
+    if out.get("socks"):    # a layer of their own: Epic's skin is not to be painted on
+        accessories.append("socks")
     person = dict(preset=preset, **inside, hair=hair, body=body, **{k: v for k, v in out.items() if k in IS_WORN}, accessories=accessories)
     try:
         json.dumps(person)
     except (TypeError, ValueError):
         raise Wrong(f"{path}: face, skin, eyes and hair may only hold numbers, text, True or False, lists and dicts") from None
-    return {**dressed(out, dict(body, height=.5)), "preset": preset, "grooms": chosen, "accessories": accessories, "person": person}
+    return {**dressed(out, dict(body, height=.5)), "preset": preset, "pictures": pictures, "grooms": chosen, "accessories": accessories, "person": person}
 
 
 def looks():
@@ -397,4 +430,4 @@ def skin_of(body):
 def packs(spec):
     """The garments and skin of theirs, as (pack, piece): what to download and whom to credit."""
     known = wardrobe() if spec.get("accessories") else {}
-    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p and not p.startswith("made/")] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ())]
+    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p and not p.startswith("made/")] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ()) if n in known]

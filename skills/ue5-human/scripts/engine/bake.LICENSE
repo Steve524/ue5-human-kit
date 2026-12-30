@@ -1,4 +1,4 @@
-bake.dll contains the runtime and standard library of Blood (https://github.com/anomalyco/blood), under this licence:
+bake.dll, libbake.dylib and libbake.so contain the runtime and standard library of Blood (https://github.com/anomalyco/blood), under this licence:
 
 MIT License
 

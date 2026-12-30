@@ -612,7 +612,12 @@ def stiff(worn):
 
 def booted(body, worn):
     """Which points of the skin are the foot in such boots. It stands on the floor, as deep as their sole, and came out between the treads: it has to be left out."""
-    p, q, out = places(body), places(worn)[stiff(worn)], np.zeros(len(body.data.vertices), bool)
+    return in_boots(places(body), places(worn)[stiff(worn)])
+
+
+def in_boots(p, q):
+    """The same for points of a foot or a sock (p) and of the boots (q), in centimetres."""
+    out = np.zeros(len(p), bool)
     for sign in (1, -1):
         boot = q[q[:, 0] * sign > 0, 2]
         if len(boot):
