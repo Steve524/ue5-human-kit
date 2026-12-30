@@ -1035,7 +1035,9 @@ def tile(k, plain, src, size, body_at, hollow, p):
     nostril = ease(.10, .40, sheet.more[:, 7]) * np.exp(-(((np.abs(home[:, 0]) - .0068) / .0065) ** 2 + ((home[:, 1] + .110) / .012) ** 2 + ((home[:, 2] + .0085) / .0065) ** 2)) if k == 0 else 0 * deep
     deep = np.maximum(deep, np.clip(1.5 * nostril, 0, 1))    # the sun shines into it, and its wall glowed
     done = done * (1 - deep[:, None] * np.array((.62, .74, .76)))
-    masks = np.stack([np.clip(rough, .22, .9), .75 * (1 - .8 * deep), 1 - .8 * deep], 1)
+    inside = np.clip(1.5 * nostril, 0, 1) if k == 0 else 0 * deep    # dark, not red: no light goes through a nose from in there
+    done = done * (1 - inside[:, None] * np.array((.62, .45, .42)))
+    masks = np.stack([np.clip(rough, .22, .9), .75 * (1 - .8 * deep) * (1 - inside), 1 - .8 * deep], 1)
     if SPEC["body"]["gender"] < .5:    # the straps of her top go over the shoulder, which is the head's as far as the neck is
         place = sheet.more[:, 8:11]
         on, cloth, height = paint.jersey(*paint.underwear(place, 0, False, not SPEC.get("wide_neck")), noise(place, .0022, 61, 1), noise(place, .06, 62, 2))
@@ -1597,7 +1599,7 @@ def main():
     src.even = even.astype(np.float32)
     fade[rim] = 1
     blend = np.pad(np.concatenate([beside, fade[:, None]], 1), ((0, N - SKIN), (0, 0)))
-    hollow = hollows(p)
+    hollow = np.maximum(hollows(p), hollows(V) * (V[:SKIN, 1] < -.09))    # a small nose is as hollow inside as any
     for k in (0, 1):
         tile(k, plain, src, size if k == 0 else 2048, blend, hollow, p)
     paint_eye(wide=src.like.iris if src.like else 1., colour=src.like.eyes if src.like and SPEC["eyes"].get("seen") else None)
