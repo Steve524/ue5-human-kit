@@ -24,6 +24,7 @@ The [open route](skills/ue5-human/OPEN.md) needs no Epic account: a free head wi
 For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to match a real person or guide an original design. The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. On both routes the kit then [shapes the face and body to the drawings by itself](skills/ue5-human/OPEN.md#make-them-look-like-pictures) and shows you both side by side. Skin, eyes and hair are still chosen by eye.
 
 ![Two people made from pictures: the picture, ours in Unreal, and both over one another](docs/like_pictures.jpg)
+![Two MetaHumans made from pictures, the same way](docs/meta_like_pictures.jpg)
 
 ## Install
 
@@ -50,6 +51,7 @@ The first run sets everything up. It downloads about 300 MB to 1 GB of free clot
 ## Skirts and lace
 
 ![Five people in skirts](docs/skirts.jpg)
+![A MetaHuman with headdress, bows, and frilled socks](docs/meta_trims.jpg)
 
 Six skirts, cut round whoever wears them, for both routes, with lace, bows, socks and a lace headdress.
 
@@ -62,7 +64,7 @@ Your agent runs these. You can too.
 | `init` | Finds Blender and Unreal, and remembers your project, route and quality |
 | `new` | Starts a person: from one of Epic's 29 presets, or on the open route from a free skin or a Sketchfab head |
 | `check` | Builds the person in a workshop of its own and looks for faults by itself |
-| `import` | Puts them into your project, photographs them and films them walking and running; open people also speak |
+| `import` | Puts them into your project, photographs them and films them walking, running and speaking |
 
 Everything about a person is in one short file, `humans/<name>.py`; the rest of that folder is made from it and stays out of git. Change a line and run `check` again: only what changed is made anew.
 
