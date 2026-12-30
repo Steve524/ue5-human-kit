@@ -20,7 +20,7 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
 
 5. **Give them hair.** `style`, `beard` and `brows` are named at the top of `scripts/engine/hair.py`; `melanin`, `redness` and `white` set the colour, `length`, `volume` and `recede` the cut.
 
-6. **Dress them,** as in SKILL.md, with the same clothes. On this route they also wear
+6. **Dress them,** as in SKILL.md, with the same clothes, bows and headdress. Only here there are also socks: a MetaHuman's skin is Epic's, and they are painted on it. In full:
    - `socks = .20` and `socks_colour`: how high they reach, in metres. They are painted on, like the underwear, so no shoe lets them through.
    - `bows = ("back", "front", "hair")`, any of them: the first two are tied at a skirt's waist, the last sits at the back of the head.
    - `headdress = True`: a band from ear to ear with lace that stands up from it.
@@ -29,7 +29,7 @@ Then `check` and `import`. The import adds a clip of the face, which blinks, loo
 
 ## Make them look like pictures
 
-For a character who exists as drawings or renders, such as sheets from `$ue5-portrait`. The rule about real people stays: never from photographs of somebody real who has not agreed to it.
+This works on both routes; what differs for a MetaHuman is in step 3 of SKILL.md. For a character who exists as drawings or renders, such as sheets from `$ue5-portrait`. The rule about real people stays: never from photographs of somebody real who has not agreed to it.
 
 Put the pictures in `humans/pictures/`, which stays out of git, and name them in the person's file in place of the face:
 

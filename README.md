@@ -51,7 +51,7 @@ The first run sets everything up. It downloads about 300 MB to 1 GB of free clot
 
 ![Five people in skirts](docs/skirts.jpg)
 
-Six skirts, cut round whoever wears them, for both routes. The open route also has socks, bows and a lace headdress.
+Six skirts, cut round whoever wears them, for both routes, with lace, bows and a lace headdress. The open route also has socks.
 
 ## The four commands
 

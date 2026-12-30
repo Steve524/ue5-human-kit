@@ -149,17 +149,27 @@ def bow(at, out, up, wide, tails):
 
 
 def on_the_head(flesh, spec):
-    """Where a ray to the middle of the head meets hair: hair.py grows it later, so it is as thick here as its style stands off."""
-    import hair
+    """Where a ray to the middle of the head meets hair. That comes later, so it is as thick here as its style is known to stand off."""
     skin = tree_of(flesh)
-    style = spec["hair"].get("hair") or {}
-    lift = hair.STYLES[style["style"]]["lift"] * .01 * .55 if style.get("style") in getattr(hair, "STYLES", {}) else 0
-    middle = np.array((0, person.EYES[1] + .098, person.EYES[2] + .025))
+    if "grooms" in spec:    # a MetaHuman's, whose head is where it is: the middle as it was when their hair was measured
+        p = places(flesh)
+        top = p[:, 2].max()
+        band = p[abs(p[:, 2] - top + .06) < .006, 1]
+        middle = np.array((0, (band.min() + band.max()) / 2, top - .10))
+        near = .001    # that is measured where most of the hair ends
+        *over, behind = np.array(person.STANDS.get(spec["grooms"]["Hair"], (2,) * 5)) * .001
+        thick = lambda way: behind if way[1] > .5 else np.interp(math.degrees(math.atan2(abs(way[0]), way[2])), (0, 26, 52, 78), over[::-1])
+    else:
+        import hair
+        style = spec["hair"].get("hair") or {}
+        lift = hair.STYLES[style["style"]]["lift"] * .01 * .55 if style.get("style") in getattr(hair, "STYLES", {}) else 0
+        middle = np.array((0, person.EYES[1] + .098, person.EYES[2] + .025))
+        near, thick = .004, lambda way: lift
 
     def meet(way):
         way = np.array(way, float) / np.linalg.norm(way)
         hit = skin.ray_cast(Vector(middle + way * .3), Vector(-way), .3)[0]
-        return (np.array(hit) if hit else middle + way * .1) + way * (lift + .004), way
+        return (np.array(hit) if hit else middle + way * .1) + way * (thick(way) + near), way
     return meet
 
 

@@ -247,6 +247,8 @@ class Film:
         middle = unreal.Vector(*(100 * a * b for a, b in zip(c["middle"], (1, -1, 1))))
         away = row(1)
         built = unreal.AnimPoseExtensions.get_ref_bone_pose(unreal.AnimPoseExtensions.get_reference_pose(s.body.get_skeletal_mesh_asset().skeleton), "head", unreal.AnimPoseSpaces.WORLD)
+        if "bone" in c:    # a MetaHuman's head rests as high as they are tall, and not where the skeleton they all share has it
+            built.set_editor_property("translation", unreal.Vector(*(100 * a * b for a, b in zip(c["bone"], (1, -1, 1)))))
         moved = lambda t: unreal.MathLibrary.compose_transforms(unreal.MathLibrary.make_relative_transform(t, built), s.body.get_socket_transform("head"))
         at = moved(unreal.Transform(middle - away * (100 * c["far"]), unreal.MathLibrary.make_rot_from_xz(away, row(2)), unreal.Vector(1, 1, 1)))
         eye.set_actor_location_and_rotation(at.translation, at.rotation.rotator(), False, True)

@@ -832,6 +832,11 @@ def made_here(worn):
     return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py"] * laced
 
 
+def on_hair(worn, hair):
+    """The hair, for whoever wears a bow or a headdress: that lies on it."""
+    return [hair] if hair and (worn.get("bows") or worn.get("headdress")) else []
+
+
 def stamps_meta(have, who, spec):
     """What each stage depends on. Rigging and textures take Epic's cloud a minute or two, so the body's stamp knows nothing of hair and clothes."""
     there = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
@@ -839,11 +844,15 @@ def stamps_meta(have, who, spec):
     with open(os.path.join(UNREAL, "meta_build.py"), "rb") as f:
         first = f.read().split(b"# --- dress ---")[0]    # its part for this stage
     person, looks = spec["person"], there(UNREAL, "meta_looks.py")
-    body = stamp(said([version(have), *(person[k] for k in ("preset", "face", "skin", "eyes", "body"))]), first, *looks)
-    outfit = stamp(body.encode(), said(spec["body_is"]), *there(ENGINE, *made_here(spec["body_is"]), "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    pictures, faces = spec.get("pictures", {}), [k for k in ("front", "three", "side") if k in spec.get("pictures", {})]
+    read = stamp(said(sorted(pictures)), *(pictures[k] for k in sorted(pictures)), os.path.join(HERE, "pictures.py")) if pictures else "none"
+    by_them = [read.encode(), *there(ENGINE, "meta_like.py", "figure.py", *["likeness.py", "places.npz", "epic_places.npz"] * bool(faces))] if pictures else []
+    body = stamp(said([version(have), *(person[k] for k in ("preset", "face", "skin", "eyes", "body"))]), first, *looks, *by_them)
+    on_head = on_hair(spec["body_is"], spec.get("grooms", {}).get("Hair"))
+    outfit = stamp(body.encode(), said([spec["body_is"], *on_head] if on_head else spec["body_is"]), *there(ENGINE, *made_here(spec["body_is"]), "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
     accessories = stamp(outfit.encode(), said(person["accessories"]), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
     dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py"), *looks)
-    return dict(body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
+    return dict(pictures=read, body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
 
 
 def judged(who, spec, quality, came, fit=None):
@@ -924,6 +933,10 @@ def check_meta(o, have, path):
     was.pop("checked", None)
     save(done, was)
     env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who, "HUMAN_QUALITY": quality}
+    pictures, read = spec.get("pictures", {}), os.path.join(out, o.who + "_pictures.json")
+    if pictures:
+        need_face(have)
+        env.update(HUMAN_BLENDER=have["blender"], HUMAN_HEAD=slashes(os.path.join(have["assets"], "ict", HEAD)))
     bare = os.path.join(out, "bare.fbx")
     with workshop(have) as project:
         home = os.path.join(WORKSHOP, "Content/Humans", o.who)
@@ -933,10 +946,13 @@ def check_meta(o, have, path):
                 for f in glob.glob(os.path.join(out, p)):
                     os.remove(f)
 
+        def look():
+            looked_at(have, o.who, "read", read, *(f"{k}={v}" for k, v in pictures.items()))
+
         def body():
             if not have.get("signed_in"):
                 print("Epic's cloud rigs and paints the MetaHuman. The first time on a computer it opens your browser: sign in to Epic there, and this goes on by itself")
-            clear("bare.fbx")
+            clear("bare.fbx", f"{o.who}_likeness.json")
             unreal(have, project, "meta_build.py", log("body"), f"HUMAN {o.who} body done", {**env, "HUMAN_STAGE": "body"}, draws=True)
             save(SETTINGS, dict(settings(), signed_in=True))
 
@@ -960,7 +976,7 @@ def check_meta(o, have, path):
             if "MetaHuman Character assembly succeeded" not in words:
                 stop(f"Epic's assembly did not succeed: see {log('dress')}")
 
-        stages = (("body", body, [bare, os.path.join(home, f"MH_{o.who}.uasset")]), ("outfit", outfit, [os.path.join(out, o.who + "_outfit.fbx")] if worn else []),
+        stages = (("pictures", look, [read] if pictures else []), ("body", body, [bare, *[os.path.join(out, o.who + "_likeness.json")] * ("front" in pictures), os.path.join(home, f"MH_{o.who}.uasset")]), ("outfit", outfit, [os.path.join(out, o.who + "_outfit.fbx")] if worn else []),
                   ("accessories", accessories, [os.path.join(out, f"{o.who}_{a}.fbx") for a in spec["person"]["accessories"]]),
                   ("dress", dress, [os.path.join(out, o.who + "_unreal.json"), os.path.join(home, f"BP_{o.who}.uasset")]))
         staged(stages, was, now, done, log)
@@ -994,8 +1010,8 @@ def stamps_open(have, who, spec):
     shown = lambda *names: [spec["pictures"][k] for k in names if k in spec.get("pictures", {})]
     figure, faces = shown("body", "body_side"), shown("front", "three", "side")
     read = stamp(said(sorted(spec.get("pictures", {}))), *figure, *faces, os.path.join(HERE, "pictures.py")) if figure or faces else "none"
-    head_wear = spec["open"]["hair"] if spec["body_is"].get("bows") or spec["body_is"].get("headdress") else None    # that lies on the hair
-    body = stamp(said(spec["body_is"], *[head_wear] * bool(head_wear)), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    on_head = on_hair(spec["body_is"], spec["open"]["hair"])
+    body = stamp(said(spec["body_is"], *on_head), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
     marks = rules(person_file(who))
     head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *faces, *code(HERE, *["pictures.py"] * bool(faces)), *code(ENGINE, "face.py", "ict.py", "sources.py", *["likeness.py", "places.npz"] * bool(faces)))
     hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py"))

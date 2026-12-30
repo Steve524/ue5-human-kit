@@ -118,3 +118,71 @@ def test_a_busy_ground_is_refused():
     import pictures
     with pytest.raises(SystemExit, match="not plain"):
         pictures.person(np.random.default_rng(1).integers(0, 255, (400, 300, 3), np.uint8).repeat(4, 0).repeat(4, 1), "body")
+
+
+META = '''preset = "Sunita"
+body = dict(gender=0, height=168)
+hair = dict(style="Hair_M_BobSlick")
+'''
+
+
+def meta(tmp_path, more):
+    (tmp_path / "a.png").write_bytes(b"x")
+    path = tmp_path / "ada.py"
+    path.write_text(META + more, encoding="utf-8")
+    return person.load(str(path))[1]
+
+
+def test_a_metahuman_takes_pictures_too(tmp_path):
+    spec = meta(tmp_path, 'pictures = dict(front="a.png", body="a.png")\nface = dict(mix=dict(Vivian=.3), ears=2.)\n')
+    assert set(spec["pictures"]) == {"front", "body"} and "pictures" not in spec["person"]
+    assert meta(tmp_path, "")["pictures"] == {}
+
+
+def test_uneven_and_pictures_are_not_mixed_on_a_metahuman(tmp_path):
+    with pytest.raises(person.Wrong, match="uneven"):
+        meta(tmp_path, 'pictures = dict(front="a.png")\nface = dict(uneven=.5)\n')
+
+
+def test_new_pictures_make_a_new_body_and_new_hair_does_not(tmp_path, monkeypatch):
+    import human
+    monkeypatch.setattr(human, "version", lambda h: "5.9")
+    monkeypatch.setattr(human, "person_file", lambda who: os.path.abspath(__file__))
+    picture = tmp_path / "a.png"
+    picture.write_bytes(b"one")
+    person_ = dict(preset="Sunita", face={}, skin={}, eyes={}, body={}, hair={}, accessories=[])
+    stamps = lambda hair, **more: human.stamps_meta({}, "ada", dict(person=dict(person_, hair=hair), body_is=dict(shirt=None), grooms=dict(Hair="a"), **more))
+    plain, first, dyed = stamps({}), stamps({}, pictures=dict(front=str(picture))), stamps(dict(melanin=1), pictures=dict(front=str(picture)))
+    picture.write_bytes(b"two")
+    assert first["body"] != plain["body"] and first["body"] == dyed["body"] != stamps({}, pictures=dict(front=str(picture)))["body"]
+
+
+def test_points_on_a_metahumans_head_go_where_they_are_drawn():
+    import meta_like
+    rng = np.random.default_rng(2)
+    p = rng.uniform(-.05, .05, (400, 3))
+    here, sure = p[:60], np.full(60, 800.)
+    goal = here * 1.05 + (.002, 0, -.001)
+    out = meta_like.drawn(np.r_[p, [[0, .4, 0]]], here, goal, sure)
+    assert np.abs(out[:60] - goal).max() < 2e-4 and np.allclose(out[-1], (0, .4, 0), atol=1e-6)    # the back of the head stays
+    turn, size, shift = meta_like.laid(here, goal, sure)
+    assert abs(size - 1.05) < 1e-6 and np.allclose(here @ turn * size + shift, goal)
+
+
+def test_a_place_on_the_skins_picture_is_found_in_its_triangle():
+    import meta_like
+    uv = np.array((((0, 0), (1, 0), (0, 1)), ((1, 0), (1, 1), (0, 1))), float)
+    which, share = meta_like.spots(uv, np.array(((0, 1, 2), (1, 3, 2))), np.array(((.25, .25), (.9, .8))))
+    assert which.tolist() == [[0, 1, 2], [1, 3, 2]] and np.allclose((share[1][:, None] * uv[1]).sum(0), (.9, .8))
+
+
+def test_girths_grow_by_what_the_picture_shows():
+    import meta_like
+    k = meta_like.wider(dict(waist=11., waist_deep=np.nan, hips=9., bust=30.), dict(waist=10., waist_deep=8., hips=10., bust=10.))
+    assert k == dict(Chest=1.18, Waist=pytest.approx(1.1), Hip=pytest.approx(.9))
+
+
+def test_heavy_legs_are_measured_one_by_one():
+    import figure
+    body = [[[-.13, .13]]] * 108 + [[[-.128, -.01], [.01, .128]]] * 92
+    assert figure.measures(body)["thigh"] == pytest.approx(11.8)

@@ -36,7 +36,7 @@ def measures(front, side=None):
     wide = np.array([np.nan if s is None else (s[1] - s[0]) * 100 for s in trunk])
 
     def split(r):    # nothing in the middle, a leg on either side of it
-        return any(-.12 < s[0] and s[1] <= .012 for s in r) and any(s[0] >= -.012 and s[1] < .12 for s in r)
+        return any(-.17 < s[0] and s[1] <= .012 for s in r) and any(s[0] >= -.012 and s[1] < .17 for s in r)
     fork = next((i for i in range(at(.42), at(.85)) if all(split(r) for r in front[i:i + 4])), None)
     if fork is None:
         return None
