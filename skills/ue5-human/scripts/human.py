@@ -942,7 +942,7 @@ def check_meta(o, have, path):
             save(SETTINGS, dict(settings(), signed_in=True))
 
         def outfit():
-            clear(f"{o.who}_outfit.fbx", f"{o.who}_fit.json", f"{o.who}_hidden.png")
+            clear(f"{o.who}_outfit.fbx", f"{o.who}_fit.json", f"{o.who}_hidden.png", f"{o.who}_feet.png")
             if worn:
                 blender(have, "body.py", log("outfit"), have["assets"], out, path, bare)
 

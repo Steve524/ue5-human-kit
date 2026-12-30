@@ -43,6 +43,7 @@ SHOES = dict(
     ankle_boots="shoes01/clothes/toigo_ankle_boots_male", ankle_boots_slim="shoes01/clothes/toigo_ankle_boots_female", flats="shoes01/clothes/toigo_flats", ballet_flats="shoes01/clothes/toigo_ballet_flats",
     sneakers="shoes02/clothes/culturalibre_sneakers", running="shoes02/clothes/punkduck_running_shoes_01", tennis="shoes02/clothes/punkduck_tennis_shoes",
     oxford="shoes02/clothes/mindfront_shoes_oxford_male", biker_boots="shoes03/clothes/mindfront_shoes_biker_boots_male", winter_boots="shoes03/clothes/punkduck_winter_boots",
+    lace_boots="made/clothes/lace_boots",
 )
 # Assumed by gender. dark: how much the materials darken the painted skin. shade and tone: how light and what colour it is painted.
 WOMAN = dict(dark=.48, shade=.76, tone=(.95, .86, .82), shoulders=(.166, .230), shirt="tee", trousers="slim_jeans", shoes="sneakers")

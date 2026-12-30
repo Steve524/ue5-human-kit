@@ -165,6 +165,22 @@ def shoe_bumped(g, colour, normal):
     return shoe(g, colour)
 
 
+def shoe_drawn(g, colour, normal, masks):
+    k = g.picture("Masks", masks, "masks")
+    for i, to in enumerate(("ROUGHNESS", "METALLIC", "AMBIENT_OCCLUSION")):
+        g.out(g.code(f"return K[{i}];", 1, K=(k, "RGB")), to)
+    g.out(g.picture("Normal", normal, "normal"), "NORMAL")
+    c, tint = g.picture("Colour", colour, "colour"), g.colour("Tint", (1, 1, 1, 1))
+    g.out(g.code("return C*T;", 3, C=(c, "RGB"), T=(tint, "")), "BASE_COLOR")
+    return g.done()
+
+
+def shod(pictures, start):
+    """The parent for shoes with these pictures. start: gives the picture of a kind that the parent itself is made with."""
+    name, build = ("M_ShoesDrawn", shoe_drawn) if "Masks" in pictures else ("M_ShoesBumped", shoe_bumped) if "Normal" in pictures else ("M_Shoes", shoe)
+    return parent(name, build, *[start(k) for k in ("Colour", "Normal", "Masks") if k in pictures])
+
+
 def worn(slot, material, pictures, colours):
     name = f"MI_{WHO}_{slot}"
     i = lib.load_asset(f"{HOME}/{name}") if lib.does_asset_exist(f"{HOME}/{name}") else tools.create_asset(name, HOME, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
@@ -194,9 +210,8 @@ def materials(said):
         colours[part.capitalize() + "Weave"] = (across / WIDE[kind], up / WIDE[kind], DEEP[kind], 0)
     out["clothes"] = worn("clothes", parent("M_Cloth", cloth, *clothes, next(iter(weaves.values()))), pictures, colours)
     pair = dict(Colour=texture(f"{WHO}_shoes_colour"))
-    if os.path.exists(f"{FROM}/{WHO}_shoes_normal.png"):
-        pair["Normal"] = texture(f"{WHO}_shoes_normal")
-    out["shoes"] = worn("shoes", parent("M_ShoesBumped", shoe_bumped, *pair.values()) if "Normal" in pair else parent("M_Shoes", shoe, *pair.values()), pair, {})
+    pair.update({k.capitalize(): texture(f"{WHO}_shoes_{k}") for k in ("normal", "masks") if os.path.exists(f"{FROM}/{WHO}_shoes_{k}.png")})
+    out["shoes"] = worn("shoes", shod(pair, pair.get), pair, {})
     return out
 
 

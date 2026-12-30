@@ -327,10 +327,7 @@ def wear(said, hair):
             return worn(slot, parent("M_OpenLash"), maps)
         if slot == "clothes":
             return cloth(said)
-        maps.pop("Masks", None)
-        bumped = "Normal" in maps
-        base = K["parent"]("M_ShoesBumped", K["shoe_bumped"], plain("colour"), plain("normal")) if bumped else K["parent"]("M_Shoes", K["shoe"], plain("colour"))
-        return worn(slot, base, maps)
+        return worn(slot, K["shod"](maps, lambda k: plain(k.lower())), maps)
     return for_slot
 
 
