@@ -190,14 +190,14 @@ priv fn run_action(action: str, work_in: str, editor_in: str, project_in: str, p
     }
     let live_txt = std.path.join(work, "live.txt")
     std.sys.write_text(live_txt, "")?
-    let live_py = std.path.join(work, "live.py").replace("\\", "/")
     let live_log = std.path.join(work, "live.log")
     let ed = resolve_abs(editor_in)
     let prj = resolve_abs(project_in)
     let env = make_env(who, work, py_exe, model, seg, step)
     let uargs: Vec<str> = [
         prj,
-        "-ExecCmds=py \"$live_py\"",
+        // Without double quotes: Unreal ends the command at one inside it, and then waits for ever with nothing to do. A comma would end it too.
+        "-ExecCmds=py import os; import pathlib; __file__ = os.environ['FIT_WORK'] + '/live.py'; exec(pathlib.Path(__file__).read_bytes())",
         "-RenderOffscreen",
         "-unattended",
         "-nosplash",

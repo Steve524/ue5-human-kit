@@ -44,6 +44,24 @@ def test_id_is_a_filename_component(tmp_path, who):
         fit["initialize"](tmp_path / "unused", who, tmp_path, Path(__file__))
 
 
+def test_unreal_gets_the_whole_command():
+    """Seen in 5.9: a double quote inside it, and the editor opened with nothing to do and never closed."""
+    blood = (ROOT / "cli/fit.blood").read_text(encoding="utf8")
+    assert '"' not in fit["LIVE"] and "," not in fit["LIVE"] and f'"{fit["LIVE"]}"' in blood
+
+
+def test_a_new_character_can_be_posed(tmp_path):
+    """init writes only `fwd`; the pose step asked for more and broke on everybody new."""
+    import ast
+    source = (ROOT / "tools/final.py").read_text(encoding="utf8")
+    posture = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "posture")
+    (tmp_path / "posture.json").write_text('{"new": {"fwd": 1.5}}')
+    space = {"R": str(tmp_path)}
+    exec(compile(ast.Module([posture], []), "final", "exec"), space)
+    got = space["posture"]("new")
+    assert got["fwd"] == 1.5 and all(got[k] == 0 for k in ("trap", "clav", "shoulder"))
+
+
 def test_topology_disable_blood(tmp_path, monkeypatch):
     (tmp_path / "fit.json").write_text(json.dumps(dict(who="test", model="model", segmenter="")))
     (tmp_path / "topology.exe").touch()

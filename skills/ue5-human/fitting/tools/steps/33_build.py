@@ -30,7 +30,12 @@ def build(w):
     b.absolute_build_path = "/Game/MetaHumans"
     b.common_folder_path = "/Game/MetaHumans/Common"
     b.enable_wardrobe_item_validation = False
-    tryit("build " + n, lambda: S.build_meta_human(character=c, params=b))
+    try:
+        S.build_meta_human(character=c, params=b)
+    except RuntimeError as e:
+        if "Face_ControlBoard_CtrlRig" not in str(e):    # it complains about this control rig after it has succeeded; whether it has is seen below
+            raise
+    say("built", n)
     yield 3
     LIB.save_directory("/Game/MetaHumans", True, True)
     L_ = [a.split(".")[0] for a in LIB.list_assets("/Game/MetaHumans/" + n, True)]

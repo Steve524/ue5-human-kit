@@ -61,6 +61,9 @@ def steps():
             flat(verts()[:n]).tofile(o)
             if q % 100 == 0:
                 say("basis", q, round(time.time() - t0))
+            if q % 20 == 0:    # every shape leaves .14 GB behind, and there are 1198
+                U.SystemLibrary.execute_console_command(None, "TRANSACTION RESET")
+                U.SystemLibrary.collect_garbage()
             if q % 4 == 0:
                 yield 0.01
     S.set_face_model_coefficients(c, k0)

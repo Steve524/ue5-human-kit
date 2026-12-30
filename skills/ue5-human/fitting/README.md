@@ -79,7 +79,7 @@ Facepaint, makeup, iris, despot and tattoo scripts need the matching local UVs, 
 
 ## Verification boundary
 
-Offline, hair, clothes and the measuring tools were run on one existing character's Creator exports and compared with the scripts they come from. The complete sequence from a new Creator project through a dressed preview still needs an Unreal run. Advanced corrections can require additional landmarks, captures and texture files. On a Mac and on Linux only the tests have run. No character settings, meshes, images or learned models are distributed.
+Offline, hair, clothes and the measuring tools were run on one existing character's Creator exports and compared with the scripts they come from. From a new Creator project, everything up to and including `pose` has run in Unreal 5.9, on one drawn character. Dressing a new character through to the preview still needs an Unreal run. Basis takes about 26 GB of memory: close other editors first. Advanced corrections can require additional landmarks, captures and texture files. On a Mac and on Linux only the tests have run. No character settings, meshes, images or learned models are distributed.
 
 ## Standalone fitting tools
 

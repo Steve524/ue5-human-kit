@@ -15,6 +15,9 @@ TOOLS = Path(__file__).resolve().parent / "tools"
 PROGRAMS = {("darwin", "arm64"): "mac", ("linux", "x86_64"): "linux"}.get((sys.platform, platform.machine()))
 STEPS = {"basis": "05_basis", "fit": "20_people", "build": "33_build", "pose": "184", "preview": "preview"}
 
+# Without double quotes: Unreal ends the command at one inside it, and then waits for ever with nothing to do. A comma would end it too.
+LIVE = "-ExecCmds=py import os; import pathlib; __file__ = os.environ['FIT_WORK'] + '/live.py'; exec(pathlib.Path(__file__).read_bytes())"
+
 
 def initialize(work, who, sheets, model, segmenter=None):
     if not re.fullmatch("[a-z][a-z0-9]*", who):
@@ -90,7 +93,7 @@ def run(work, action, editor=None, project=None):
             [
                 str(editor.resolve()),
                 str(project.resolve()),
-                f'-ExecCmds=py "{(work / "live.py").as_posix()}"',
+                LIVE,
                 "-RenderOffscreen",
                 "-unattended",
                 "-nosplash",

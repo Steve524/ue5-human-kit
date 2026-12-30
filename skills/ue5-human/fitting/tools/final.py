@@ -104,9 +104,10 @@ def instance(name, parent, tex):
 
 
 def posture(who):
+    """as measured so far; a new character has only `fwd`, and stands as Creator made her until the rest is measured"""
     import json
 
-    return json.load(open(R + "/posture.json"))[who]
+    return dict(dict.fromkeys(("fwd", "trap", "clav", "shoulder", "stance", "shin", "toe"), 0), **json.load(open(R + "/posture.json"))[who])
 
 
 def mould(who, d):
