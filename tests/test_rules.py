@@ -109,6 +109,18 @@ def test_blood_evens_out_and_leads_hair_as_numpy_does(seed, points, times):
 
 
 @sums
+@pytest.mark.parametrize("deep", (1, 2, 3))
+def test_blood_works_out_every_place_as_numpy_does(deep):
+    rng = np.random.default_rng(deep)
+    values, tri, shares = rng.normal(0, 1, (30000, deep)).astype(np.float32), rng.integers(0, 10000, 200001), rng.dirichlet((1, 1, 1), 200001)
+    ways = rng.normal(0, 1, (70001, 3)).astype(np.float32)
+    ways[:2] = 0
+    for what in (lambda: raster.inside(values, tri, shares), lambda: raster.ease(.012, -.004, values), lambda: raster.ease(0, 1, values.T), lambda: raster.unit(ways)):
+        a, b = both(what)
+        assert a.dtype == b.dtype == np.float32 and np.array_equal(a, b)
+
+
+@sums
 def test_nearest_place():
     rng = np.random.default_rng(1)
     p, corners, spots = rng.random((60, 3), np.float32), rng.integers(0, 60, (200, 3)).astype(np.int32), rng.uniform(-.5, 1.5, (300, 3)).astype(np.float32)

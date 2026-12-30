@@ -128,6 +128,39 @@ def blur(a, r):
     return out
 
 
+def in_blood(a, *numbers):
+    """Whether Blood does it: with many values, and only of the kinds with which it comes out as numpy has it, to the last bit."""
+    return bake.LIB and isinstance(a, np.ndarray) and a.dtype == np.float32 and a.size > 9999 and all(type(n) in (int, float) for n in numbers)
+
+
+def ease(a, b, x):
+    """0 at a, 1 at b, and soft between."""
+    if in_blood(x, a, b):
+        out = np.empty(x.shape, np.float32)
+        bake.call("bake_ease", bake.of(x), float(a), float(b - a), out)
+        return out
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def unit(v):
+    """Ways, (..., 3), each one long."""
+    if in_blood(v) and v.shape[-1] == 3:
+        out = np.empty(v.shape, np.float32)
+        bake.call("bake_unit", bake.of(v), out)
+        return out
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def inside(a, tri, shares):
+    """Values given at the corners of triangles, (3 n, deep), at places inside them: the triangle of each, and its shares of the three corners."""
+    if in_blood(a):
+        out = np.empty((len(tri), a.shape[1]), np.float32)
+        bake.call("bake_take", bake.of(a), a.shape[1], bake.of(tri, np.int64), bake.of(shares, float), out)
+        return out
+    return sum(a[tri * 3 + j] * shares[:, j, None] for j in range(3)).astype(np.float32)
+
+
 def lumps(q, cell, seed, octaves):
     q, total, much_n = np.asarray(q, np.float32), 0, 0
     for o in range(octaves):

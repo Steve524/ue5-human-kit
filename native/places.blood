@@ -1,0 +1,57 @@
+namespace bake
+
+// What face.py asks of every place of a sheet, millions at a time: each stands alone, and comes out as numpy has it, to the last bit.
+
+/// Values at the corners of triangles, `deep` for each, read inside them. which: the triangle of each place; shares: how much of its three corners.
+@export("bake_take")
+pub fn bake_take(values: [f32], deep: u64, which: [i64], shares: [f64], mut out: [f32]) -> i32 {
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 16384 * deep) { k, part =>
+            for i in 0..part.len() / deep {
+                let n = (k * 16384 + i) * 3
+                let a = which[k * 16384 + i].to_u64() * 3 * deep
+                for c in 0..deep {
+                    part[i * deep + c] = (values[a + c].to_f64() * shares[n] + values[a + deep + c].to_f64() * shares[n + 1] + values[a + 2 * deep + c].to_f64() * shares[n + 2]).to_f32()
+                }
+            }
+        }
+    }
+    0
+}
+
+/// 0 at `from`, 1 a `long` further on, and soft between.
+@export("bake_ease")
+pub fn bake_ease(x: [f32], from: f64, long: f64, mut out: [f32]) -> i32 {
+    let a = from.to_f32()
+    let d = long.to_f32()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 65536) { k, part =>
+            let given = x[k * 65536..k * 65536 + part.len()]
+            for i in 0..part.len() {
+                let t = std.f32.min(std.f32.max((given[i] - a) / d, 0.0), 1.0)
+                part[i] = t * t * (3.0 - 2.0 * t)
+            }
+        }
+    }
+    0
+}
+
+/// Ways in space, each one long.
+@export("bake_unit")
+pub fn bake_unit(v: [f32], mut out: [f32]) -> i32 {
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 49152) { k, part =>
+            let given = v[k * 49152..k * 49152 + part.len()]
+            for i in 0..part.len() / 3 {
+                let x = given[i * 3]
+                let y = given[i * 3 + 1]
+                let z = given[i * 3 + 2]
+                let long = std.f32.max((x * x + y * y + z * z).sqrt(), 0.000000000001)
+                part[i * 3] = x / long
+                part[i * 3 + 1] = y / long
+                part[i * 3 + 2] = z / long
+            }
+        }
+    }
+    0
+}
