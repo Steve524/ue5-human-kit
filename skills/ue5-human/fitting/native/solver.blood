@@ -180,6 +180,16 @@ pub fn fit_lstsq(a: [f64], m: u64, n: u64, b: [f64], k: u64, mut x: [f64]) -> i3
     0
 }
 
+@inline
+priv fn add_run(mut acc: [f64], v: [f64], k: f64) -> () {
+    for i in 0..std.num.min(acc.len(), v.len()) { acc[i] += v[i] * k }
+}
+
+@inline
+priv fn add_run32(mut acc: [f64], v: [f32], k: f64) -> () {
+    for i in 0..std.num.min(acc.len(), v.len()) { acc[i] += v[i].to_f64() * k }
+}
+
 /// Multi-channel separable anisotropic 2D Gaussian filter.
 /// mode: 0=reflect, 1=nearest.
 @export("fit_gauss2d_aniso")
@@ -196,46 +206,42 @@ pub fn fit_gauss2d_aniso(src: [f32], w: u64, h: u64, ch: u64, sy: f64, sx: f64, 
     let ry = (ky.len() / 2).to_i64()
     let wi = w.to_i64()
     let hi = h.to_i64()
+    let row_elems = w * ch
     let tmp: Vec<f32> = Vec.filled(total, 0.0)
-    // Horizontal pass
+    // Both passes add one weighted run at a time, so that the inner loop has neither edges nor strides.
     if sx > 0.0 {
-        for y in 0..h {
-            let row = y * w
-            for x in 0..w {
-                let xi = x.to_i64()
-                for c in 0..ch {
-                    let acc = 0.0
-                    for k in -rx..=rx {
-                        let xx = reflect_b(xi + k, wi, mode)
-                        acc += src[(row + xx) * ch + c].to_f64() * kx[(k + rx).to_u64()]
+        let wide = w + kx.len() - 1
+        provide { std.tasks.PoolTasks } {
+            std.tasks.par_for_chunks_mut(mut tmp.view_of_mut(), row_elems * 16) { kch, part =>
+                let line: Vec<f64> = Vec.filled(wide * ch, 0.0)      // the row with its edges carried on
+                let acc: Vec<f64> = Vec.filled(row_elems, 0.0)
+                for r in 0..part.len() / row_elems {
+                    let row = (kch * 16 + r) * w
+                    for x in 0..wide {
+                        let xx = reflect_b(x.to_i64() - rx, wi, mode)
+                        for c in 0..ch { line[x * ch + c] = src[(row + xx) * ch + c].to_f64() }
                     }
-                    tmp[(row + x) * ch + c] = acc.to_f32()
+                    for i in 0..row_elems { acc[i] = 0.0 }
+                    for k in 0..kx.len() { add_run(mut acc.view_of_mut(), line[k * ch..k * ch + row_elems], kx[k]) }
+                    for i in 0..row_elems { part[r * row_elems + i] = acc[i].to_f32() }
                 }
             }
         }
     } else {
         for i in 0..total { tmp[i] = src[i] }
     }
-    // Vertical pass
     if sy > 0.0 {
-        let row_elems = w * ch
         provide { std.tasks.PoolTasks } {
             std.tasks.par_for_chunks_mut(mut out, row_elems * 16) { kch, part =>
-                let y0 = kch * 16
-                let rows = part.len() / row_elems
-                for r in 0..rows {
-                    let yi = (y0 + r).to_i64()
-                    let roff = r * row_elems
-                    for x in 0..w {
-                        for c in 0..ch {
-                            let acc = 0.0
-                            for k in -ry..=ry {
-                                let yy = reflect_b(yi + k, hi, mode)
-                                acc += tmp[(yy * w + x) * ch + c].to_f64() * ky[(k + ry).to_u64()]
-                            }
-                            part[roff + x * ch + c] = acc.to_f32()
-                        }
+                let acc: Vec<f64> = Vec.filled(row_elems, 0.0)
+                for r in 0..part.len() / row_elems {
+                    let yi = (kch * 16 + r).to_i64()
+                    for i in 0..row_elems { acc[i] = 0.0 }
+                    for k in -ry..=ry {
+                        let from = reflect_b(yi + k, hi, mode) * row_elems
+                        add_run32(mut acc.view_of_mut(), tmp[from..from + row_elems], ky[(k + ry).to_u64()])
                     }
+                    for i in 0..row_elems { part[r * row_elems + i] = acc[i].to_f32() }
                 }
             }
         }

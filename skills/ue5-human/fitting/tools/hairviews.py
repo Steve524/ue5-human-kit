@@ -315,7 +315,7 @@ elif SH == "face":
                 s_vals = SC[0] * np.linspace(0.92, 1.08, 17)
                 ty_offs = np.arange(-120, 121, 2) * 1.0
                 best = fitnative.profile_align(
-                    ed, er, ry, s_vals, ty_offs, ty_base=float(B[152, 1]), min_frac=0.95, sign_mode=0
+                    ed, er, ry, s_vals, ty_offs, ty_base=float(B[152, 1]), pivot=float(py[1]), min_frac=0.95, sign_mode=0
                 )
             else:
                 best = (1e9,)

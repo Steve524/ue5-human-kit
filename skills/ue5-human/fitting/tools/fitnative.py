@@ -188,13 +188,13 @@ def _bind(lib):
     lib.fit_weighted_gather.restype = i32
     lib.fit_strand_blend.argtypes = [vp, sz, vp, sz, u64, u64, u64, vp, sz]
     lib.fit_strand_blend.restype = i32
-    lib.fit_hair_ao.argtypes = [vp, sz, vp, sz, f64, f64, u64, f64, f64, f64, f64, vp, sz]
+    lib.fit_hair_ao.argtypes = [vp, sz, vp, sz, vp, sz, f64, u64, f64, f64, f64, f64, vp, sz]
     lib.fit_hair_ao.restype = i32
     lib.fit_hair_tone_field.argtypes = [vp, sz, vp, sz, u64, u64, u64, vp, sz]
     lib.fit_hair_tone_field.restype = i32
     lib.fit_smooth_field_2d.argtypes = [vp, sz, vp, sz, u64, u64, u64, f64, f32, vp, sz]
     lib.fit_smooth_field_2d.restype = i32
-    lib.fit_profile_align.argtypes = [vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, f64, f64, i32, vp, sz]
+    lib.fit_profile_align.argtypes = [vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, f64, f64, f64, i32, vp, sz]
     lib.fit_profile_align.restype = i32
     lib.fit_structure_tensor_dir.argtypes = [vp, sz, vp, sz, u64, u64, f64, vp, sz, vp, sz]
     lib.fit_structure_tensor_dir.restype = i32
@@ -904,10 +904,13 @@ def strand_blend(w, guides):
 def hair_ao(pts, nrm, seg_len, vox_step=0.25, pad_vox=2, s_min=0.35, s_max=3.6, s_step=0.35, sigma=0.7):
     pc, pp, pn = _arg(pts, np.float64)
     nc, np_, nn = _arg(nrm, np.float64)
+    sc, sp, sn = _arg(np.atleast_1d(seg_len), np.float64)  # one length for all, or one for each strand
+    if pc.shape[0] % sc.size:
+        raise ValueError("hair_ao: points do not divide into strands")
     out = np.empty(pc.shape[0], dtype=np.float64)
     _check(
         "fit_hair_ao",
-        LIB.fit_hair_ao(pp, pn, np_, nn, float(seg_len), float(vox_step), int(pad_vox), float(s_min), float(s_max), float(s_step), float(sigma), out.ctypes.data, out.size),
+        LIB.fit_hair_ao(pp, pn, np_, nn, sp, sn, float(vox_step), int(pad_vox), float(s_min), float(s_max), float(s_step), float(sigma), out.ctypes.data, out.size),
     )
     return out
 
@@ -934,7 +937,7 @@ def smooth_field_2d(num, den, sigma, eps=1e-3):
     return out[..., 0] if two_d else out
 
 
-def profile_align(ed, er, ry, s_vals, ty_offs, ty_base=0.0, min_frac=0.95, sign_mode=0):
+def profile_align(ed, er, ry, s_vals, ty_offs, ty_base=0.0, pivot=0.0, min_frac=0.95, sign_mode=0):
     edc, edp, edn = _arg(ed, np.float64)
     erc, erp, ern = _arg(er, np.float64)
     ryc, ryp, ryn = _arg(ry, np.int32)
@@ -943,7 +946,7 @@ def profile_align(ed, er, ry, s_vals, ty_offs, ty_base=0.0, min_frac=0.95, sign_
     out = np.empty(4, dtype=np.float64)
     _check(
         "fit_profile_align",
-        LIB.fit_profile_align(edp, edn, erp, ern, ryp, ryn, sp, sn, tp, tn, float(ty_base), float(min_frac), int(sign_mode), out.ctypes.data, out.size),
+        LIB.fit_profile_align(edp, edn, erp, ern, ryp, ryn, sp, sn, tp, tn, float(ty_base), float(pivot), float(min_frac), int(sign_mode), out.ctypes.data, out.size),
     )
     return float(out[0]), float(out[1]), float(out[2]), float(out[3])
 

@@ -155,9 +155,10 @@ pub fn fit_strand_blend(w: [f64], guides: [f64], n: u64, ng: u64, kc: u64, mut o
 /// Full volumetric hair ambient occlusion matching groom.py lines 1104-1112:
 /// splat points into 3D voxel grid, 3D Gaussian smooth, march along normals accumulating trilinear optical depth.
 @export("fit_hair_ao")
-pub fn fit_hair_ao(pts: [f64], nrm: [f64], seg_len: f64, vox_step: f64, pad_vox: u64, s_min: f64, s_max: f64, s_step: f64, sigma: f64, mut out_od: [f64]) -> i32 {
+pub fn fit_hair_ao(pts: [f64], nrm: [f64], seg_len: [f64], vox_step: f64, pad_vox: u64, s_min: f64, s_max: f64, s_step: f64, sigma: f64, mut out_od: [f64]) -> i32 {
     let np_ = out_od.len()
     if np_ == 0 { return 0 }
+    let per = std.num.max(np_ / seg_len.len(), 1)      // points of one strand, which share its length
     let min_x = pts[0]
     let min_y = pts[1]
     let min_z = pts[2]
@@ -181,12 +182,11 @@ pub fn fit_hair_ao(pts: [f64], nrm: [f64], seg_len: f64, vox_step: f64, pad_vox:
     let nz = ((max_z - min_z) * inv_step).ceil().to_u64() + pad_vox
     let total = nx * ny * nz
     let vol: Vec<f32> = Vec.filled(total, 0.0)
-    let w_f32 = seg_len.to_f32()
     for i in 0..np_ {
         let ix = std.num.min(((pts[i * 3] - min_x) * inv_step).to_u64(), nx - 1)
         let iy = std.num.min(((pts[i * 3 + 1] - min_y) * inv_step).to_u64(), ny - 1)
         let iz = std.num.min(((pts[i * 3 + 2] - min_z) * inv_step).to_u64(), nz - 1)
-        vol[(ix * ny + iy) * nz + iz] += w_f32
+        vol[(ix * ny + iy) * nz + iz] += seg_len[i / per].to_f32()
     }
     let sm: Vec<f32> = Vec.filled(total, 0.0)
     let _ = fit_gauss3d(vol.view_of(), nx, ny, nz, sigma, sigma, sigma, 0, mut sm.view_of_mut())
@@ -341,11 +341,12 @@ pub fn fit_smooth_field_2d(num: [f32], den: [f32], w: u64, h: u64, ch: u64, sigm
 }
 
 /// Brute-force 2D profile silhouette alignment search matching hairviews.py (lines 275-285) and hd/bald.py (lines 54-63).
+/// ty = ty_offs + ty_base - s * pivot in sign_mode 0: the scale turns about the row `pivot`, which need not be whole.
 /// sign_mode: 0 -> y2 = ry * s + ty, q = interp(y2, ed) - s * er[ry], err = mean|q - median(q)|
 /// sign_mode: 1 -> y = (ry - ty) / s, f = interp(y, ea) * s - eb[ry], tx = -median(f), err = mean|f + tx|
 /// out_best = [err, s, tx, ty] (length 4).
 @export("fit_profile_align")
-pub fn fit_profile_align(ed: [f64], er: [f64], ry: [i32], s_vals: [f64], ty_offs: [f64], ty_base: f64, min_frac: f64, sign_mode: i32, mut out_best: [f64]) -> i32 {
+pub fn fit_profile_align(ed: [f64], er: [f64], ry: [i32], s_vals: [f64], ty_offs: [f64], ty_base: f64, pivot: f64, min_frac: f64, sign_mode: i32, mut out_best: [f64]) -> i32 {
     let ned = ed.len()
     let nr = ry.len()
     let best_err = 1e30
@@ -360,22 +361,17 @@ pub fn fit_profile_align(ed: [f64], er: [f64], ry: [i32], s_vals: [f64], ty_offs
         let s = s_vals[si]
         for ti in 0..ty_offs.len() {
             let ty = if sign_mode == 0 {
-                ty_offs[ti] + (ty_base - s * ry[nr - 1].to_f64())
+                ty_offs[ti] + (ty_base - s * pivot)
             } else {
                 ty_offs[ti]
             }
             let cnt: u64 = 0
             for ri in 0..nr {
                 let r = ry[ri].to_f64()
-                let y = if sign_mode == 0 { r * s + ty } else { (r - ty) / s }
-                let ev = if y >= 0.0 && y <= max_idx {
-                    let y0 = y.floor().to_u64()
-                    let y1 = std.num.min(y0 + 1, ned - 1)
-                    let fy = y - y0.to_f64()
-                    ed[y0] + fy * (ed[y1] - ed[y0])
-                } else {
-                    0.0 / 0.0
-                }
+                let y = std.f64.max(0.0, std.f64.min(max_idx, if sign_mode == 0 { r * s + ty } else { (r - ty) / s }))      // as numpy.interp: the ends carry on
+                let y0 = y.floor().to_u64()
+                let fy = y - y0.to_f64()
+                let ev = if fy > 0.0 { ed[y0] + fy * (ed[y0 + 1] - ed[y0]) } else { ed[y0] }
                 let rv = er[ry[ri].to_u64()]
                 let q = if sign_mode == 0 { ev - s * rv } else { ev * s - rv }
                 if q == q && (q - q) == 0.0 {

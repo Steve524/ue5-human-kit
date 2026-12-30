@@ -297,6 +297,15 @@ def test_pipeline_color_interp_blend_ao_tone_smooth():
         od_exp += map_coordinates(H3, ((pts + nrm * s - pmin) / 0.5).T, order=1)
     assert np.allclose(od_b, od_exp, atol=1e-3)
 
+    # every strand has a length of its own: 10 strands of 20 points
+    seg = rng.uniform(0.05, 0.6, 10)
+    H3 = np.zeros(dim, "f4")
+    np.add.at(H3, tuple(g_.astype(int).T), np.repeat(seg, 20))
+    H3 = gaussian_filter(H3, 0.7)
+    od_exp = sum(map_coordinates(H3, ((pts + nrm * s - pmin) / 0.5).T, order=1) for s in np.arange(0.35, 2.1, 0.35))
+    od_b = fitnative.hair_ao(pts, nrm, seg, vox_step=0.5, pad_vox=2, s_min=0.35, s_max=2.1, s_step=0.35, sigma=0.7)
+    assert np.allclose(od_b, od_exp, atol=1e-3)
+
     # hair_tone_field parity
     num = rng.normal(size=(6, 8, 10, 3)).astype(np.float32)
     den = rng.uniform(0, 1, (6, 8, 10)).astype(np.float32)
@@ -325,18 +334,19 @@ def test_profile_align_structure_tensor_idw_dist_transfer():
     rng = np.random.default_rng(101)
     # profile_align sign_mode 0 & 1
     ed = 50.0 + 10.0 * np.sin(np.linspace(0, 6, 120))
+    ed[:4] = np.nan  # rows without an outline
     er = 40.0 + 8.0 * np.sin(np.linspace(0.2, 5.5, 120))
     ry = np.arange(20, 90, dtype=np.int32)
     s_vals = np.linspace(0.95, 1.05, 5)
     ty_offs = np.arange(-10, 11, 2, dtype=np.float64)
     for mode in (0, 1):
-        got = fitnative.profile_align(ed, er, ry, s_vals, ty_offs, ty_base=90.0 if mode == 0 else 0.0, min_frac=0.8, sign_mode=mode)
+        got = fitnative.profile_align(ed, er, ry, s_vals, ty_offs, ty_base=90.0 if mode == 0 else 0.0, pivot=89.6, min_frac=0.8, sign_mode=mode)
         best = (1e30,)
         for s in s_vals:
             for t in ty_offs:
-                ty = t + (90.0 - s * ry[-1]) if mode == 0 else t
+                ty = t + (90.0 - s * 89.6) if mode == 0 else t  # hairviews.py: py[1] is no whole row
                 y = (ry * s + ty) if mode == 0 else ((ry - ty) / s)
-                ev = np.interp(y, np.arange(len(ed)), ed, left=np.nan, right=np.nan)
+                ev = np.interp(y, np.arange(len(ed)), ed)
                 q = (ev - s * er[ry]) if mode == 0 else (ev * s - er[ry])
                 k = np.isfinite(q)
                 if k.mean() < 0.8:
@@ -426,3 +436,16 @@ def test_fitting_sheets_silhouette_native_and_fallback(monkeypatch):
     assert np.allclose(df_nat, df_fb, atol=1e-10, equal_nan=True)
     assert np.allclose(ds_nat, ds_fb, atol=1e-10, equal_nan=True)
     assert sh.fitnative.LIB.blood_last_trap_code() == 0
+
+
+@needs_lib
+@pytest.mark.parametrize("mode", ("reflect", "nearest"))
+@pytest.mark.parametrize("sigma", (0.6, 9.0, (0.0, 2.0), (3.0, 0.0)))
+def test_blur_of_small_and_wide_pictures(mode, sigma):
+    from scipy.ndimage import gaussian_filter
+
+    for shape in ((5, 70, 3), (70, 5, 3), (33, 41, 1), (1, 1, 2)):
+        a = np.random.default_rng(1).random(shape).astype("f4")
+        s = sigma if isinstance(sigma, tuple) else (sigma, sigma)
+        want = np.stack([gaussian_filter(a[..., c].astype(float), s, mode=mode) for c in range(shape[2])], -1)
+        assert np.allclose(fitnative.gauss2d_aniso(a, sigma, mode=mode), want, atol=2e-6)
