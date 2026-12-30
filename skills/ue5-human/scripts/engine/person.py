@@ -33,6 +33,9 @@ TROUSERS = dict(
     cargo=("pants01/clothes/cortu_cargo_pants", "twill", .04, .02),
     twill=("pants02/clothes/mindfront_male_trousers_1", "twill", .03, .02, dict(picture=dict(trousers=.12), bumps=dict(trousers=.2), folds=dict(trousers=.6))),    # it shows old jeans, creased dark at the shins
     worn_jeans=("pants02/clothes/mindfront_female_trousers_1", "twill", .03, .02),
+    # skirts, which skirts.py makes round the person: nobody's model
+    pencil_skirt=("made/skirts/pencil", "twill", 0, .02), straight_skirt=("made/skirts/straight", "denim", 0, .02), skater_skirt=("made/skirts/skater", "twill", 0, .012), midi_skirt=("made/skirts/midi", "pique", 0, .015),
+    ruffled_skirt=("made/skirts/ruffled", "pique", 0, .008), tiered_skirt=("made/skirts/tiered", "pique", 0, .008),
 )
 SHOES = dict(
     ankle_boots="shoes01/clothes/toigo_ankle_boots_male", ankle_boots_slim="shoes01/clothes/toigo_ankle_boots_female", flats="shoes01/clothes/toigo_flats", ballet_flats="shoes01/clothes/toigo_ballet_flats",
@@ -48,10 +51,10 @@ BODY = dict(gender=None, age=.5, muscle=.5, weight=.5, height=.5, proportions=.5
 RULE = lambda c, sat, X, Y, Z: c < .3
 IS_BODY = dict(gender=0., age=.5, muscle=.5, weight=.5, height=.5, proportions=.5, race=(0., 0., 1.))
 IS = dict(shirt="tee", trousers="slim_jeans", shoes="sneakers", shirt_colour=(.45, .45, .44), trousers_colour=(.05, .07, .12), trousers_tint=(1., 1., 1.), button=(.30, .26, .20), plaid=.080, plaid_line=True, stripes=.0042, mud=.5,
-          slack=dict(shirt=.05), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
+          slack=dict(shirt=.05), socks=.20, socks_colour=(.6, .6, .58), lace=True, bows=(), headdress=True, trim_colour=(.75, .73, .70), shoulders=(.166, .230), wrinkles=.4, spots=.3, shape={}, cup=(.45, .45), dark=.48, shade=.76, tone=(.95, .86, .82))
 
 # The same for a MetaHuman. What shapes or paints MakeHuman's skin has no place there.
-SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone")
+SKIN_ONLY = ("shoulders", "wrinkles", "spots", "shape", "cup", "dark", "shade", "tone", "socks", "socks_colour", "bows", "headdress")
 IS_WORN = {k: v for k, v in IS.items() if k not in SKIN_ONLY}
 IS_META_BODY = dict(IS_BODY, height=168.)    # in centimetres
 TALL = (140, 210)
@@ -198,10 +201,31 @@ def opened(path, said):
             raise Wrong(f"skin = {skin!r} is not one of MakeHuman's. Choose from: {', '.join(SKINS)}")
     else:
         skin, source = None, model(said.pop("source"))
-    out = dressed(clothed(said, IS, man), body)
+    out = trimmed(dressed(clothed(said, IS, man), body), hair)
     if skin:
         out["skin"] = "system/skins/" + skin
     return {**out, **(dict(source=source) if source else {}), "face": face, "marks": marks, "eyes": eyes, "complexion": tone, "hair": hair, "pictures": pictures}
+
+
+BOWS = ("back", "front", "hair")
+
+
+def trimmed(out, hair):
+    """Socks, lace, bows and a headdress, which trims.py makes: whether they can be worn together."""
+    skirt = str(out["trousers"]).startswith("made/skirts/")
+    if "socks" in out and not .08 <= out["socks"] <= .60:
+        raise Wrong(f"socks = {out['socks']} has to be how high they reach, in metres, from .08 to .60")
+    for b in out.get("bows", ()):
+        if b not in BOWS:
+            raise Wrong(f"bows: {b!r} is no place for one. Choose from: {', '.join(BOWS)}")
+        if b != "hair" and not skirt:
+            raise Wrong(f"bows: the {b} one is tied at a skirt's waist, and they wear none")
+    ruffled = skirt and out["trousers"].endswith(("ruffled", "tiered"))
+    if out.get("lace") and not ruffled and "socks" not in out:
+        raise Wrong("lace goes on a ruffled_skirt or tiered_skirt, or on socks: they wear neither")
+    if "hair" in out.get("bows", ()) and not (hair.get("hair") if isinstance(hair, dict) else None):
+        raise Wrong("bows: one in the hair needs hair")
+    return out
 
 
 def shown(path, given):
@@ -263,6 +287,7 @@ def metahuman(path, said):
     chosen = grooms(hair)
     accessories = worn_too(said.pop("accessories", []), chosen["Hair"])
     out = clothed(said, IS_WORN, body["gender"] >= .5)
+    trimmed(dressed(out, dict(body, height=.5)), {})
     person = dict(preset=preset, **inside, hair=hair, body=body, **{k: v for k, v in out.items() if k in IS_WORN}, accessories=accessories)
     try:
         json.dumps(person)
@@ -364,4 +389,4 @@ def skin_of(body):
 def packs(spec):
     """The garments and skin of theirs, as (pack, piece): what to download and whom to credit."""
     known = wardrobe() if spec.get("accessories") else {}
-    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ())]
+    return [(p.split("/")[0], p.split("/")[-1]) for p in (spec["shirt"], spec["trousers"], spec["shoes"], spec["skin"]) if p and not p.startswith("made/")] + [(known[n]["pack"], known[n]["piece"]) for n in spec.get("accessories", ())]

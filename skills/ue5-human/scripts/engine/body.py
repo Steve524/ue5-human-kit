@@ -30,6 +30,8 @@ import metahuman
 import figure
 import paint
 import person
+import skirts
+import trims
 import wear
 from poses import ARMS_DOWN
 from mesh import attribute, corners, export, limit, pieces, places, read, soft, tree_of, triangles
@@ -745,11 +747,18 @@ def paint_clothes(name, spec, made, meta):
         colour[k], normal[k], masks[k] = (*paint.to_srgb(np.array([1.5, 1.35, 1.1] if spec["cloth"][part] == "flannel" else [.35] * 3) / 6), 1), (.5, .5, 1), (.35, 1, 0)
     strip = int(size * STRIP) + 8
     colour[:int(size * SPLIT), strip:, :3] = paint.to_srgb((np.array([1.9, 2.2, 1.9])).astype(np.float32) / 6)
+    if trim(spec):
+        trims.paint_corner(colour, normal, masks, strip)
     paint.save(OUT, f"{name}_clothes_colour", colour)
     paint.save(OUT, f"{name}_clothes_normal", normal)
     paint.save(OUT, f"{name}_clothes_masks", masks)
     with open(os.path.join(OUT, name + "_body.json"), "w") as f:  # each weave, and how many metres the sheet is across and up
         json.dump({part: dict(weave=spec["cloth"][part], metres=scales[part]) for part in ("shirt", "trousers") if part in made}, f)
+
+
+def trim(spec):
+    """Whether they wear anything of trims.py's."""
+    return bool(spec.get("lace") or spec.get("bows") or spec.get("headdress"))
 
 
 def hemline(s):
@@ -1108,6 +1117,10 @@ def paint_skin(name, spec, body):
     f, i = v.ravel(), l.ravel()
     values = np.concatenate([corners(body, "Old")[i], read(body, "Mean")[f], places(body)[f], soft(wear.in_arm(*wear.pulls(body)), np.array([e.vertices for e in body.data.edges]), 12)[f, None]], 1).astype(np.float32)
     at = draw(corners(body, "UVMap")[i] * paint.SIZE, np.arange(len(f)).reshape(-1, 3), (paint.SIZE, paint.SIZE), values)
+    if spec.get("socks"):    # on MakeHuman's sheet the nails of fingers and toes share one place: that is the fingers', for a sock is in a shoe
+        hand = np.nonzero(values[:, 8].reshape(-1, 3).min(1) > .5)[0]
+        _, theirs = draw(corners(body, "UVMap")[i] * paint.SIZE, np.arange(len(f)).reshape(-1, 3)[hand], (paint.SIZE, paint.SIZE), values[:, :1])
+        at[0][theirs & (at[0][..., 7] < .06), 8] = 1
     paint.skin(OUT, name, at, spec, maps(find(spec["skin"]))["diffuse"])
 
 
@@ -1183,6 +1196,9 @@ def make(name, spec, humans, targets):
     for path, slot in ((spec["trousers"], "trousers"), (spec["shirt"], "shirt"), (spec["shoes"], "shoes")):
         if not path:    # goes without
             continue
+        if path.startswith("made/"):
+            parts.append((None, slot, path))
+            continue
         folder = find(path)
         o = humans.add_mhclo_asset(sorted(glob.glob(os.path.join(folder, "*.mhclo")))[0], body, asset_type="Clothes", subdiv_levels=0)
         parts.append((o, slot, folder))
@@ -1231,8 +1247,15 @@ def make(name, spec, humans, targets):
 
     meta = metahuman.Meta(BARE[0], skeleton) if BARE else None    # or the open person's own, as soon as their body is finished
     done, kinds, worn = [], [], {}
-    tucked = bool(spec["shirt"] and spec.get("tucked"))
+    skirt = None
+    tucked = bool(spec["shirt"] and (spec.get("tucked") or (spec["trousers"] or "").startswith("made/skirts/")))
     for o, slot, folder in [(body, "skin", None), *parts]:
+        if o is None:    # a skirt is made round the finished body: there is nothing to fit or to hang
+            low, hi, skirt = skirts.sew(meta.flesh, wear.in_arm(meta.w, meta.names), folder.split("/")[-1], bool(spec.get("lace")))
+            worn[slot] = (low, hi, None)
+            kinds.append(slot)
+            done.append(low)
+            continue
         if o is not body:
             o.data.transform(o.matrix_basis)
             o.matrix_basis = Matrix()
@@ -1349,7 +1372,7 @@ def make(name, spec, humans, targets):
             meta.outside(hi)    # rounding it off took it in again
             own = len(o.data.vertices)
             bpy.ops.object.select_all(action="DESELECT")
-            under = [meta.flesh, *(x for x, k in zip(done, kinds) if k == "trousers")]
+            under = [meta.flesh, *(x for x, k in zip(done, kinds) if k == "trousers" and not skirt)]
             pad = padded(*under, hi) if len(under) > 1 and not tucked else None
             hang(hi, [pad] if pad else under, slot == "trousers", spec["slack"][slot], bool(spec.get("buttons")))
             meta.outside(hi)
@@ -1433,6 +1456,8 @@ def make(name, spec, humans, targets):
     for part, (low, hi, _) in worn.items():
         bpy.data.objects.remove(hi)
         low.data.uv_layers[0].data.foreach_set("uv", sheet_uv(corners(low, 0), part).astype(np.float32).ravel())
+    if skirt and "shirt" in by:
+        skirt.tuck(by["shirt"], wear.in_arm(*wear.pulls(by["shirt"])))
     # Skin.
     if opened and "shirt" in worn and "trousers" in worn and not tucked:
         over_the_waist(by["shirt"], by["trousers"])
@@ -1446,11 +1471,17 @@ def make(name, spec, humans, targets):
         if wrong > by[part]["facing"] + .06:
             raise SystemExit("a garment is inside out: not publishing this one")
         hems(by[part], neck=.002 if opened and not spec.get("buttons") else None)    # under a folded collar it covers the slit where that is sewn on
-    if tucked:
+    if tucked and not skirt:
         tuck(by["shirt"])
     for o in finish_shirt(name, spec, by["shirt"], .035) if "shirt" in by else ():
         done.append(o)
         kinds.append("shirt")
+    if trim(spec) and worn:
+        left = (int(paint.SIZE * STRIP) + 8) / paint.SIZE
+        more = [skirts.lace(skirt, skirt.style, left)] if skirt and spec.get("lace") and skirt.style.get("ruffle") else []
+        for o in more + trims.sew(spec, meta, skirt, left):
+            done.append(o)
+            kinds.append("trousers")
     bpy.data.objects.remove(rig)
     return done, kinds, skeleton, meta
 

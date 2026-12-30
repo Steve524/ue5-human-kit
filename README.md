@@ -73,7 +73,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag; MetaHu
 
 - **Licences.** Clothes and accessories are CC BY or CC0. Each person comes with a `CREDITS.md`: ship it with your game. MetaHumans come under [Epic's terms](https://www.metahuman.com/license): use them in your game, but don't put the finished files in a public repo.
 - **Nobody real.** Faces are reshaped into new people. Please don't use it to copy real ones.
-- **Not yet:** lip sync, expressions for MetaHumans, swinging hair, accessories on the open route, dresses, belts, scarves, backpacks.
+- **Not yet:** lip sync, expressions for MetaHumans, swinging hair, glasses, hats and bags on the open route, belts, scarves, backpacks.
 - **Tested on** Windows 11 with Blender 5.3 and Unreal 5.9. Mac and Linux paths are in the code, but nobody has tried them.
 
 ## Working on the kit

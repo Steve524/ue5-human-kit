@@ -826,6 +826,12 @@ def workshop(have, kind="metahuman"):
         yield project
 
 
+def made_here(worn):
+    """The scripts behind the clothes that are nobody's model. Whoever wears none is not made anew when these change."""
+    laced = any(worn.get(k) for k in ("lace", "bows", "headdress"))
+    return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py"] * laced
+
+
 def stamps_meta(have, who, spec):
     """What each stage depends on. Rigging and textures take Epic's cloud a minute or two, so the body's stamp knows nothing of hair and clothes."""
     there = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
@@ -834,7 +840,7 @@ def stamps_meta(have, who, spec):
         first = f.read().split(b"# --- dress ---")[0]    # its part for this stage
     person, looks = spec["person"], there(UNREAL, "meta_looks.py")
     body = stamp(said([version(have), *(person[k] for k in ("preset", "face", "skin", "eyes", "body"))]), first, *looks)
-    outfit = stamp(body.encode(), said(spec["body_is"]), *there(ENGINE, "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    outfit = stamp(body.encode(), said(spec["body_is"]), *there(ENGINE, *made_here(spec["body_is"]), "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
     accessories = stamp(outfit.encode(), said(person["accessories"]), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
     dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py"), *looks)
     return dict(body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
@@ -988,7 +994,8 @@ def stamps_open(have, who, spec):
     shown = lambda *names: [spec["pictures"][k] for k in names if k in spec.get("pictures", {})]
     figure, faces = shown("body", "body_side"), shown("front", "three", "side")
     read = stamp(said(sorted(spec.get("pictures", {}))), *figure, *faces, os.path.join(HERE, "pictures.py")) if figure or faces else "none"
-    body = stamp(said(spec["body_is"]), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
+    head_wear = spec["open"]["hair"] if spec["body_is"].get("bows") or spec["body_is"].get("headdress") else None    # that lies on the hair
+    body = stamp(said(spec["body_is"], *[head_wear] * bool(head_wear)), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", "bake.dll"))
     marks = rules(person_file(who))
     head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *faces, *code(HERE, *["pictures.py"] * bool(faces)), *code(ENGINE, "face.py", "ict.py", "sources.py", *["likeness.py", "places.npz"] * bool(faces)))
     hair = stamp(head.encode(), said(spec["open"]["hair"]), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py"))
