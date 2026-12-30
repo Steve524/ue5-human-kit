@@ -1,0 +1,65 @@
+namespace bake
+
+/// Evens out values over a mesh, `times` times over, by what lies along the edges at each point. still: points that are held, or nothing. a: `deep` values for each point.
+@export("bake_soft")
+pub fn bake_soft(mut a: [f64], deep: u64, edges: [i32], still: [u8], times: u64, much: f64) -> i32 {
+    let points = a.len() / deep
+    let count: Vec<f64> = Vec.filled(points, 0.0)
+    for i in edges { count[i.to_u64()] += 1.0 }
+    // summed one end of the edges after the other, as numpy does: the same to the last bit
+    let one: Vec<f64> = Vec.filled(a.len(), 0.0)
+    let other: Vec<f64> = Vec.filled(a.len(), 0.0)
+    for _ in 0..times {
+        for i in 0..a.len() {
+            one[i] = 0.0
+            other[i] = 0.0
+        }
+        for e in 0..edges.len() / 2 {
+            let i = edges[e * 2].to_u64() * deep
+            let j = edges[e * 2 + 1].to_u64() * deep
+            for c in 0..deep {
+                one[i + c] += a[j + c]
+                other[j + c] += a[i + c]
+            }
+        }
+        for i in 0..points {
+            if still.is_empty() || still[i] == 0 {
+                for c in i * deep..(i + 1) * deep { a[c] += ((one[c] + other[c]) / std.f64.max(count[i], 1.0) - a[c]) * much }
+            }
+        }
+    }
+    0
+}
+
+/// A map of the room round a head, read between its places: how far off the skin each spot is, and the way out. size: how many places the map has each way.
+@export("bake_room")
+pub fn bake_room(map: [f32], size: [i64], low: [f64], cell: f64, spots: [f64], mut out: [f32]) -> i32 {
+    let wide = size[1].to_u64()
+    let high = size[2].to_u64()
+    provide { std.tasks.PoolTasks } {
+        std.tasks.par_for_chunks_mut(mut out, 16384) { k, part =>
+            for n in 0..part.len() / 4 {
+                let s = (k * 4096 + n) * 3
+                let x = std.f64.clamp((spots[s] - low[0]) / cell, 0.0, size[0].to_f64() - 1.001)
+                let y = std.f64.clamp((spots[s + 1] - low[1]) / cell, 0.0, size[1].to_f64() - 1.001)
+                let z = std.f64.clamp((spots[s + 2] - low[2]) / cell, 0.0, size[2].to_f64() - 1.001)
+                let f = (x - x.floor()).to_f32()
+                let g = (y - y.floor()).to_f32()
+                let h = (z - z.floor()).to_f32()
+                let first = (x.to_u64() * wide + y.to_u64()) * high + z.to_u64()
+                let got: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+                for a in 0..2 {
+                    for b in 0..2 {
+                        let w = (if a == 1 { f } else { 1.0 - f }) * (if b == 1 { g } else { 1.0 - g })
+                        let j = (first + (a * wide + b) * high) * 4
+                        for c in 0..4 { got[c] = got[c] + map[j + c] * (w * (1.0 - h)) + map[j + 4 + c] * (w * h) }
+                    }
+                }
+                let long = std.f32.max((got[1] * got[1] + got[2] * got[2] + got[3] * got[3]).sqrt(), 0.000000001)
+                part[n * 4] = got[0]
+                for c in 1..4 { part[n * 4 + c] = got[c] / long }
+            }
+        }
+    }
+    0
+}

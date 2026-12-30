@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds standalone Blood CLI executables: for Windows into tools/, for the others into programs/. For Linux run it through the repository's native/linux.sh.
-# Needs Blood 0.0.25 and Clang 16 or newer.
+# Needs Blood 0.0.26 and Clang 16 or newer.
 cd "$(dirname "$0")" || exit 1
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) ext=.exe; out="${1:-../tools}"; fit="$out/.." ;;
