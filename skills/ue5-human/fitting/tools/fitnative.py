@@ -207,6 +207,16 @@ def _bind(lib):
     lib.fit_silhouette_depths.argtypes = [vp, sz, u64, u64, i32, i32, i32, vp, sz]
     lib.fit_silhouette_depths.restype = i32
 
+    # outline.blood
+    lib.fit_window_edge.argtypes = [vp, sz, vp, sz, vp, sz, vp, sz, f64, u64, vp, sz]
+    lib.fit_window_edge.restype = i32
+    lib.fit_window_percentile.argtypes = [vp, sz, vp, sz, vp, sz, vp, sz, f64, u64, f64, vp, sz]
+    lib.fit_window_percentile.restype = i32
+
+    # bones.blood
+    lib.fit_bone_sums.argtypes = [vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, vp, sz]
+    lib.fit_bone_sums.restype = i32
+
 
 LIB = opened()
 
@@ -1006,3 +1016,59 @@ def silhouette_depths(mask, y0, t, side):
     out = np.empty(7 if side else 5, dtype=np.float64)
     _check("fit_silhouette_depths", LIB.fit_silhouette_depths(mp, mn, w, h, int(y0), int(t), int(bool(side)), out.ctypes.data, out.size))
     return out
+
+
+# --- outline.blood ---
+def window_edge(pos, val, use, at, half, least):
+    """groom.py edge_() of the values in every window: evenly spaced middles `at`, `half` to each side"""
+    p, pp, pn = _arg(pos, np.float64)
+    v, vp, vn = _arg(val, np.float64)
+    u, up, un = _arg(use, np.uint8)
+    a, ap, an = _arg(at, np.float64)
+    out = np.empty(a.size)
+    _check(
+        "fit_window_edge", LIB.fit_window_edge(pp, pn, vp, vn, up, un, ap, an, half, least, out.ctypes.data, out.size)
+    )
+    return out
+
+
+def window_percentile(pos, val, use, at, half, least, q):
+    """np.percentile(values, q) in every window"""
+    p, pp, pn = _arg(pos, np.float64)
+    v, vp, vn = _arg(val, np.float64)
+    u, up, un = _arg(use, np.uint8)
+    a, ap, an = _arg(at, np.float64)
+    out = np.empty(a.size)
+    _check(
+        "fit_window_percentile",
+        LIB.fit_window_percentile(pp, pn, vp, vn, up, un, ap, an, half, least, q / 100, out.ctypes.data, out.size),
+    )
+    return out
+
+
+def bone_moves(rest, posed, weights, moves, rounds):
+    """wardrobe.py unposed(): the bones' stiff moves (n, 4 rows, 3) that best carry the skin from rest to posed, bettered `rounds` times. Returns them and what every point is still off by."""
+    a, ap, an = _arg(rest, np.float64)
+    b, bp, bn = _arg(posed, np.float64)
+    bone, point = np.nonzero(np.asarray(weights).T)
+    w, wp, wn = _arg(np.asarray(weights)[point, bone], np.float64)
+    i, ip, in_ = _arg(point, np.int32)
+    r, rp, rn = _arg(np.searchsorted(bone, np.arange(len(moves) + 1)), np.int32)
+    m = np.array(moves, np.float64)
+    left, sums = np.empty(a.shape), np.empty((len(m), 17))
+
+    def once():
+        args = (ap, an, bp, bn, rp, rn, ip, in_, wp, wn, m.ctypes.data, m.size)
+        _check("fit_bone_sums", LIB.fit_bone_sums(*args, left.ctypes.data, left.size, sums.ctypes.data, sums.size))
+
+    for _ in range(rounds):
+        once()
+        k = sums[:, 0] > 12
+        s = sums[k, 1:] / sums[k, 1:2]
+        ca, cb = s[:, 1:4], s[:, 4:7]
+        U, _, V = np.linalg.svd(s[:, 7:].reshape(-1, 3, 3) - ca[:, :, None] * cb[:, None])
+        U[:, :, 2] *= np.sign(np.linalg.det(U @ V))[:, None]
+        Q = U @ V
+        m[k] = np.concatenate([Q, cb[:, None] - ca[:, None] @ Q], 1)
+    once()
+    return m, left

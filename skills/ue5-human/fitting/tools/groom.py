@@ -737,11 +737,16 @@ def ring(Y, v, c0, main, right, up, only=None, sx=None):
     th, td = np.arctan2(b, a), np.arctan2(db, da)
     r, rd = np.hypot(a, b), np.hypot(da, db)
     f = np.full(61, np.nan)
-    for i, t in enumerate(an):
-        m = M & (np.abs(th - t) < 0.035) & (b >= -5)
-        d = np.abs(td - t) < 0.02
-        if m.sum() > 80 and d.sum() > 20:
-            f[i] = np.percentile(rd[d], 99.7) / max(edge_(r[m]), 1)
+    if fitnative.LIB is not None:
+        f = fitnative.window_percentile(td, rd, np.ones(len(td), bool), an, 0.02, 20, 99.7) / np.maximum(
+            fitnative.window_edge(th, r, M & (b >= -5), an, 0.035, 80), 1
+        )
+    else:
+        for i, t in enumerate(an):
+            m = M & (np.abs(th - t) < 0.035) & (b >= -5)
+            d = np.abs(td - t) < 0.02
+            if m.sum() > 80 and d.sum() > 20:
+                f[i] = np.percentile(rd[d], 99.7) / max(edge_(r[m]), 1)
     ok = np.isfinite(f)
     ok &= np.ones(61, bool) if only is None else only(an)
     if ok.sum() < 8:
@@ -755,11 +760,16 @@ def ring(Y, v, c0, main, right, up, only=None, sx=None):
         if only is not None and sg == 1:
             continue
         g = np.full(len(rows), np.nan)
-        for i, w in enumerate(rows):
-            m = M & (np.abs(-b - w) < 7) & (a * sg > 0)
-            d = (np.abs(-db - w) < 4) & (da * sg > 0)
-            if m.sum() > 60 and d.sum() > 20:
-                g[i] = np.percentile(da[d] * sg, 99.7) / max(edge_(a[m] * sg), 1)
+        if fitnative.LIB is not None:
+            g = fitnative.window_percentile(-db, da * sg, da * sg > 0, rows, 4, 20, 99.7) / np.maximum(
+                fitnative.window_edge(-b, a * sg, M & (a * sg > 0), rows, 7, 60), 1
+            )
+        else:
+            for i, w in enumerate(rows):
+                m = M & (np.abs(-b - w) < 7) & (a * sg > 0)
+                d = (np.abs(-db - w) < 4) & (da * sg > 0)
+                if m.sum() > 60 and d.sum() > 20:
+                    g[i] = np.percentile(da[d] * sg, 99.7) / max(edge_(a[m] * sg), 1)
         k = np.isfinite(g)
         if k.sum() < 4:
             continue

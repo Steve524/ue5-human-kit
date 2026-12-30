@@ -3352,16 +3352,20 @@ def unposed(p, wi, ww):
         for b in use_:
             w = W_[:, b] ** 4
             A[b] = rigid(B, P, w + 1e-12)
-        for it in range(60):
-            Y = np.einsum("nb,nk,bkc->nc", W_[:, use_], X_, A[use_])
-            r = P - Y
-            rob = 1 / (1 + (np.linalg.norm(r, axis=1) / 0.4) ** 2)
-            for b in use_:
-                w = W_[:, b] ** 1.5 * rob
-                m = w > 1e-4
-                if m.sum() > 12:
-                    A[b] = rigid(B[m], X_[m] @ A[b] + r[m], w[m])
-        r = np.linalg.norm(P - np.einsum("nb,nk,bkc->nc", W_[:, use_], X_, A[use_]), axis=1)
+        if fitnative.LIB is not None:
+            A[use_], r = fitnative.bone_moves(B, P, W_[:, use_], A[use_], 60)
+            r = np.linalg.norm(r, axis=1)
+        else:
+            for it in range(60):
+                Y = np.einsum("nb,nk,bkc->nc", W_[:, use_], X_, A[use_])
+                r = P - Y
+                rob = 1 / (1 + (np.linalg.norm(r, axis=1) / 0.4) ** 2)
+                for b in use_:
+                    w = W_[:, b] ** 1.5 * rob
+                    m = w > 1e-4
+                    if m.sum() > 12:
+                        A[b] = rigid(B[m], X_[m] @ A[b] + r[m], w[m])
+            r = np.linalg.norm(P - np.einsum("nb,nk,bkc->nc", W_[:, use_], X_, A[use_]), axis=1)
         print(
             "  bones read off her skin, left over (cm): half",
             np.median(r).round(3),

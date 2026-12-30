@@ -438,6 +438,29 @@ def test_fitting_sheets_silhouette_native_and_fallback(monkeypatch):
     assert sh.fitnative.LIB.blood_last_trap_code() == 0
 
 
+def edge_of(a):
+    """groom.py edge_()"""
+    h, e = np.histogram(a, np.arange(0, max(a.max(), 7) + 6, 6.0))
+    k = np.nonzero(h >= max(10, 0.12 * np.median(h[h > 0])))[0]
+    return e[k[-1] + 1] if len(k) else 0
+
+
+@needs_lib
+@pytest.mark.parametrize("seed", range(6))
+def test_windows_of_the_outline(seed):
+    rng = np.random.default_rng(seed)
+    pos, val, use = rng.uniform(-4, 4, 9000), rng.gamma(4, 20, 9000), rng.random(9000) < 0.8
+    val[::50] = np.round(val[::50] / 6) * 6  # on the very border of a step
+    val[7], use[7] = np.ceil(val.max() / 6) * 6, True
+    for at, half, least in ((np.linspace(0, np.pi, 61), 0.035, 40), (np.arange(-3, 3, 0.5), 0.29, 60), (np.arange(3.0, 9), 0.5, 9)):
+        into = [use & (np.abs(pos - t) < half) for t in at]
+        for got, want in (
+            (fitnative.window_edge(pos, val, use, at, half, least), edge_of),
+            (fitnative.window_percentile(pos, val, use, at, half, least, 99.7), lambda v: np.percentile(v, 99.7)),
+        ):
+            assert np.allclose(got, [want(val[m]) if m.sum() > least else np.nan for m in into], rtol=1e-12, equal_nan=True)
+
+
 @needs_lib
 @pytest.mark.parametrize("mode", ("reflect", "nearest"))
 @pytest.mark.parametrize("sigma", (0.6, 9.0, (0.0, 2.0), (3.0, 0.0)))
@@ -449,3 +472,39 @@ def test_blur_of_small_and_wide_pictures(mode, sigma):
         s = sigma if isinstance(sigma, tuple) else (sigma, sigma)
         want = np.stack([gaussian_filter(a[..., c].astype(float), s, mode=mode) for c in range(shape[2])], -1)
         assert np.allclose(fitnative.gauss2d_aniso(a, sigma, mode=mode), want, atol=2e-6)
+
+
+@needs_lib
+def test_bones_read_off_the_skin():
+    rng = np.random.default_rng(3)
+    rest = rng.uniform(-40, 40, (900, 3)) + [0, 0, 100]
+    w = np.where(rng.random((900, 5)) < 0.5, rng.random((900, 5)), 0) + np.eye(5)[rng.integers(0, 4, 900)]
+    w[:, 4] = 0
+    w[:8, 4] = 0.3  # too few points to say anything about
+    w /= w.sum(1, keepdims=True)
+    start = np.concatenate([np.tile(np.eye(3), (5, 1, 1)), rng.uniform(-1, 1, (5, 1, 3))], 1)
+    turn = np.linalg.qr(rng.normal(size=(5, 3, 3)) * 0.05 + np.eye(3))[0]
+    turn *= np.sign(np.einsum("bii->bi", turn))[:, None]
+    X = np.c_[rest, np.ones(900)]
+    posed = np.einsum("nb,nk,bkc->nc", w, X, np.concatenate([turn, rng.uniform(-3, 3, (5, 1, 3))], 1))
+    posed += rng.normal(0, 0.05, posed.shape)
+
+    def rigid(a, b, w):
+        w = w / w.sum()
+        ca, cb = w @ a, w @ b
+        U, _, Vt = np.linalg.svd((a - ca).T @ ((b - cb) * w[:, None]))
+        Q = U @ np.diag([1, 1, np.sign(np.linalg.det(U @ Vt))]) @ Vt
+        return np.vstack([Q, cb - ca @ Q])
+
+    A = start.copy()
+    for _ in range(7):
+        r = posed - np.einsum("nb,nk,bkc->nc", w, X, A)
+        rob = 1 / (1 + (np.linalg.norm(r, axis=1) / 0.4) ** 2)
+        for b in range(5):
+            q = w[:, b] ** 1.5 * rob
+            m = q > 1e-4
+            if m.sum() > 12:
+                A[b] = rigid(rest[m], X[m] @ A[b] + r[m], q[m])
+    got, left = fitnative.bone_moves(rest, posed, w, start, 7)
+    assert np.allclose(got, A, atol=1e-8) and np.array_equal(got[4], start[4])
+    assert np.allclose(left, posed - np.einsum("nb,nk,bkc->nc", w, X, A), atol=1e-8)
