@@ -55,6 +55,10 @@ The first run sets everything up. It downloads about 300 MB to 1 GB of free clot
 
 Six skirts, cut round whoever wears them, for both routes, with lace, bows, socks and a lace headdress.
 
+![A layered haircut with dyed ends, a puff-sleeved blouse, ruffled socks and lace-up boots, from the front and the back, and the same clothes on a MetaHuman](docs/drawn_clothes.jpg)
+
+Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots and, on the open route, a layered haircut with dyed ends.
+
 ## The four commands
 
 Your agent runs these. You can too.

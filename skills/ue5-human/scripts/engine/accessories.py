@@ -539,8 +539,8 @@ def sock(s, what, shoes, boots=None, thick=.0009, cuff=.024):
         under = np.array([shoes.ray_cast(Vector(v), Vector(m), .03)[0] is not None for v, m in zip(p, n)])
         near = wear.tree(p[~under]) if (~under).any() else None
         gone = under & np.array([near is None or near.find(v)[2] > .015 for v in p])
-        if boots is not None:
-            gone |= wear.in_boots(p * 100, boots * 100)
+        if boots is not None:    # one looks into their shafts: there it goes on down to where the foot itself is left out
+            gone = wear.in_boots(p * 100, boots * 100)
 
         def take(bm):
             bm.verts.ensure_lookup_table()
