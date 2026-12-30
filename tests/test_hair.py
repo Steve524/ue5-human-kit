@@ -29,10 +29,27 @@ def test_bald_with_a_beard():
 
 
 @pytest.mark.parametrize("said, says", [(dict(style="mullet"), "no style here"), (dict(style="bob", melanin=2), "between 0 and 1"), (dict(style="bob", colour=1), "does not know colour"),
-                                        (dict(style="side", beard="bob"), "no style here"), (dict(style="bob", length=5), "between .3 and 2"), ("bob", "has to be a dict"), (dict(style="side", beard=4), "name of a style"), (dict(style="side", brows=["full"]), "name of a style"), (dict(part=2), "no style")])
+                                        (dict(style="side", beard="bob"), "no style here"), (dict(style="bob", length=5), "between .3 and 2"), ("bob", "has to be a dict"), (dict(style="side", beard=4), "name of a style"), (dict(style="side", brows=["full"]), "name of a style"), (dict(part=2), "no style"),
+                                        (dict(style="shag", part=1), "no part"), (dict(style="bob", tips="red"), "has to be a colour"), (dict(style="bob", tips=(1, 2, 0)), "has to be a colour")])
 def test_wrong(said, says):
     with pytest.raises(ValueError, match=says):
         hair.wanted(said)
+
+
+def test_dyed_ends_and_a_drawn_haircut():
+    w = hair.wanted(dict(style="shag", tips=(.35, .03, .035), brows="arched"), man=True)
+    assert w["hair"]["tips"] == (.35, .03, .035) and "tips" not in w["brows"]
+    assert hair.wanted(dict(style="bob"))["hair"]["tips"] is None
+
+
+def test_every_drawn_haircut_has_its_strands():
+    np = pytest.importorskip("numpy")
+    for name in (k for k, s in hair.STYLES.items() if s["way"] == "drawn"):
+        with np.load(os.path.join(ENGINE, name + ".npz")) as d:
+            n, m, _ = d["strands"].shape
+            assert d["dyed"].shape == (n, m) and d["lock"].shape == (n,)
+            assert set(d["lock"].tolist()) == set(range(len(d["many"]))) and (d["many"] > 0).all()
+            assert np.bincount(d["lock"]).min() > 0 and np.abs(d["strands"]).max() < 30000    # a third of a metre, in hundredths of a millimetre
 
 
 def test_marks_come_in_pairs():

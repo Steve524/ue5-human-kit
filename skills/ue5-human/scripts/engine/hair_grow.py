@@ -55,6 +55,8 @@ class Head:
 
         u = s.own(s.P[:11248])
         flap = (np.abs(u[:, 1]) < 2.6) & (np.abs(u[:, 2] - .8) < 3.6)
+        eye = np.unique(F[np.isin(part, [i for i, n in enumerate(d["names"]) if str(n) == "eye"]), :3])
+        s.eyes = [s.P[eye[(s.P[eye, 0] > s.mid) == left]].mean(0) for left in (True, False)] if len(eye) else []
         s.ears = [np.abs(u[flap & (u[:, 0] * side > 0), 0]).max() for side in (1, -1)]    # how far the left and the right one stand off
 
     def own(s, q):
@@ -62,6 +64,11 @@ class Head:
         z = np.interp(q[..., 2], s.up, s.of)
         z = np.where(q[..., 2] < s.up[0], s.of[0] + (q[..., 2] - s.up[0]) / s.cm, z) + np.maximum(q[..., 2] - s.up[-1], 0) / s.cm
         return np.stack([(q[..., 0] - s.mid) / s.cm, (q[..., 1] - s.ear_y) / s.cm, z], -1)
+
+    def back(s, u):
+        """From there to its place: own() the other way."""
+        z = np.interp(u[..., 2], s.of, s.up) + np.minimum(u[..., 2] - s.of[0], 0) * s.cm + np.maximum(u[..., 2] - s.of[-1], 0) * s.cm
+        return np.stack([u[..., 0] * s.cm + s.mid, u[..., 1] * s.cm + s.ear_y, z], -1)
 
     def round(s, q):
         """The way round the head, 0 in front to pi behind, and the height."""
@@ -513,6 +520,8 @@ def finish(head, room, st, X, p, lead, side, thin, g):
 
 
 def hair(head, room, st, opt, g):
+    if st["way"] == "drawn":
+        return drawn(head, room, st, opt, g)
     st = dict(st, lift=st["lift"] * opt["volume"], **({"cut": st["cut"] + (opt["length"] - 1) * 20} if "cut" in st else {}))
     cm, part = head.cm, opt["part"] if opt["part"] is not None else st.get("part", 0)
 
@@ -566,6 +575,71 @@ def hair(head, room, st, opt, g):
         on = (x > 7.2) & (np.abs(v[..., 1] - .4) < 2.6) & (v[..., 2] < np.where(x < 8.4, 3.5, 4.9)) & (u[:, 2] > 5.1)[:, None]
         X = even(X, first=np.where(on.any(1), np.maximum(np.argmax(on, 1) - 1, 1), X.shape[1] - 1) / (X.shape[1] - 1))
     return X if st.get("cut", 0) > 8 else room.trimmed(X), dict(tri=tri, w=w, thin=thin, lead=lead, area=area)
+
+
+def drawn(head, room, st, opt, g):
+    """A haircut somebody made by hand, on any head. The file has a few thousand of its strands, in the middling head's own centimetres; each strand here lies between two neighbours of one lock, so that locks stay locks."""
+    with np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), opt["style"] + ".npz")) as d:
+        K, dyed, lock, many = d["strands"] / 1000., d["dyed"] / 255., d["lock"], d["many"]
+    order = np.argsort(lock, kind="stable")
+    K, dyed, lock = K[order], dyed[order], lock[order]
+    size = np.bincount(lock)
+    first = np.cumsum(size) - size
+    f, by = K[:, (4, 8, 11, -1)].reshape(len(K), -1), np.empty((len(K), 4), int)
+    for a, k in zip(first, size):
+        far = ((f[a:a + k, None] - f[None, a:a + k]) ** 2).sum(2)
+        by[a:a + k] = a + np.argsort(far, 1)[:, np.arange(1, 5) % k]
+    n, m = st["count"], st["points"]
+    l = g.choice(len(many), n, p=many / many.sum())
+    a = first[l] + (g.random(n) * size[l]).astype(int)
+    b, w = by[a, g.integers(0, 4, n)], g.random((n, 1, 1))
+    u = K[a] * (1 - w) + K[b] * w
+    dye_ = (dyed[a] * (1 - w[..., 0]) + dyed[b] * w[..., 0])[..., None]
+    u[..., 2] = np.where(u[..., 2] < 0, u[..., 2] * opt["length"], u[..., 2])    # longer or shorter from the ears down; the fringe stays
+    small = 1e-7    # the dye goes along as a fourth coordinate too small to count
+    X = even(np.concatenate([head.back(u), dye_ * small], 2), m)
+    # hair that would hang before an iris, seen from the front or half aside, ends above it
+    q, shut = X[..., :3], np.zeros((n, m), bool)
+    for eye in head.eyes:
+        for turn in (0, .6, -.6):
+            to = np.array((np.sin(turn), -np.cos(turn), 0))
+            deep = (q - eye) @ to
+            shut |= (deep > 0) & (np.linalg.norm(q - eye - deep[..., None] * to, axis=2) < .65 * head.cm)
+    X = even(X, first=np.where(shut.any(1), np.maximum(np.argmax(shut, 1) - 1, 1), m - 1) / (m - 1))
+    X, dye_ = X[..., :3], X[..., 3] / small
+    room.map = room.skin
+    d, out = room.at(X)
+    X = X + out * (np.clip(d, 0, .05) * (opt["volume"] - 1))[..., None]
+    room.map, was = room.all, X
+    least = .0004 + .0010 * np.minimum(1, np.arange(m) / 3) + .0045 * ramp(head.own(X)[..., 2], -6, -10)    # on the shoulders a little higher: they move under it
+    X = room.out(X, least, 3)
+    for _ in range(3):    # its neighbours along the strand share the shift: a sweep, no kink
+        by_ = X - was
+        by_[:, 1:-1] = by_[:, 1:-1] * .5 + (by_[:, :-2] + by_[:, 2:]) * .25
+        X = room.out(was + by_, least, 1)
+    tri, w, _ = nearest(head.P.astype(np.float32), head.T, X[:, 0].astype(np.float32))
+    return X, dict(tri=tri, w=w, thin=np.full(n, st["thin"]), lead=np.arange(n), area=head.scalp, dyed=dye_)
+
+
+def ends(X, more):
+    """How far each point is dyed, 0 to 1, if the ends are: a drawn haircut says so itself, any other from the middle down, no two hairs alike."""
+    n, m, _ = X.shape
+    return more["dyed"] if "dyed" in more else ramp(np.linspace(0, 1, m)[None] + np.random.default_rng(2).normal(0, .06, (n, 1)), .45, .8)
+
+
+def rests(head, worn, m, many=80):
+    """Short guides on chest, back and shoulders, which nobody sees. Unreal bends hair with the skin its guides grow from: with none there, hair turned with the head like a helmet, into the shoulders."""
+    c = [P[T].mean(1) for P, T, cloth in worn if not cloth]
+    c = np.concatenate(c) if c else np.zeros((0, 3))
+    c = c[(np.abs(c[:, 0] - head.mid) < 15 * head.cm) & (c[:, 2] < head.P[CHIN][2] - 5 * head.cm)]    # not the arms
+    if len(c) < many:
+        return None
+    pick, far = [0], np.full(len(c), 9.)
+    for _ in range(many - 1):    # each as far as it can be from all before
+        far = np.minimum(far, np.linalg.norm(c - c[pick[-1]], axis=1))
+        pick.append(int(np.argmax(far)))
+    away = unit((c[pick] - np.array((head.mid, head.ear_y, 0))) * (1, 1, 0))
+    return c[pick][:, None] + away[:, None] * np.linspace(0, .01, m)[None, :, None]
 
 
 def beard(head, room, st, opt, g):
@@ -684,21 +758,30 @@ def width(X, thin, part):
     return WIDE[part] * thin[:, None] * np.interp(np.linspace(0, 1, m), (0, .15, .6, 1), (.85, 1, .9, .22))[None]
 
 
-def alembic(path, part, X, more, head):
-    """One curves object, as Unreal reads it. Blender writes (x, z, -y), so the points are turned beforehand to come out in Unreal's place."""
+def alembic(path, part, X, more, head, dyed=None, lying=None):
+    """One curves object, as Unreal reads it. Blender writes (x, z, -y), so the points are turned beforehand to come out in Unreal's place. dyed: how far each point is. lying: guides that rest on the body, see rests()."""
     n, m, _ = X.shape
+    own, wide = n, width(X, more["thin"], part) / 2
+    if lying is not None:
+        X, wide = np.concatenate([X, lying]), np.concatenate([wide, np.full(lying.shape[:2], .001)])
+        n = len(X)
     cu = bpy.data.hair_curves.new(part)
     cu.add_curves([m] * n)
     cu.set_types(type="POLY")    # as rounded curves Unreal would look for knots that Blender does not write
     cu.points.foreach_set("position", (np.stack([X[..., 0], -X[..., 2], -X[..., 1]], -1) * 100).astype(np.float32).ravel())
-    cu.points.foreach_set("radius", (width(X, more["thin"], part) / 2).astype(np.float32).ravel())
+    cu.points.foreach_set("radius", wide.astype(np.float32).ravel())
     uv = (head.uv[more["tri"]] * more["w"][..., None]).sum(1) % 1
     uv[:, 0] += head.tile[head.face[more["tri"]]]
+    uv = np.concatenate([uv, np.zeros((n - own, 2))])
     guide = np.zeros(n, np.int32)
-    guide[np.random.default_rng(1).choice(n, max(8, min(n // 40, 1200)), replace=False)] = 1    # the ones that move; Unreal lets the others follow
+    guide[own:] = 1
+    guide[np.random.default_rng(1).choice(own, max(8, min(own // 40, 1200)), replace=False)] = 1    # the ones that move; Unreal lets the others follow
     for name, kind, values in (("groom_group_id", "INT", np.zeros(n, np.int32)), ("groom_guide", "INT", guide), ("groom_root_uv", "FLOAT2", uv.astype(np.float32))):
         a = cu.attributes.new(name, kind, "CURVE")
         a.data.foreach_set("vector" if kind == "FLOAT2" else "value", values.ravel())
+    if dyed is not None:    # Blender turns it as it does a place
+        k = np.concatenate([dyed, np.zeros((n - own, m))])
+        cu.attributes.new("groom_color", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", np.stack([k, -k, k], -1).astype(np.float32).ravel())
     for d in cu.attributes.new("groom_group_name", "STRING", "CURVE").data:
         d.value = part.encode()
     o = bpy.data.objects.new(part, cu)
@@ -717,9 +800,12 @@ def main(given):
     want = wanted(said, man)
     head = Head(os.path.join(out, who + "_face.npz"))
     style = STYLES[want["hair"]["style"]] if want["hair"] else {}
-    deep = {"fall": style.get("cut", 0) + 10, "knot": style.get("tail", 0) + 4}.get(style.get("way"), 12)
+    long = style.get("rests")    # it reaches the shoulders, or lies on them
+    deep = {"drawn": 20, "fall": style.get("cut", 0) + 10, "knot": style.get("tail", 0) + 4}.get(style.get("way"), 12)
     floor = head.P[CHIN][2] - deep * head.cm * (want["hair"]["length"] if want["hair"] else 1)
-    room = Room(head, worn(out, who, head, floor), floor, style.get("way") == "fall")
+    around = worn(out, who, head, floor)
+    room = Room(head, around, floor, style.get("way") == "fall")
+    lying = rests(head, around, style["points"]) if long else None
     print(f"MAP {time.time() - began:.1f} s, a head of {head.cm * 100:.3f}")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     grown, about = {}, {}
@@ -734,11 +820,14 @@ def main(given):
         X, more = grow(head, room, table[want[part]["style"]], want[part], np.random.default_rng((zlib.crc32(who.encode()), i)), **more)    # no two people have the same locks
         if not np.isfinite(X).all():
             raise SystemExit(f"STOP: {part} has strands that lead nowhere")
-        room.map = room.all if table[want[part]["style"]].get("way") in ("fall", "knot") else room.skin    # between neck and collar is not inside
+        room.map = room.all if table[want[part]["style"]].get("way") in ("fall", "knot", "drawn") else room.skin    # between neck and collar is not inside
         deep = (room.at(X[:, 2:])[0] < -.001).mean()
-        alembic(os.path.join(out, f"{who}_{part}.abc"), part, X, more, head)
+        tips = want[part].get("tips")
+        if tips:
+            more["dyed"] = ends(X, more)
+        alembic(os.path.join(out, f"{who}_{part}.abc"), part, X, more, head, more["dyed"] if tips else None, lying if part == "hair" else None)
         grown[part] = (X, more, table[want[part]["style"]])
-        about[part] = {**{k: want[part][k] for k in ("style", "melanin", "redness", "white")}, "strands": len(X), "points": int(X.shape[1])}
+        about[part] = {**{k: want[part][k] for k in ("style", "melanin", "redness", "white")}, "strands": len(X), "points": int(X.shape[1]), **({"tips": list(tips)} if tips else {}), **({"rests": True} if part == "hair" and lying is not None else {})}
         print(f"GROWN {part} {want[part]['style']} {len(X)} strands, {deep:.2%} of them inside skin or clothes, after {time.time() - began:.1f} s")
     import hair_cards    # which uses this file
     hair_cards.main(out, who, head, room, grown, want, about)

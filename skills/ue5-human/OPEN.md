@@ -18,7 +18,7 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
 
 4. **Make the face somebody's own.** Try a few `seed`s: each is another face under the same skin, so one skin makes many people. Then move 3 or more parts by 1 to 3 mm. Keep `own` at .5 or less, so that nobody keeps the source's face. `body` is in MakeHuman's sliders, 0 to 1: `gender`, `age`, `muscle`, `weight`, `height`, `proportions`, `race`; `like_body` says how much the face follows them. Everybody stands about 1.80 m tall: scale the character in Unreal for somebody shorter.
 
-5. **Give them hair.** `style`, `beard` and `brows` are named at the top of `scripts/engine/hair.py`; `melanin`, `redness` and `white` set the colour, `length`, `volume` and `recede` the cut.
+5. **Give them hair.** `style`, `beard` and `brows` are named at the top of `scripts/engine/hair.py`; `melanin`, `redness` and `white` set the colour, `length`, `volume` and `recede` the cut. `tips=(.35, .03, .035)` dyes the lower ends of any style. `shag` is a layered cut with a fringe, drawn by hand and not grown by rule: it has no `part` and no `recede`, and it lies on the shoulders and goes with them.
 
 6. **Dress them,** as in SKILL.md, with the same clothes. On this route they also wear
    - `socks = .20` and `socks_colour`: how high they reach, in metres. They are painted on, like the underwear, so no shoe lets them through.

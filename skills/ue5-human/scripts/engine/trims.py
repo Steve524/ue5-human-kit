@@ -148,12 +148,13 @@ def bow(at, out, up, wide, tails):
     return sheets
 
 
-def on_the_head(flesh, spec):
+def on_the_head(flesh, spec, bow=False):
     """Where a ray to the middle of the head meets hair: hair.py grows it later, so it is as thick here as its style stands off."""
     import hair
     skin = tree_of(flesh)
     style = spec["hair"].get("hair") or {}
-    lift = hair.STYLES[style["style"]]["lift"] * .01 * .55 if style.get("style") in getattr(hair, "STYLES", {}) else 0
+    known = getattr(hair, "STYLES", {}).get(style.get("style"), {})
+    lift = .01 * (known["thick"][bow] if "thick" in known else known.get("lift", 0) * .55)
     middle = np.array((0, person.EYES[1] + .098, person.EYES[2] + .025))
 
     def meet(way):
@@ -189,7 +190,7 @@ def sew(spec, meta, skirt, left):
         out.append(sock_frills(flesh, spec["socks"], left))
     for where in spec.get("bows", ()):
         if where == "hair":
-            at, way = on_the_head(flesh, spec)((0, 1, .30))
+            at, way = on_the_head(flesh, spec, True)((0, 1, .30))
             out.append(made("hair_bow", bow(at, way, (0, -way[2], way[1]), .060, .095), whole("head"), left))
         else:
             at, way = skirt.edge(1 if where == "back" else -1)
