@@ -18,9 +18,15 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 
 **Quality** is settled once too. `high` keeps the whole body under the clothes, so every layer comes off. `--quality light` is for crowds: far fewer triangles, and the skin that clothes cover is cut away. Buzz cuts and stubble are only painted on there, too pale, and `check` fails them: give a crowd longer hair and no stubble, or use `high`.
 
+## Defaults
+
+- **Match the references.** Approved drawings are the target, and the aim is a nearly identical result. Keep every distinctive feature, and go ahead without asking whether a close likeness is meant.
+- **No triangle limit.** Use what the visible detail needs, and report counts for information only. `light` is for crowds the user asks for.
+- **Resolve routine choices yourself.** Ask only when conflicting or missing information changes the result. If something technical prevents a match, name it briefly and get as close as possible.
+
 ## Fit an approved turnaround
 
-For a request to fit MetaHuman geometry to approved drawings, follow [the experimental fitting workflow](fitting/README.md). It needs a separate workshop project and Python environment. Keep its private outputs outside the kit. The normal description workflow below has no fitting dependencies.
+For a request to fit MetaHuman geometry to approved drawings, follow [the experimental fitting workflow](fitting/README.md) and its [lessons](fitting/LESSONS.md). It needs a separate workshop project and Python environment. Keep its private outputs outside the kit. The normal description workflow below has no fitting dependencies.
 
 ## Make a person
 

@@ -1,0 +1,151 @@
+namespace fitcli
+
+/// Minimal parser for roster/<who>.py Python literal dictionaries (dicts, lists, tuples,
+/// numbers, quoted strings, True/False/None, trailing commas, # comments) into std.json.Value.
+/// Also handles plain JSON files seamlessly.
+pub fn parse_py_or_json(text: str) -> std.json.Value fails { CliError } {
+    let raw = std.bytes.of_str(text)
+    let b = raw.view_of()
+    let pos: u64 = 0
+    let v = parse_py_val(b, mut pos)?
+    skip_ws(b, mut pos)
+    if pos != b.len() {
+        fail CliError { msg: "trailing input in roster literal at byte $pos" }
+    }
+    v
+}
+
+priv fn skip_ws(b: [u8], mut pos: u64) {
+    while pos < b.len() {
+        let c = b[pos]
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+            pos += 1
+        } else if c == '#' {
+            while pos < b.len() && b[pos] != '\n' { pos += 1 }
+        } else {
+            break
+        }
+    }
+}
+
+priv fn parse_py_str(b: [u8], mut pos: u64) -> str fails { CliError } {
+    let q = b[pos]
+    pos += 1
+    let out = std.bytes.Bytes.new()
+    while pos < b.len() {
+        let c = b[pos]
+        pos += 1
+        if c == q {
+            return out.to_str() catch { _ => fail CliError { msg: "invalid utf8 in string" } }
+        }
+        if c == '\\' {
+            if pos >= b.len() { fail CliError { msg: "unterminated escape" } }
+            let e = b[pos]
+            pos += 1
+            if e == 'n' { out.push_byte('\n') }
+            else if e == 'r' { out.push_byte('\r') }
+            else if e == 't' { out.push_byte('\t') }
+            else { out.push_byte(e) }
+        } else {
+            out.push_byte(c)
+        }
+    }
+    fail CliError { msg: "unterminated string literal" }
+}
+
+priv fn parse_py_num(b: [u8], mut pos: u64) -> f64 fails { CliError } {
+    let start = pos
+    if pos < b.len() && (b[pos] == '-' || b[pos] == '+') { pos += 1 }
+    while pos < b.len() {
+        let c = b[pos]
+        if (c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E' {
+            pos += 1
+        } else if (c == '-' || c == '+') && pos > start && (b[pos - 1] == 'e' || b[pos - 1] == 'E') {
+            pos += 1
+        } else {
+            break
+        }
+    }
+    let slice = b[start..pos]
+    std.num.parse_f64_bytes(slice) catch { _ => fail CliError { msg: "bad number at byte $start" } }
+}
+
+priv fn is_ident_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+priv fn parse_py_val(b: [u8], mut pos: u64) -> std.json.Value fails { CliError } {
+    skip_ws(b, mut pos)
+    if pos >= b.len() { fail CliError { msg: "unexpected end of roster literal" } }
+    let c = b[pos]
+    if c == '{' {
+        pos += 1
+        let ob = std.json.object()
+        skip_ws(b, mut pos)
+        if pos < b.len() && b[pos] == '}' { pos += 1; return ob.finish() }
+        loop {
+            skip_ws(b, mut pos)
+            if pos >= b.len() { fail CliError { msg: "unclosed dict" } }
+            if b[pos] == '}' { pos += 1; break }
+            let key = if b[pos] == '"' || b[pos] == '\'' {
+                parse_py_str(b, mut pos)?
+            } else {
+                // Allow bare numeric keys or identifiers converted to string for roster dicts
+                let ks = pos
+                while pos < b.len() && is_ident_char(b[pos]) { pos += 1 }
+                if pos == ks { fail CliError { msg: "expected dict key at byte $pos" } }
+                std.text.from_utf8_slice(b[ks..pos]) catch { _ => fail CliError { msg: "bad key utf8" } }
+            }
+            skip_ws(b, mut pos)
+            if pos >= b.len() || b[pos] != ':' { fail CliError { msg: "expected ':' at byte $pos" } }
+            pos += 1
+            let val = parse_py_val(b, mut pos)?
+            ob.push(key, val)
+            skip_ws(b, mut pos)
+            if pos < b.len() && b[pos] == ',' { pos += 1; continue }
+            if pos < b.len() && b[pos] == '}' { pos += 1; break }
+            fail CliError { msg: "expected ',' or '}' at byte $pos" }
+        }
+        return ob.finish()
+    }
+    if c == '[' || c == '(' {
+        let close: u8 = if c == '[' { ']' } else { ')' }
+        pos += 1
+        let items: buf<std.json.Value> = std.buf.new()
+        skip_ws(b, mut pos)
+        if pos < b.len() && b[pos] == close {
+            pos += 1
+            return std.json.Value.List { items: move items }
+        }
+        loop {
+            skip_ws(b, mut pos)
+            if pos >= b.len() { fail CliError { msg: "unclosed sequence" } }
+            if b[pos] == close { pos += 1; break }
+            let elem = parse_py_val(b, mut pos)?
+            items.push(move elem)
+            skip_ws(b, mut pos)
+            if pos < b.len() && b[pos] == ',' { pos += 1; continue }
+            if pos < b.len() && b[pos] == close { pos += 1; break }
+            fail CliError { msg: "expected ',' or closing delimiter at byte $pos" }
+        }
+        return std.json.Value.List { items: move items }
+    }
+    if c == '"' || c == '\'' {
+        let s = parse_py_str(b, mut pos)?
+        return std.json.Value.Str { value: s }
+    }
+    if (c >= '0' && c <= '9') || c == '-' || c == '+' {
+        let n = parse_py_num(b, mut pos)?
+        return std.json.Value.from_f64(n)
+    }
+    if is_ident_char(c) {
+        let s = pos
+        while pos < b.len() && is_ident_char(b[pos]) { pos += 1 }
+        let tok = std.text.from_utf8_slice(b[s..pos]) catch { _ => fail CliError { msg: "bad ident utf8" } }
+        if tok == "True" || tok == "true" { return std.json.Value.Bool { value: true } }
+        if tok == "False" || tok == "false" { return std.json.Value.Bool { value: false } }
+        if tok == "None" || tok == "null" { return std.json.Value.Null }
+        fail CliError { msg: "unknown literal token: $tok" }
+    }
+    fail CliError { msg: "unexpected byte $c at $pos" }
+}

@@ -11,7 +11,9 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 5. Hair is one mass with a soft, uneven edge.
 6. Eyes sit in shadow under the brow, with heavy lids.
 7. Faces are uneven: lines, folds from nose to mouth, one side unlike the other.
-8. Two people end up alike: set each new one beside everyone else before import.
+8. Weight sits low. The belly is widest at or below the navel and overhangs the belt, the shirt drops straight from its front, the arms are pushed out, the jaw goes into the neck. Scaling someone wide does not make them heavy.
+9. Shoes have soles, creases and dust and stand flat under the trouser hem.
+10. Two people end up alike: set each new one beside everyone else before import.
 
 ## In the person file
 

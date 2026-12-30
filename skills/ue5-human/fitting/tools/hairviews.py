@@ -29,7 +29,7 @@ def gaussian_filter(arr, sigma, mode="reflect", **kw):
     return _GF_FALLBACK(arr, sigma, mode=mode, **kw)
 
 
-def map_coordinates(img, coords, order=1, mode="nearest", cval=0.0, **kw):
+def map_coordinates(img, coords, order=1, mode="constant", cval=0.0, **kw):
     if fitnative.LIB is not None and not kw and order in (0, 1) and mode in ("nearest", "constant"):
         a = np.asarray(img)
         if a.ndim == 3 and len(coords) == 3 and order == 1:

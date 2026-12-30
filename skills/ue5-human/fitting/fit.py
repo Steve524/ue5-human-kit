@@ -64,7 +64,11 @@ def run(work, action, editor=None, project=None):
             raise ValueError("Set segmenter in fit.json to the multiclass segmentation model")
         python("hd/masks.py", who)
     elif action == "topology":
-        python("topology.py")
+        exe = work / ("topology.exe" if os.name == "nt" else "topology")
+        if env.get("UE5_DISABLE_BLOOD") != "1" and exe.is_file():
+            subprocess.run([str(exe)], cwd=work, env=env, check=True)
+        else:
+            python("topology.py")
     else:
         if not editor or not project or not editor.is_file() or not project.is_file():
             raise ValueError("Pass --editor and --project for a private Unreal workshop")

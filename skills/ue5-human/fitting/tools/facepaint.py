@@ -177,6 +177,8 @@ def under(X, T, VN, eary):
 
 def hollow(X, T, VN, r=0.42):
     """how far the skin round each place rises above it (creases, positive) or falls away (ridges, negative), about -1 to 1"""
+    if fitnative.LIB is not None:
+        return fitnative.face_hollow(X, T, VN, r=r)
     from scipy.spatial import cKDTree
 
     q = X[T]

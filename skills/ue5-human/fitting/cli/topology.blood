@@ -1,0 +1,61 @@
+namespace fitcli.topology
+
+/// Port of fitting/tools/topology.py CLI: maps body_v.bin onto combined.bin
+/// via 3D nearest-neighbor search and writes topology.npz (`tris`, int32 [T, 3]).
+pub fn run_remap(combined: [f64], body: [f64], triangles: [i32]) -> Vec<i32> fails { fitcli.CliError } {
+    let n_body = (body.len() / 3).to_i32()
+    if triangles.len() == 0 || triangles.len() % 3 != 0 {
+        fail fitcli.CliError { msg: "Invalid body indices" }
+    }
+    for i in 0..triangles.len() {
+        let t = triangles[i]
+        if t < 0 || t >= n_body {
+            fail fitcli.CliError { msg: "Invalid body indices" }
+        }
+    }
+    let (dists, indices) = fitcli.nearest_points_3d(combined, body)
+    for i in 0..dists.len() {
+        let d = dists[i]
+        if d.is_nan() || d.is_infinite() || d > 0.01 {
+            fail fitcli.CliError { msg: "Body and combined mesh must share the same pose and coordinates (cm)" }
+        }
+    }
+    let n_tri = triangles.len() / 3
+    let result: Vec<i32> = Vec.with_capacity(triangles.len())
+    for i in 0..n_tri {
+        let a = indices[triangles[i * 3].to_u64()]
+        let b = indices[triangles[i * 3 + 1].to_u64()]
+        let c = indices[triangles[i * 3 + 2].to_u64()]
+        if a == b || b == c || a == c {
+            fail fitcli.CliError { msg: "Ambiguous seam in body mesh" }
+        }
+        result.push(a)
+        result.push(b)
+        result.push(c)
+    }
+    result
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let combined = fitcli.read_vec3_f32("combined.bin")?
+            let body = fitcli.read_vec3_f32("body_v.bin")?
+            let tris = fitcli.read_tri_i32("body_t.bin")?
+            let remapped = run_remap(combined, body, tris)?
+            let n_tri = remapped.len() / 3
+            let npy = fitcli.encode_npy_i32_2d(remapped, n_tri, 3)
+            fitcli.write_single_npz("topology.npz", "tris.npy", npy)?
+            0
+        } catch {
+            fitcli.CliError { msg } => {
+                std.sys.Stdio.eprintln("topology error: $msg")
+                1
+            }
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("topology io error at $path: $kind")
+                1
+            }
+        }
+    }
+}

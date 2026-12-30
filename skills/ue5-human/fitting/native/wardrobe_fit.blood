@@ -1,0 +1,162 @@
+namespace fitnative
+
+/// Port of wardrobe.py relax() edge averaging loop (both `turns` body+rim passes and
+/// `rim_turns` rim-only passes) over flat CSR neighbor arrays.
+/// `rim_mask[i] != 0` identifies boundary vertices.
+/// Updates `x` (nv x 3) in place.
+@export("fit_mesh_relax")
+pub fn fit_mesh_relax(
+    nv: u64,
+    rim_mask: [u8],
+    rim_ptr: [i32], rim_idx: [i32],
+    all_ptr: [i32], all_idx: [i32],
+    turns: u64,
+    rim_turns: u64,
+    mut x: [f64],
+) -> i32 {
+    if nv == 0 { return 0 }
+    let tmp: Vec<f64> = Vec.filled(nv * 3, 0.0)
+    for it in 0..turns {
+        let k_rim = if it % 2 == 0 { 0.5 } else { -0.52 }
+        let k_int = if it % 2 == 0 { 0.35 } else { -0.36 }
+        // Phase 1: update rim vertices from previous x (matching wardrobe.py:relax)
+        for i in 0..nv {
+            let b = i * 3
+            if rim_mask[i] != 0 {
+                let a = rim_ptr[i].to_u64()
+                let e = rim_ptr[i + 1].to_u64()
+                let cnt = (e - a).to_f64()
+                if cnt > 0.0 {
+                    let sx = 0.0
+                    let sy = 0.0
+                    let sz = 0.0
+                    for p in a..e {
+                        let nb = rim_idx[p].to_u64() * 3
+                        sx += x[nb]
+                        sy += x[nb + 1]
+                        sz += x[nb + 2]
+                    }
+                    tmp[b] = x[b] + k_rim * (sx / cnt - x[b])
+                    tmp[b + 1] = x[b + 1] + k_rim * (sy / cnt - x[b + 1])
+                    tmp[b + 2] = x[b + 2] + k_rim * (sz / cnt - x[b + 2])
+                } else {
+                    tmp[b] = x[b]
+                    tmp[b + 1] = x[b + 1]
+                    tmp[b + 2] = x[b + 2]
+                }
+            }
+        }
+        for i in 0..nv {
+            if rim_mask[i] != 0 {
+                let b = i * 3
+                x[b] = tmp[b]
+                x[b + 1] = tmp[b + 1]
+                x[b + 2] = tmp[b + 2]
+            }
+        }
+        // Phase 2: update interior vertices using already-updated rim vertices
+        for i in 0..nv {
+            if rim_mask[i] == 0 {
+                let b = i * 3
+                let a = all_ptr[i].to_u64()
+                let e = all_ptr[i + 1].to_u64()
+                let cnt = (e - a).to_f64()
+                if cnt > 0.0 {
+                    let sx = 0.0
+                    let sy = 0.0
+                    let sz = 0.0
+                    for p in a..e {
+                        let nb = all_idx[p].to_u64() * 3
+                        sx += x[nb]
+                        sy += x[nb + 1]
+                        sz += x[nb + 2]
+                    }
+                    tmp[b] = x[b] + k_int * (sx / cnt - x[b])
+                    tmp[b + 1] = x[b + 1] + k_int * (sy / cnt - x[b + 1])
+                    tmp[b + 2] = x[b + 2] + k_int * (sz / cnt - x[b + 2])
+                } else {
+                    tmp[b] = x[b]
+                    tmp[b + 1] = x[b + 1]
+                    tmp[b + 2] = x[b + 2]
+                }
+            }
+        }
+        for i in 0..nv {
+            if rim_mask[i] == 0 {
+                let b = i * 3
+                x[b] = tmp[b]
+                x[b + 1] = tmp[b + 1]
+                x[b + 2] = tmp[b + 2]
+            }
+        }
+    }
+    for it in 0..rim_turns {
+        let k_rim = if it % 2 == 0 { 0.5 } else { -0.51 }
+        for i in 0..nv {
+            let b = i * 3
+            if rim_mask[i] != 0 {
+                let a = rim_ptr[i].to_u64()
+                let e = rim_ptr[i + 1].to_u64()
+                let cnt = (e - a).to_f64()
+                if cnt > 0.0 {
+                    let sx = 0.0
+                    let sy = 0.0
+                    let sz = 0.0
+                    for p in a..e {
+                        let nb = rim_idx[p].to_u64() * 3
+                        sx += x[nb]
+                        sy += x[nb + 1]
+                        sz += x[nb + 2]
+                    }
+                    tmp[b] = x[b] + k_rim * (sx / cnt - x[b])
+                    tmp[b + 1] = x[b + 1] + k_rim * (sy / cnt - x[b + 1])
+                    tmp[b + 2] = x[b + 2] + k_rim * (sz / cnt - x[b + 2])
+                } else {
+                    tmp[b] = x[b]
+                    tmp[b + 1] = x[b + 1]
+                    tmp[b + 2] = x[b + 2]
+                }
+            } else {
+                tmp[b] = x[b]
+                tmp[b + 1] = x[b + 1]
+                tmp[b + 2] = x[b + 2]
+            }
+        }
+        for j in 0..(nv * 3) { x[j] = tmp[j] }
+    }
+    0
+}
+
+/// Port of wardrobe.py normals(V, T): area-weighted vertex normals normalized with +1e-9 guard.
+/// Note: unlike fit_vertex_normals, does NOT auto-flip sign (matches wardrobe.py:normals()).
+@export("fit_mesh_normals_raw")
+pub fn fit_mesh_normals_raw(verts: [f64], tris: [i32], mut out: [f64]) -> i32 {
+    let nv = verts.len() / 3
+    let nt = tris.len() / 3
+    for i in 0..(nv * 3) { out[i] = 0.0 }
+    for t in 0..nt {
+        let i0 = tris[t * 3].to_u64() * 3
+        let i1 = tris[t * 3 + 1].to_u64() * 3
+        let i2 = tris[t * 3 + 2].to_u64() * 3
+        let e1x = verts[i1] - verts[i0]
+        let e1y = verts[i1 + 1] - verts[i0 + 1]
+        let e1z = verts[i1 + 2] - verts[i0 + 2]
+        let e2x = verts[i2] - verts[i0]
+        let e2y = verts[i2 + 1] - verts[i0 + 1]
+        let e2z = verts[i2 + 2] - verts[i0 + 2]
+        let nx = e1y * e2z - e1z * e2y
+        let ny = e1z * e2x - e1x * e2z
+        let nz = e1x * e2y - e1y * e2x
+        out[i0] += nx; out[i0 + 1] += ny; out[i0 + 2] += nz
+        out[i1] += nx; out[i1 + 1] += ny; out[i1 + 2] += nz
+        out[i2] += nx; out[i2 + 1] += ny; out[i2 + 2] += nz
+    }
+    for i in 0..nv {
+        let b = i * 3
+        let len = (out[b] * out[b] + out[b + 1] * out[b + 1] + out[b + 2] * out[b + 2]).sqrt() + 1e-9
+        out[b] /= len
+        out[b + 1] /= len
+        out[b + 2] /= len
+    }
+    0
+}

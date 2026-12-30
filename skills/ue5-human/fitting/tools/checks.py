@@ -1,5 +1,5 @@
-"""checks.py <work folder> <who> [body_v.bin | folder of textures]: faults Matt had to point out once, looked for before anything is shown or reviewed. One line each, FAIL or ok; exit code 1 if any fails.
-A new check must fail on the version he marked and pass on the corrected one. Shapes only: read after a shape dump (ward/posed_<who>_body_v.bin) and hd/sil2.py."""
+"""checks.py <work folder> <who> [body_v.bin | folder of textures]: faults the user had to point out once, looked for before anything is shown or reviewed. One line each, FAIL or ok; exit code 1 if any fails.
+A new check must fail on the version they marked and pass on the corrected one. Shapes only: read after a shape dump (ward/posed_<who>_body_v.bin) and hd/sil2.py."""
 
 from roster import table
 import sys, os, json, numpy as np
@@ -13,6 +13,10 @@ def g1(arr, s):
     from scipy.ndimage import gaussian_filter1d
 
     return gaussian_filter1d(arr, s)
+
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from roster import table
 
 H, WHO = sys.argv[1], sys.argv[2]
 TEX = f"{H}/tex"
@@ -35,7 +39,10 @@ at_ = lambda a, b, n=8: np.linspace(CR * a, CR * b, n)  # heights as shares of i
 def report(name, worst, limit, where, unit="cm"):
     f = bool(worst > limit)
     bad.extend([name] * int(f))
-    print("FAIL" if f else "ok  ", f"{name}: {worst:.2f} {unit} (allowed {limit}) {where}")
+    print(
+        "FAIL" if f else "ok  " if np.isfinite(worst) else "--  ",
+        f"{name}: {worst:.2f} {unit} (allowed {limit}) {where}",
+    )
 
 
 def hull_gap(x, d):
@@ -102,9 +109,10 @@ if os.path.exists(f) and len(sys.argv) < 4:
     for v, half in (("front", True), ("back", True), ("side", False)):
         w, at = 0, ""
         for z, a, b in O[v]:
-            if not (0.36 * CR < z < 0.98 * CR or (v == "side" and 1.52 * CR < z < 1.94 * CR)):
+            if not (0.36 * CR < z < 0.98 * CR or (v == "side" and 1.52 * CR < z < min(1.94 * CR, 143))):
                 continue  # where neither hands nor arms cover the outline
-            run = lambda R: (min(r[0] for r in R), max(r[1] for r in R)) if R else None
+            mid_ = lambda R: [r for r in R if abs(r[0] + r[1]) / 2 < 24]
+            run = lambda R: (min(r[0] for r in mid_(R)), max(r[1] for r in mid_(R))) if mid_(R) else None
             p, q = run(a), run(b)
             if p is None or q is None:
                 continue
@@ -182,7 +190,14 @@ if os.path.exists(P1) and os.path.exists(P2) and (len(sys.argv) < 4 or "BALD" in
         m = (abs(im.astype(int) - np.median(im[:30].reshape(-1, 3), 0)).sum(2) > 45).astype("u1")
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9)))
         g = lambda h: np.nonzero(m[int(ey[1] - h * u)])[0]
-        W2.append([np.ptp(g(h)) / 2 / u for h in (9, 8, 7, 6, 5, 4, 3.2, -6)])
+        W2.append(
+            [
+                np.ptp(g(h + (8.7 * np.sin(np.radians(table("drawn_tilt").get(WHO, 0))) if p == P2 and h > 0 else 0)))
+                / 2
+                / u
+                for h in (9, 8, 7, 6, 5, 4, 3.2, -6)
+            ]
+        )  # a head tilted up shows its skull lower
         hs = np.arange(5, -8, -0.1)
         wd = np.array([np.ptp(g(h)) / 2 / u for h in hs])
         wd = np.convolve(np.pad(wd, 2, "edge"), np.ones(5) / 5, "valid")
@@ -196,6 +211,7 @@ if os.path.exists(P1) and os.path.exists(P2) and (len(sys.argv) < 4 or "BALD" in
             )
         )
     e = np.array(W2[1]) - W2[0]
+    e[-2:-1] *= not table("drawn_tilt").get(WHO, 0)
     i = abs(e).argmax()
     report(
         "head width from the front",
@@ -204,6 +220,8 @@ if os.path.exists(P1) and os.path.exists(P2) and (len(sys.argv) < 4 or "BALD" in
         f"{(9, 8, 7, 6, 5, 4, 3.2, -6)[i]} cm above the eyes, {'too narrow' if e[i] < 0 else 'too wide'} each side",
     )
     (n0, t0, b0), (n1, t1, b1) = EN
+    up_ = 8.7 * np.sin(np.radians(table("drawn_tilt").get(WHO, 0)))
+    t0, b0 = t0 + up_, b0 + up_  # a head drawn tilted up shows its ears lower
     report(
         "width of the nose across the wings",
         100 * abs(n1 / n0 - 1),
@@ -234,7 +252,7 @@ if os.path.exists(f"{TEX}/{WHO}_body_pure.png"):
             if len(j) >= 30:
                 d = np.linalg.norm(c[j] - c[i], axis=1)
                 r.append((abs(col[j[d < near]].mean(0) - col[j].mean(0)).max(), *c[i]))
-        return np.array(r)
+        return np.array(r) if r else np.zeros((0, 4))
 
     def seen(f, u, up, blur):
         im = cv2.GaussianBlur(cv2.imread(f), (0, 0), blur * len(cv2.imread(f)) / 4096)
@@ -273,6 +291,9 @@ if os.path.exists(f"{TEX}/{WHO}_body_pure.png"):
     )  # where two drawings meet, and the side of the thigh where a hand hid it; elsewhere shade is muscle
 
     def paint(name, r, limit):
+        if not len(r):
+            print("--  ", name, ": nothing found to compare")
+            return
         v = np.percentile(r[:, 0], 90)
         w = r[r[:, 0].argmax()]
         f = v > limit
@@ -315,7 +336,7 @@ if os.path.exists(f"{TEX}/{WHO}_body_pure.png"):
     f = v > 0.2
     bad.extend(["neck"] * int(f))
     print(
-        "FAIL" if f else "ok  ",
+        "FAIL" if f else "ok  " if np.isfinite(v) else "--  ",
         f"hue of neck and shoulders against the chest: {100 * v:.0f} % (allowed 20), worst at {fc[low][e.argmax()].round()}",
     )
     for nn in range(

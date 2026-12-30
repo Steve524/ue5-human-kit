@@ -217,6 +217,30 @@ def _bind(lib):
     lib.fit_bone_sums.argtypes = [vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, vp, sz]
     lib.fit_bone_sums.restype = i32
 
+    # solve_fit.blood
+    lib.fit_solve_linear.argtypes = [vp, sz, vp, sz, u64, vp, sz]
+    lib.fit_solve_linear.restype = i32
+    lib.fit_solve_jacobian.argtypes = [vp, sz, u64, u64, vp, sz, vp, sz, vp, sz, vp, sz]
+    lib.fit_solve_jacobian.restype = i32
+    lib.fit_solve_step.argtypes = [vp, sz, u64, u64, vp, sz, vp, sz, vp, sz, u64, vp, sz, f64, f64, vp, sz]
+    lib.fit_solve_step.restype = i32
+
+    # groom_fit.blood
+    lib.fit_cubic_spline_resample.argtypes = [vp, sz, u64, vp, sz, u64, vp, sz]
+    lib.fit_cubic_spline_resample.restype = i32
+    lib.fit_off_skin_propagate.argtypes = [vp, sz, u64, u64, vp, sz, f64, f64, vp, sz]
+    lib.fit_off_skin_propagate.restype = i32
+
+    # facepaint_fit.blood
+    lib.fit_face_hollow.argtypes = [vp, sz, vp, sz, vp, sz, f64, vp, sz]
+    lib.fit_face_hollow.restype = i32
+
+    # wardrobe_fit.blood
+    lib.fit_mesh_relax.argtypes = [u64, vp, sz, vp, sz, vp, sz, vp, sz, vp, sz, u64, u64, vp, sz]
+    lib.fit_mesh_relax.restype = i32
+    lib.fit_mesh_normals_raw.argtypes = [vp, sz, vp, sz, vp, sz]
+    lib.fit_mesh_normals_raw.restype = i32
+
 
 LIB = opened()
 
@@ -1072,3 +1096,152 @@ def bone_moves(rest, posed, weights, moves, rounds):
         m[k] = np.concatenate([Q, cb[:, None] - ca[:, None] @ Q], 1)
     once()
     return m, left
+
+
+# --- solve_fit.blood ---
+def solve_linear(a, b):
+    """Solve dense linear system A * x = b via Gaussian elimination with partial pivoting."""
+    ac, ap, an = _arg(a, np.float64)
+    bc, bp, bn = _arg(b, np.float64)
+    n = int(bc.shape[0])
+    out = np.empty(n, dtype=np.float64)
+    ret = _check("fit_solve_linear", LIB.fit_solve_linear(ap, an, bp, bn, n, out.ctypes.data, out.size))
+    if ret != 0:
+        raise np.linalg.LinAlgError("Singular matrix in fit_solve_linear")
+    return out
+
+
+def solve_jacobian(bu, inv, dirs, sd):
+    """Assemble solve.py Jacobian G (m x k) = einsum('kij,ij->ki', Bu[:, inv], D).T * sd."""
+    buc, bup, bun = _arg(bu, np.float64)
+    k, nu, _ = buc.shape
+    ic, ip, in_ = _arg(inv, np.int32)
+    dc, dp, dn = _arg(dirs, np.float64)
+    sc, sp, sn = _arg(sd, np.float64)
+    m = int(ic.shape[0])
+    out = np.empty((m, k), dtype=np.float64)
+    _check(
+        "fit_solve_jacobian",
+        LIB.fit_solve_jacobian(bup, bun, k, nu, ip, in_, dp, dn, sp, sn, out.ctypes.data, out.size),
+    )
+    return out
+
+
+def solve_step(g, w, y, lmat, x, lam, smo):
+    """Assemble and solve solve.py Gauss-Newton normal equations for dx."""
+    gc, gp, gn = _arg(g, np.float64)
+    m, k = gc.shape
+    wc, wp, wn = _arg(w, np.float64)
+    yc, yp, yn = _arg(y, np.float64)
+    lc, lp, ln = _arg(lmat, np.float64)
+    ml = int(lc.shape[0]) if lc.ndim == 2 else 0
+    xc, xp, xn = _arg(x, np.float64)
+    dx = np.empty(k, dtype=np.float64)
+    ret = _check(
+        "fit_solve_step",
+        LIB.fit_solve_step(
+            gp, gn, m, k, wp, wn, yp, yn, lp, ln, ml, xp, xn, float(lam), float(smo), dx.ctypes.data, dx.size
+        ),
+    )
+    if ret != 0:
+        raise np.linalg.LinAlgError("Singular normal equations in fit_solve_step")
+    return dx
+
+
+# --- groom_fit.blood ---
+def cubic_spline_resample(pts, tt, dense=400):
+    """groom.py spline(P): centripetal natural cubic spline resampled uniformly by arc length."""
+    pc, pp, pn = _arg(pts, np.float64)
+    n = int(pc.shape[0])
+    tc, tp, tn = _arg(tt, np.float64)
+    out = np.empty((int(tc.size), 3), dtype=np.float64)
+    _check(
+        "fit_cubic_spline_resample",
+        LIB.fit_cubic_spline_resample(pp, pn, n, tp, tn, int(dense), out.ctypes.data, out.size),
+    )
+    return out
+
+
+def off_skin_propagate(push, tt, decay=0.86, ramp_hi=0.06):
+    """groom.py off_skin() bidirectional max-decay propagation + root smoothstep ramp."""
+    pc, pp, pn = _arg(push, np.float64)
+    n_strands, k = pc.shape
+    tc, tp, tn = _arg(tt, np.float64)
+    out = np.empty_like(pc)
+    _check(
+        "fit_off_skin_propagate",
+        LIB.fit_off_skin_propagate(
+            pp, pn, n_strands, k, tp, tn, float(decay), float(ramp_hi), out.ctypes.data, out.size
+        ),
+    )
+    return out
+
+
+# --- facepaint_fit.blood ---
+def face_hollow(verts, tris, vn, r=0.42):
+    """facepaint.py hollow(X, T, VN, r) using a 3D spatial hash grid in Blood."""
+    vc, vp, vn_sz = _arg(verts, np.float64)
+    tc, tp, tn = _arg(tris, np.int32)
+    nc, np_, nn = _arg(vn, np.float64)
+    out = np.empty(int(vc.shape[0]), dtype=np.float64)
+    _check("fit_face_hollow", LIB.fit_face_hollow(vp, vn_sz, tp, tn, np_, nn, float(r), out.ctypes.data, out.size))
+    return out
+
+
+# --- wardrobe_fit.blood ---
+def _edges_to_csr(nv, edges):
+    if len(edges) == 0:
+        return np.zeros(nv + 1, dtype=np.int32), np.empty(0, dtype=np.int32)
+    e = np.asarray(edges, dtype=np.int32)
+    src = np.concatenate([e[:, 0], e[:, 1]])
+    dst = np.concatenate([e[:, 1], e[:, 0]])
+    order = np.argsort(src, kind="stable")
+    src, dst = src[order], dst[order]
+    counts = np.bincount(src, minlength=nv).astype(np.int32)
+    ptr = np.empty(nv + 1, dtype=np.int32)
+    ptr[0] = 0
+    np.cumsum(counts, out=ptr[1:])
+    return ptr, np.ascontiguousarray(dst, dtype=np.int32)
+
+
+def mesh_relax(x, rim_mask, rim_edges, all_edges, turns=12, rim_turns=60):
+    """wardrobe.py relax() Taubin-like rim + interior edge smoothing loop in Blood."""
+    xc = np.ascontiguousarray(x, dtype=np.float64).copy()
+    nv = int(xc.shape[0])
+    rm, rmp, rmn = _arg(rim_mask, np.uint8)
+    rptr, ridx = _edges_to_csr(nv, rim_edges)
+    aptr, aidx = _edges_to_csr(nv, all_edges)
+    rp_c, rp_p, rp_n = _arg(rptr, np.int32)
+    ri_c, ri_p, ri_n = _arg(ridx, np.int32)
+    ap_c, ap_p, ap_n = _arg(aptr, np.int32)
+    ai_c, ai_p, ai_n = _arg(aidx, np.int32)
+    _check(
+        "fit_mesh_relax",
+        LIB.fit_mesh_relax(
+            nv,
+            rmp,
+            rmn,
+            rp_p,
+            rp_n,
+            ri_p,
+            ri_n,
+            ap_p,
+            ap_n,
+            ai_p,
+            ai_n,
+            int(turns),
+            int(rim_turns),
+            xc.ctypes.data,
+            xc.size,
+        ),
+    )
+    return xc
+
+
+def mesh_normals_raw(verts, tris):
+    """wardrobe.py normals(V, T): area-weighted vertex normals normalized with +1e-9 guard."""
+    vc, vp, vn_sz = _arg(verts, np.float64)
+    tc, tp, tn = _arg(tris, np.int32)
+    out = np.empty_like(vc)
+    _check("fit_mesh_normals_raw", LIB.fit_mesh_normals_raw(vp, vn_sz, tp, tn, out.ctypes.data, out.size))
+    return out

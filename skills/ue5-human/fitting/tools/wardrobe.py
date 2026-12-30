@@ -145,6 +145,8 @@ print("weights from", d.max().round(2) if d.size else 0, np.percentile(d, 99).ro
 
 
 def normals(V, T):
+    if fitnative.LIB is not None:
+        return fitnative.mesh_normals_raw(V, T)
     n = np.zeros_like(V)
     f = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
     [np.add.at(n, T[:, i], f) for i in range(3)]
@@ -779,7 +781,12 @@ def topline(g, v):
         k = np.sign(v[:, 0]) == sd
         L_ = np.ptp(f)
         s_ = (v[k, 1] - f.min()) / L_
-        r[k] = np.maximum(np.interp(s_, *T_.T) - v[k, 2], (s_ - T_[-1, 0]) * L_)
+        fx = B[(np.sign(B[:, 0]) == sd) & (B[:, 2] < 4.5)]
+        fx = fx[np.abs((fx[:, 1] - f.min()) / L_ - T_[-1, 0]) < 0.06][:, 0]
+        r[k] = np.maximum(
+            np.interp(s_, *T_.T) - v[k, 2],
+            (s_ - T_[-1, 0] + 0.015 * np.minimum(((v[k, 0] - (fx.min() + fx.max()) / 2) / 2.8) ** 2, 1.5)) * L_,
+        )  # the front of the opening round, not cut straight across
     return np.clip(r, -4, 4)
 
 
@@ -1131,6 +1138,13 @@ def build(g, F, V, off):
             "f4"
         )  # hangs over the waistband
     out = np.minimum(S - t0, E - t0 - 0.1) if "shoe" not in g else E - t0
+    if "topline" in g:  # a shoe lies against the foot along its opening, and is roomier towards the sole
+        q_ = np.stack(
+            np.meshgrid(*[org[i] + np.arange(n[i]) * STEP for i in range(3)], indexing="ij"),
+            -1,
+        ).reshape(-1, 3)
+        k_ = st(0.3, 2.6, topline(g, q_)).reshape(out.shape)
+        out = (out * k_ + (S - 0.2) * (1 - k_)).astype("f4")
     if hi > 136 and "shoe" not in g:  # cloth bridges the chest: an even curve, no points
         ax = [org[i] + np.arange(n[i]) * STEP for i in range(3)]
         X_, Y_, Z_ = np.meshgrid(*ax, indexing="ij", sparse=True)
@@ -1343,6 +1357,10 @@ def relax(t, X, turns=12):
         np.add.at(m, e[:, 1], x[e[:, 0]])
         return m / d
 
+    if fitnative.LIB is not None:
+        for key in ("v", "p"):
+            X[key] = fitnative.mesh_relax(X[key], rim.astype(np.uint8), e, E, turns=turns, rim_turns=60)
+        return X, rim, e
     for i in range(turns):
         for key in ("v", "p"):
             x = X[key]
@@ -1842,10 +1860,8 @@ def skirt(nn, V, k, g):
         ok = np.isfinite(R[:, j])
         R[:, j] = g1(np.interp(z, z[ok], R[ok, j]), 2.0, mode="nearest")
     if "fore" in g:
-        R[:, 2] = np.minimum(
-            R[:, 2], np.interp(z, *zip(*g["fore"]))
-        )  # the front without the bow that hangs before it
-    lo = z < max(g["hem"]) + 1
+        R[:, 2] = np.minimum(R[:, 2], np.interp(z, *zip(*g["fore"])))  # the front without the bow that hangs before it
+    lo = z < max(g["hem"]) + g.get("hemclear", 1)
     e = np.nonzero(~lo)[0][0]
     R[lo] = R[e] + (R[e] - R[e + 16]) / 16 * (np.arange(len(z))[lo] - e)[:, None] * 0.6
     print(
@@ -1901,12 +1917,17 @@ def shoe(g):
             c = gaussian_filter(c, 1.2 / STEP)
             y0, y1 = f[:, 1].min(), f[:, 1].max()
             t = (Y_ - y0) / (y1 - y0)
-            hz = np.interp(t, [0, 0.4, 0.55, 1], [q["sole"][0], q["sole"][0], q["sole"][1], q["sole"][1]])
+            hz = np.interp(
+                t,
+                [0, 0.4, 0.55, 1],
+                [q["sole"][0], q["sole"][0], q["sole"][1], q["sole"][1]],
+            )
+            hb = q.get("under", 0) * np.interp(t, [0, 0.3, 0.48], [1, 1, 0])
             o = np.minimum(
                 o,
                 np.maximum(
                     c[..., None] - q.get("rim", 0.5),
-                    np.abs(Z_ - hz[..., None] / 2 + 0.2) - hz[..., None] / 2 - 0.2,
+                    np.abs(Z_ - (hz - hb)[..., None] / 2 + 0.2) - (hz + hb)[..., None] / 2 - 0.2,
                 ),
             ).astype("f4")
         return gaussian_filter(o, 0.5)
@@ -2161,7 +2182,13 @@ def outfit(nn):
                 cv2.fillPoly(
                     b_,
                     [
-                        np.stack([v.w / 2 + q_[:, 0] * v.k, ok.shape[0] - 40 - q_[:, 1] * v.k], 1)
+                        np.stack(
+                            [
+                                v.w / 2 + q_[:, 0] * v.k,
+                                ok.shape[0] - 40 - q_[:, 1] * v.k,
+                            ],
+                            1,
+                        )
                         .round()
                         .astype("i4")
                     ],
@@ -2170,7 +2197,8 @@ def outfit(nn):
                 ok = ok & (b_ == 0)
                 v.ok[g["name"]] = ok
                 v.conf[g["name"]] = np.minimum(
-                    v.conf[g["name"]], cv2.GaussianBlur(ok.astype("f4"), (0, 0), 0.2 * v.k)
+                    v.conf[g["name"]],
+                    cv2.GaussianBlur(ok.astype("f4"), (0, 0), 0.2 * v.k),
                 )
             if ok.sum() < 200:
                 v.paint[g["name"]] = None
@@ -2825,10 +2853,145 @@ def outfit(nn):
         done.append((g["name"], X["p"], t, uv, img))
         HID_[hide] = True
         print(
-            "MADE", name, len(X["v"]), "points", len(t), "triangles, hides", hide.sum(), "of her", flush=True
+            "MADE",
+            name,
+            len(X["v"]),
+            "points",
+            len(t),
+            "triangles, hides",
+            hide.sum(),
+            "of her",
+            flush=True,
         )
     if not ONLY:
         look(nn, done, V)
+
+
+def tuckin(nn, over, under):
+    """what a shoe covers of the tights goes; near its opening they are pressed .2 cm beneath it, running out softly above"""
+    a, b = (f"ward/{WHO}_{nn:02d}_{q}.npz" for q in (over, under))
+    S = np.load(a)
+    L = dict(np.load(b))
+    if "done" in L:
+        return
+    v, t = S["v"], S["t"]
+    nv = normals(v, t)
+    nv *= np.sign(((v - v.mean(0)) * nv).sum())
+    l, tl = L["v"], L["t"]
+    nl = normals(l, tl)
+    nl *= np.sign(((l - l.mean(0)) * nl).sum())
+    rim = cKDTree(v[np.unique(rim_of(t))])
+    d, j = cKDTree(v).query(l, workers=-1)
+    s = ((l - v[j]) * nv[j]).sum(1)
+    r = rim.query(v)[0][j]
+    near = d < 1.6
+    far = near & (r > 1.4)
+    need = np.where(near, np.clip(s + 0.2, 0, 1.2), 0) * (1 - st(0.9, 1.6, np.where(r < 0.2, rim.query(l)[0], 0)))
+    e = np.unique(np.sort(np.r_[tl[:, :2], tl[:, 1:], tl[:, [2, 0]]], 1), axis=0)
+    n = len(l)
+    A = (
+        __import__("scipy.sparse", fromlist=["x"])
+        .coo_matrix(
+            (np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])),
+            (n, n),
+        )
+        .tocsr()
+    )
+    dg = np.asarray(A.sum(1)).ravel().clip(1)
+    m = need.copy()
+    for _ in range(60):
+        m = np.maximum(need * 0.9, (A @ m) / dg)
+    dirn = nl.copy()
+    for _ in range(15):
+        dirn = unit(A @ dirn)
+    mv = -m[:, None] * dirn
+    L["v"] = l + mv
+    L["p"] = L["p"] + mv
+    k = ~far[tl].all(1)
+    u, i = np.unique(tl[k], return_inverse=True)
+    L["t"] = i.reshape(-1, 3)
+    L["uv"] = L["uv"][k]
+    [L.__setitem__(q, L[q][u]) for q in ("v", "p", "wi", "ww")]
+    L["done"] = 1
+    np.savez(b, **L)
+    print(
+        "  tucked in",
+        under,
+        "beneath",
+        over,
+        ":",
+        (~k).sum(),
+        "triangles gone, pressed in at most",
+        m.max().round(2),
+    )
+
+
+def hugrim(nn, over, under, gap=0.07, reach=1.8):
+    """the edge of a shoe laid against the tights: each edge point moved to `gap` from them, its surroundings with it"""
+    a, b = (f"ward/{WHO}_{nn:02d}_{q}.npz" for q in (over, under))
+    S = dict(np.load(a))
+    L = np.load(b)
+    if "done" in S:
+        return
+    v, t = S["v"], S["t"]
+    e = rim_of(t)
+    r = np.unique(e)
+    d, j = cKDTree(v).query(v[r])
+    T_ = cKDTree(L["v"])
+    d, j = T_.query(v[r], k=6)
+    c = L["v"][j].mean(1) - v[r]
+    l_ = np.linalg.norm(c, axis=1)
+    mv = c * (np.clip(l_ - gap, 0, 0.7) / np.maximum(l_, 1e-6))[:, None]
+    print("  shoe edge off the tights", np.percentile(l_, [10, 50, 90]).round(2))
+    q, i = cKDTree(v[r]).query(v, k=24)
+    w = np.exp(-((q / 0.5) ** 2)) + 1e-9
+    m = (mv[i] * w[..., None]).sum(1) / w.sum(1)[:, None] * (1 - st(0.4, reach, q[:, 0]))[:, None]
+    S["v"] = v + m
+    S["p"] = S["p"] + m
+    S["done"] = 1
+    np.savez(a, **S)
+
+
+def inset(nn, name, z0, z1, by):
+    """what is worn beneath a skirt lies a little closer to her above z1 than it was made (below z0 as made), so that it cannot come through at the seat; her own skin is hidden there"""
+    f = f"ward/{WHO}_{nn:02d}_{name}.npz"
+    Z = dict(np.load(f))
+    if "inset" in Z:
+        return
+    v, t = Z["v"], Z["t"]
+    n = normals(v, t)
+    n *= np.sign(((v - v.mean(0)) * n).sum())
+    zt = Z["p"][:, 2].max()
+    u_ = Z["p"][:, :2] - [0, np.median(Z["p"][Z["p"][:, 2] > zt - 4][:, 1])]
+    u_ = np.c_[unit(u_ * [0.7, 1.0]), np.zeros(len(u_))]
+    m = (
+        -n * (by * st(z0, z1, Z["p"][:, 2]) * (1 - st(zt - 7, zt - 4, Z["p"][:, 2])))[:, None]
+        - u_ * (by * st(zt - 7, zt - 4, Z["p"][:, 2]) + 2.0 * st(zt - 9, zt - 2.5, Z["p"][:, 2]))[:, None]
+    )
+    m = m.astype("f4")  # its turned-in edge has two sides: that one goes straight in
+    Z["v"] = v + m
+    Z["p"] = Z["p"] + m
+    Z["inset"] = 1
+    np.savez(f, **Z)
+
+
+def nip(nn, name, z, w, by):
+    """a waist drawn in by a sash: the cloth's sides moved in by so much (cm) round one height; she is not there beneath cloth"""
+    f = f"ward/{WHO}_{nn:02d}_{name}.npz"
+    Z = dict(np.load(f))
+    if "done" in Z:
+        return
+    p = Z["p"]
+    m = (
+        -np.sign(p[:, 0])
+        * by
+        * np.exp(-(((p[:, 2] - z) / w) ** 2))
+        * st(0, 9, np.abs(p[:, 0]))
+        * (np.abs(p[:, 0]) < 13.2 + np.clip(z - p[:, 2], 0, 9) * 0.5)
+    )
+    [Z.__setitem__(q, Z[q] + m[:, None] * [1, 0, 0]) for q in ("p", "v")]
+    Z["done"] = 1
+    np.savez(f, **Z)
 
 
 def again(nn):
@@ -2838,11 +3001,22 @@ def again(nn):
     loose = next((g.get("flare", g.get("skirt")) for g in G if "flare" in g or "skirt" in g), 0)
     done = []
     HID_[:] = False
+    [(tuckin(nn, g["name"], g["beneath"]), hugrim(nn, g["name"], g["beneath"])) for g in G if "beneath" in g]
+    [inset(nn, g["name"], *g["inset"]) for g in G if "inset" in g]
+    [nip(nn, g["name"], *g["nip"]) for g in G if "nip" in g]
     for g in G:
         f = f"ward/{WHO}_{nn:02d}_{g['name']}"
         Z = np.load(f + ".npz")
         HID_[cKDTree(Z["hide"]).query(R)[0] < 1e-4] = True
-        done.append((g["name"], Z["p"], Z["t"], Z["uv"], cv2.imread(f + "_c.png")[::-1].astype("f4")))
+        done.append(
+            (
+                g["name"],
+                Z["p"],
+                Z["t"],
+                Z["uv"],
+                cv2.imread(f + "_c.png")[::-1].astype("f4"),
+            )
+        )
     look(nn, done, [View(nn, v, k, loose) for v in ("front", "back", "side")])
 
 
@@ -3768,6 +3942,8 @@ def tone(nn, sg=0.9):
     for name, e in (("front", (0, 1)), ("back", (0, -1)), ("side", None)):
         r_ = cv2.imread(f"shots/o{nn:02d}_{WHO}_{name}.png")
         S = 1300
+        c_ = (r_.shape[0] - r_.shape[1] * 65 // 36) // 2
+        r_ = r_[max(c_, 0) : r_.shape[0] - max(c_, 0)]
         r_ = cv2.resize(r_, (int(r_.shape[1] * S / r_.shape[0]), S), interpolation=cv2.INTER_AREA)
         w = r_.shape[1]
         ph = LIN(r_.astype("f4"))

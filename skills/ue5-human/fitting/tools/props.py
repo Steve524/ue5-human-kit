@@ -166,15 +166,15 @@ class Front:
         s.V = V
         s.T = T
         s.o, s.s = raster.draw(
-            np.c_[(V[:, 0] + 30) * 8, (V[:, 2] - EYE + 60) * 8],
+            np.c_[(V[:, 0] + 30) * 8, (V[:, 2] - EYE + 90) * 8],
             T,
-            (480, 640),
+            (480, 880),
             V[:, 1:2].astype("f4"),
             depth=V[:, 1].astype("f4"),
         )
 
     def __call__(s, x, z):
-        i = np.clip(((np.asarray(z) + 60) * 8).astype(int), 0, 639)
+        i = np.clip(((np.asarray(z) + 90) * 8).astype(int), 0, 879)
         j = np.clip(((np.asarray(x) + 30) * 8).astype(int), 0, 479)
         return s.o[i, j, 0]
 
@@ -752,10 +752,11 @@ def under_hat(R, c, crown, high, style="face", name="05"):
     print("hair under the hat", round(float((w < 1).mean()), 2), "of it pressed in")
 
 
-def flat(nn, z0, z1, n=180):
+def flat(nn, z0, z1, n=180, reach=17, cloth=False):
     """how far cloth or skin reaches from her middle at each angle between two heights; the middle"""
     V, _ = body(nn)
-    q = V[(V[:, 2] > z0) & (V[:, 2] < z1) & (np.abs(V[:, 0]) < 17)]
+    V = V[len(rd("body", "v", "<f4")) // 3 + len(rd("face", "v", "<f4")) // 3 :] if cloth else V
+    q = V[(V[:, 2] > z0) & (V[:, 2] < z1) & (np.abs(V[:, 0]) < reach)]
     c = np.array([0, (q[:, 1].min() + q[:, 1].max()) / 2])
     d = q[:, :2] - c
     a = np.arctan2(d[:, 0], d[:, 1])
@@ -797,20 +798,36 @@ def ribbon(K, mat, c, wide, out, thick=0.16, cup=0.0, m=13, folds=0.0):
 
 
 def sash(
-    K, nn, mat, z, at, loops=(8.6, -4.6, 3.4), tails=((-5.6, -23.0), (5.3, -23.0), 3.4), off=0.30, lift=0.0
+    K,
+    nn,
+    mat,
+    z,
+    at,
+    loops=(8.6, -4.6, 3.4),
+    tails=((-5.6, -23.0), (5.3, -23.0), 3.4),
+    off=0.30,
+    reach=17,
+    clear=0.35,
+    lean=-0.30,
+    slant=1.25,
+    cloth=False,
 ):
     """a sash round the waist between two heights, tied in a bow in front. at: x and height of the knot; loops: how far out, how far down their ends hang, half their height there; tails: where the ends hang (x, z from the knot), half their width"""
-    c, u, R = flat(nn, z[0] - 1, z[1] + 1)
+    c, u, R = flat(nn, z[0] - 1, z[1] + 1, reach=reach, cloth=cloth)
     n = len(u)
     m = 9
     h = np.linspace(0, 1, m)
     P = []
     for i, t in enumerate(h):
         r = R + off + 0.10 * np.sin(t * np.pi) + 0.10 * np.sin(t * 9.4 + 1.2 * np.sin(u * 2))
-        P.append(np.c_[c[0] + r * np.sin(u), c[1] + r * np.cos(u), np.full(n, z[0] + (z[1] - z[0]) * t)])
-    ins = [
-        np.c_[c[0] + (R - 0.4) * np.sin(u), c[1] + (R - 0.4) * np.cos(u), np.full(n, q)] for q in (z[1], z[0])
-    ]
+        P.append(
+            np.c_[
+                c[0] + r * np.sin(u),
+                c[1] + r * np.cos(u),
+                np.full(n, z[0] + (z[1] - z[0]) * t),
+            ]
+        )
+    ins = [np.c_[c[0] + (R - 0.4) * np.sin(u), c[1] + (R - 0.4) * np.cos(u), np.full(n, q)] for q in (z[1], z[0])]
     K.add(mat, np.concatenate(P + ins), grid_t(m + 2, n, wrap_a=True))
     y0 = c[1] + np.interp(np.arctan2(at[0], 10.0), u, R) * np.cos(np.arctan2(at[0], 10.0)) + off
     k0 = np.array([at[0], y0 + 1.0, at[1]])
@@ -850,7 +867,7 @@ def sash(
         dp = 0.5 + 1.7 * np.sin(np.pi * np.minimum(s, 1) * 0.62) * np.where(back, -0.35, 1.0)
         yy = k0[1] - 0.2 + dp
         half = 1.1 + (hh - 1.1) * s**0.8
-        w_ = np.c_[-sg * np.full(40, 0.30) * s, np.zeros(40), np.ones(40)] * half[:, None]
+        w_ = np.c_[sg * np.full(40, lean) * s, np.zeros(40), np.ones(40)] * half[:, None]
         e_ = np.exp(-(((t - 0.5) / 0.09) ** 2))
         ribbon(
             K,
@@ -875,13 +892,13 @@ def sash(
         )
         yy = (
             np.maximum.accumulate(g1(yy, 2, mode="nearest"))
-            + 0.35
+            + clear
             + 0.5 * (1 - t)
             + 0.35 * np.sin(t * 5 + i * 1.7) * t
         )
         sg = np.sign(tx)
         w_ = np.c_[np.ones(44), np.zeros(44), -sg * 0.0 * t] * half[:, None]
-        w_[:, 2] = sg * 1.25 * st(0.80, 1, t)
+        w_[:, 2] = sg * slant * st(0.80, 1, t)
         ribbon(
             K,
             mat,
@@ -920,7 +937,7 @@ def buttons(K, nn, mat, at, r=0.65):
         )
 
 
-def heels(K, mat, top=(5.6, 5.2), low=(4.5, 4.4), sole=0.5):
+def heels(K, mat, top=(5.6, 5.2), low=(4.5, 4.4), sole=0.5, back=0.45):
     """block heels: length and width where they meet the shoe and on the floor. The floor lies `sole` under the ball of her foot"""
     V = rd("body", "v", "<f4").reshape(-1, 3)
     for sg in (1, -1):
@@ -933,7 +950,7 @@ def heels(K, mat, top=(5.6, 5.2), low=(4.5, 4.4), sole=0.5):
         q = f[(f[:, 1] > y0 + (y1 - y0) * 0.6)]
         ax = unit(np.array([q[:, 0].mean() - xm, q[:, 1].mean() - hl[:, 1].mean()]))
         la = np.array([ax[1], -ax[0]])
-        a = np.array([xm, y0 - 0.45])
+        a = np.array([xm, y0 - back])
         R_ = []
         for t in np.linspace(0, 1, 9):
             L_, W_ = (low[i] + (top[i] - low[i]) * t**1.6 for i in (0, 1))

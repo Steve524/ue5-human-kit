@@ -46,7 +46,15 @@ for w in [a for a in sys.argv[2:] if a != "write"]:
     top = {}
     for v in D:
         im = cv2.imread(f"shots/o01_{w}_{v}.png")
-        q = figs(cv2.resize(im, (im.shape[1] * 1300 // im.shape[0], 1300), interpolation=cv2.INTER_AREA))[0]
+        c_ = max((im.shape[0] - im.shape[1] * 65 // 36) // 2, 0)
+        im = im[c_ : im.shape[0] - c_]
+        q = figs(
+            cv2.resize(
+                im,
+                (im.shape[1] * 1300 // im.shape[0], 1300),
+                interpolation=cv2.INTER_AREA,
+            )
+        )[0]
         U[v], top[v] = q
     H = len(U["front"])
     Z = np.arange(68, 120, 1.0)

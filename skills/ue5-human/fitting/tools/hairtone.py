@@ -85,6 +85,6 @@ else:
     F = np.clip(out / np.maximum(acc, 1e-9)[..., None], -0.7, 0.7)
 fn = f"hair/{W}_tone.npz"
 if os.path.exists(fn):
-    F = np.clip(F * 0.8 + np.load(fn)["f"], -1.1, 1.1)
+    F = np.clip(F + np.load(fn)["f"], -2.2, 1.1)
 np.savez(fn, f=F.astype("f4"), lo=lo, c=C)
 print("field", np.exp(np.percentile(F[den > 5].mean(-1), [5, 50, 95])).round(2))

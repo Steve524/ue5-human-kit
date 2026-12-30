@@ -96,6 +96,8 @@ side = np.where(
 
 
 def spline(P):
+    if fitnative.LIB is not None:
+        return fitnative.cubic_spline_resample(P, tt, dense=400)
     from scipy.interpolate import PchipInterpolator, CubicSpline
 
     P = np.array(P, float)
@@ -133,6 +135,14 @@ if "fringe" in names:  # a fringe hair that starts far from every guide would lo
     R0, edge, h, side, rh, D, grp = (q[ok_] for q in (R0, edge, h, side, rh, D, grp))
     N = len(R0)
     print("fringe hairs left out", (~ok_).sum())
+if S.get(
+    "locknear"
+):  # nor a front lock's hair that starts over the forehead, far from every guide of it: it would stand out before the fringe
+    g_ = names.index("lock")
+    ok_ = ~((grp == g_) & (np.where(gg[None] == g_, D, 99).min(1) > S["locknear"]) & (h[:, 1] > 6))
+    R0, edge, h, side, rh, D, grp = (q[ok_] for q in (R0, edge, h, side, rh, D, grp))
+    N = len(R0)
+    print("lock hairs left out", (~ok_).sum())
 if S.get("earfree"):  # nothing of the hanging hair starts before the ear or runs over it
     ok_ = ~(np.array([n in ("chest", "over", "low") for n in names])[grp] & (rh[:, 1] > S["earfree"]))
     R0, edge, h, side, rh, D, grp = (q[ok_] for q in (R0, edge, h, side, rh, D, grp))
@@ -786,9 +796,7 @@ def ring(Y, v, c0, main, right, up, only=None, sx=None):
 
 def fit(Y):
     lim = S.get("side", 0.95)
-    frg = np.array([n == "fringe" for n in names] + [False] * (100 - len(names)))[np.minimum(grp, 99)][
-        :, None
-    ]
+    frg = np.array([n.startswith("fringe") for n in names] + [False] * (100 - len(names)))[np.minimum(grp, 99)][:, None]
     if not (S.get("fit", True) and not BR):
         return Y
     main = ~fly & ~baby & (grp != 99)
@@ -796,7 +804,15 @@ def fit(Y):
     F, _ = ring(Y, VIEWS[0], c0, main, 0, 2)
     keep = st(0, 0.12, tt)[None]
     if "up" in names:
-        F = np.where((np.abs(Y[..., 2] - eye + 1) < 3.5) & ("lock" not in names), np.minimum(F, 1.0), F)
+        F = np.where(
+            (np.abs(Y[..., 2] - eye + 1) < 3.5) & ("lock" not in names),
+            np.minimum(F, 1.0),
+            F,
+        )
+    if S.get("evenfit"):
+        F = gaussian_filter(
+            F, (0, S["evenfit"]), mode="nearest"
+        )  # the outline above and below her eyes is laid on in two ways: no step between them
     w = st(0.5, 3.5, np.hypot(Y[..., 0], np.maximum(Y[..., 2] - c0[2], 0))) * keep
     Y[..., 0] *= 1 + (F - 1) * w
     hi = np.maximum(Y[..., 2] - c0[2], 0)
@@ -868,6 +884,16 @@ if (
         d_ = v["dh"][xi[:, 1], xi[:, 0]].reshape(N, -1)
         g_ &= ((d_ > 0.30 + 0.25 * rng.random((N, 1))) & (Y[..., 2] > eye + 8.7)).sum(1) < 2
     print("outside the outline, left out", (~g_).sum())
+    Y, LEN, l1, l2, baby, fly, edge, dep, grp = (q[g_] for q in (Y, LEN, l1, l2, baby, fly, edge, dep, grp))
+    N = len(Y)
+if S.get("clean"):  # what stands clear of the drawn outline above her eyes, from the front or the side
+    g_ = np.ones(N, bool)
+    for v in (VIEWS[0], VIEWS[2]):
+        xy, _ = v["cam"][0](Y.reshape(-1, 3))
+        xi = np.clip(np.rint(xy).astype(int), 0, [v["dh"].shape[1] - 1, v["dh"].shape[0] - 1])
+        d_ = v["dh"][xi[:, 1], xi[:, 0]].reshape(N, -1)
+        g_ &= ((d_ > S["clean"] * (0.5 + rng.random((N, 1)))) & (Y[..., 2] > eye + 2)).sum(1) < 3
+    print("clear of the outline, left out", (~g_).sum())
     Y, LEN, l1, l2, baby, fly, edge, dep, grp = (q[g_] for q in (Y, LEN, l1, l2, baby, fly, edge, dep, grp))
     N = len(Y)
 # off her skin and clothes, smoothly along the strand
@@ -954,21 +980,132 @@ if S.get("level"):  # none that runs level across those that hang
         q[g_] for q in (Y, LEN, l1, l2, baby, fly, edge, dep, grp, rise)
     )
     N = len(Y)
-for it in range(6):
-    h0, bn, dd = out(Y.reshape(-1, 3))
-    h0, dd = h0.reshape(N, K), dd.reshape(N, K)
-    push = np.where((dd < 2.6) & (Y[..., 2] > chin - 9), np.clip(rise - h0, 0, 4), 0)
-    push[:, 0] = 0
-    m = push.copy()
-    for k in range(K - 2, -1, -1):
-        m[:, k] = np.maximum(m[:, k], m[:, k + 1] * 0.86)
-    for k in range(1, K):
-        m[:, k] = np.maximum(m[:, k], m[:, k - 1] * 0.86)
-    m *= st(0, 0.06, tt)[None]
-    dv = gaussian_filter(bn.reshape(N, K, 3), (0, 3, 0))
-    Y = Y + unit(dv) * m[..., None] * 0.8
-    if (push > 0.25).mean() < 0.002:
-        break
+
+
+def over_ear(
+    Y,
+):  # hair that hides the ear lies over it as one sheet: no hair parts round it
+    from scipy.ndimage import maximum_filter
+
+    q = FV[(np.abs(FV[:, 0]) > 5.5) & (np.abs(FV[:, 1] - ORI[1]) < 6) & (np.abs(FV[:, 2] - eye + 1) < 9)]
+    g = np.zeros((48, 72))
+    np.maximum.at(
+        g,
+        (
+            ((q[:, 1] - ORI[1] + 6) * 4).astype(int).clip(0, 47),
+            ((q[:, 2] - eye + 10) * 4).astype(int).clip(0, 71),
+        ),
+        np.abs(q[:, 0]),
+    )
+    g = gaussian_filter(maximum_filter(g, 7), 2.0)
+    at = np.stack([(Y[..., 1] - ORI[1] + 6) * 4 - 0.5, (Y[..., 2] - eye + 10) * 4 - 0.5])
+    want = map_coordinates(g, at.reshape(2, -1), order=1, mode="constant", cval=0).reshape(Y.shape[:2]) + S[
+        "overear"
+    ] * (0.4 + rng.random((len(Y), 1)))
+    x_ = np.abs(Y[..., 0] - ORI[0])
+    w = np.exp(-(((Y[..., 1] - ORI[1]) / 3.2) ** 4 + ((Y[..., 2] - eye + 1) / 5.0) ** 4))
+    m = np.where(x_ > 5.8, np.clip(want - x_, 0, 3.5), 0) * w
+    m = np.maximum(m, gaussian_filter(m, (0, 2.0)))
+    return np.sign(Y[..., 0] - ORI[0]) * gaussian_filter(m, (0, 1.2))
+
+
+def off_skin(Y):
+    global push
+    for it in range(6):
+        h0, bn, dd = out(Y.reshape(-1, 3))
+        h0, dd = h0.reshape(N, K), dd.reshape(N, K)
+        push = np.where((dd < 2.6) & (Y[..., 2] > chin - 9), np.clip(rise - h0, 0, 4), 0)
+        push[:, 0] = 0
+        if fitnative.LIB is not None:
+            m = fitnative.off_skin_propagate(push, tt, decay=0.86, ramp_hi=0.06)
+        else:
+            m = push.copy()
+            for k in range(K - 2, -1, -1):
+                m[:, k] = np.maximum(m[:, k], m[:, k + 1] * 0.86)
+            for k in range(1, K):
+                m[:, k] = np.maximum(m[:, k], m[:, k - 1] * 0.86)
+            m *= st(0, 0.06, tt)[None]
+        dv = gaussian_filter(bn.reshape(N, K, 3), (0, 3, 0))
+        Y = Y + unit(dv) * m[..., None] * 0.8
+        if (push > 0.25).mean() < 0.002:
+            break
+    return Y
+
+
+if S.get("overear"):
+    Y[..., 0] += over_ear(Y)
+Y = off_skin(Y)
+if S.get(
+    "faceline"
+):  # the edge of the hair beside her face, as drawn from the front; faceline = heights from the eyes between which it holds
+    v = VIEWS[0]
+    h_, w_ = v["dh"].shape
+    for turn in range(4):
+        xy, dz_ = v["cam"][0](Y.reshape(-1, 3))
+        xi = np.clip(xy.astype(int), 0, [w_ - 1, h_ - 1])
+        see_ = (dz_ < v["bz"][xi[:, 1], xi[:, 0]] + 0.1).reshape(N, K)
+        xy = xy.reshape(N, K, 2)
+        fc, _ = v["cam"][0](
+            np.stack(
+                [
+                    np.full(60, ORI[0]),
+                    np.full(60, ORI[1] + 8.0),
+                    eye + np.linspace(-25, 5, 60),
+                ],
+                1,
+            )
+        )
+        lk_ = np.isin(grp, [i for i, n in enumerate(names) if n == "lock"])[:, None] & (Y[..., 1] > ORI[1] + 3)
+        zz = np.arange(-24, 4, 0.5) + 0.25
+        zr = ((Y[..., 2] - eye + 24) / 0.5).astype(int)
+        for sg in (-1, 1):
+            sh = np.full(len(zz), np.nan)
+            ed = np.full(len(zz), np.nan)
+            for i, z0 in enumerate(zz):
+                q = lk_ & see_ & (zr == i) & (sg * (Y[..., 0] - ORI[0]) > 0)
+                if q.sum() < 60:
+                    continue
+                px = sg * xy[q][:, 0]
+                at = np.percentile(px, 4)
+                yy = int(np.clip(np.median(xy[q][:, 1]), 0, h_ - 1))
+                cx = np.interp(z0, np.linspace(-25, 5, 60), fc[:, 0])
+                row = v["dh"][yy]
+                k = int(cx) + sg * np.arange(int(13 * v["pxcm"]))
+                k = k[(k >= 0) & (k < w_)]
+                hit = np.nonzero(row[k] < -0.12)[0]
+                if len(hit):
+                    sh[i] = (at - sg * (cx + sg * hit[0])) / v["pxcm"]
+                    ed[i] = np.percentile(sg * (Y[..., 0][q] - ORI[0]), 4)
+            ok = np.isfinite(sh) & (np.abs(sh) < 3)
+            if ok.sum() < 8:
+                continue
+            if turn in (0, 3):
+                print(
+                    "hair beside her face, further out than drawn",
+                    sg,
+                    np.round(sh[ok][::4], 1),
+                )
+            sh = gaussian_filter(np.interp(zz, zz[ok], sh[ok]), 1.5)
+            ed = gaussian_filter(np.interp(zz, zz[ok], ed[ok]), 1.5)
+            r_ = Y[..., 2] - eye
+            x_ = sg * (Y[..., 0] - ORI[0])
+            w = (
+                lk_
+                * (x_ > 0)
+                * (1 - st(1.5, 4.5, x_ - np.interp(r_, zz, ed)))
+                * (1 - st(S["faceline"][1] - 1.5, S["faceline"][1], r_))
+                * st(S["faceline"][0], S["faceline"][0] + 4, r_)
+            )
+            m = np.clip(np.interp(r_, zz, sh), -0.8, 1.5) * w
+            Y[..., 0] -= sg * gaussian_filter(m, (0, 1.5))
+        Y = (
+            Y
+            + (off_skin(Y.copy()) - Y)
+            * (1 - st(S["faceline"][1] - 1, S["faceline"][1] + 1, Y[..., 2] - eye))[..., None]
+            * lk_[..., None]
+        )
+if S.get("overear"):
+    Y[..., 0] += over_ear(Y)
 Y = Y * (1 - mb) + YB_ * mb if BR else Y
 Y[:, 1:-1] = gaussian_filter(Y, (0, 0.5 if BR else 1.2, 0))[:, 1:-1]
 rs_ = ((np.diff(Y[..., 2], axis=1) > 0.02) & (Y[:, 1:, 2] < eye - 5)).sum(1)
@@ -1020,8 +1157,7 @@ if "sweep" in S:  # strands that the skin has crumpled on their way down are lef
     )
     N = len(Y)
 print(
-    "pushed out in",
-    it + 1,
+    "pushed out:",
     "still inside",
     (push > 0.3).mean().round(4),
     "strands",
@@ -1029,17 +1165,35 @@ print(
     "length",
     np.percentile(LEN, [5, 50, 95]).round(1),
 )
+if S.get("vee"):  # long hair at her back that ends in a point: how much higher it ends for each cm to the side
+    m = np.nonzero((grp == names.index("back")) & ~fro)[0]
+    q = Y[m]
+    x_ = np.abs(q[:, -1, 0] - ORI[0])
+    z0 = np.percentile(q[x_ < 2.5, -1, 2], 20) if (x_ < 2.5).any() else q[..., 2].min()
+    lim = z0 + S["vee"] * np.maximum(x_ - 1.5, 0) + rng.exponential(2.0, len(m)) * rng.choice([-0.5, 1], len(m))
+    lowr = (q[..., 2] < lim[:, None]) & (tt[None] > 0.4)
+    c_ = np.where(lowr.any(1), 1 - (lowr.argmax(1) - rng.random(len(m))) / (K - 1), 0)
+    Y[m] = trim(q, c_)
+    LEN[m] *= 1 - c_
+    print("back ends in a point, shortened", (c_ > 0).mean().round(2))
 if S.get("edge"):  # a fringe cut straight: every hair of it ends on one line above her brows
-    m = np.nonzero(grp == names.index("fringe"))[0]
+    m = np.nonzero(
+        np.isin(grp, [i for i, n in enumerate(names) if n.startswith("fringe")])
+        if isinstance(S["edge"], list)
+        else grp == names.index("fringe")
+    )[0]
     q = Y[m]
     ze = (
-        eye
-        + S["edge"]
-        + 0.035 * q[:, -1, 0] ** 2
-        + rng.normal(0, 0.13, len(m))
-        + 0.5 * rng.beta(1, 6, len(m))
-    )
-    lowr = (q[..., 2] < ze[:, None]) & (tt[None] > 0.4)
+        eye + S["edge"] + 0.035 * q[:, -1, 0] ** 2
+        if not isinstance(S["edge"], list)
+        else eye + np.interp(q[..., 0] - ORI[0], *zip(*S["edge"])).T
+    )  # a list: the drawn line, x and height from the eyes
+    ze = (ze.T if ze.ndim == 2 else ze[:, None]) + (
+        rng.normal(0, 0.13, len(m))
+        + (S.get("uneven", 0.9) if isinstance(S["edge"], list) else 0.5)
+        * rng.beta(1, 6 if not isinstance(S["edge"], list) else 3, len(m))
+    )[:, None]
+    lowr = (q[..., 2] < ze) & (tt[None] > 0.4)
     c_ = np.where(lowr.any(1), 1 - (lowr.argmax(1) - 0.5) / (K - 1), 0)
     Y[m] = trim(q, c_)
     LEN[m] *= 1 - c_
@@ -1385,6 +1539,11 @@ if not S.get("braid") and S.get("notch", 0):
 if not S.get("braid"):
     Y_ = fit_(fit_(Y.copy()))
     Y = Y + (Y_ - Y) * st(-8, -1, Y[..., 2] - eye)[..., None]  # the crown back to the drawn height
+if S.get("slim"):
+    x_ = Y[..., 0] - ORI[0]
+    Y[..., 0] -= (
+        x_ * (1 - S["slim"]) * st(5.5, 9, np.abs(x_)) * (1 - st(6, 10, Y[..., 2] - eye))
+    )  # the drawn width without its loose single hairs
 # colours by height: what the cameras see of her hair against the drawings
 for it in range(3):
     P_ = Y.reshape(-1, 3)
@@ -1451,25 +1610,37 @@ if (
         ]
     )
     C = C * (1 + a_ * sh[..., None] * np.array([0.75, 0.95, 1.15]))
-if S.get("toned") and os.path.exists(
-    f"hair/{W}_tone.npz"
-):  # hairtone.py: what Unreal's light does to it, taken back
-    z_ = np.load(f"hair/{W}_tone.npz")
+if S.get("toned") and os.path.exists(f"hair/{W}_tone.npz"):  # hairtone.py: what Unreal's light does to it, taken back
+    z_ = dict(np.load(f"hair/{W}_tone.npz"))
+    z_["f"] = gaussian_filter(z_["f"], (S.get("tonewide", 0),) * 3 + (0,))
     q_ = (
         (
-            (np.concatenate([np.abs(Y[..., :1]), Y[..., 1:]], -1) - [0, eary, eye] - z_["lo"])
+            (
+                np.concatenate(
+                    [
+                        np.maximum(np.abs(Y[..., :1]), 6.5 * st(1, 4, eary - Y[..., 1:2])),
+                        Y[..., 1:],
+                    ],
+                    -1,
+                )
+                - [0, eary, eye]
+                - z_["lo"]
+            )
             / float(z_["c"])
             - 0.5
         )
         .reshape(-1, 3)
         .T
     )
+    f_ = np.stack(
+        [map_coordinates(z_["f"][..., c], q_, order=1, mode="nearest") for c in range(3)],
+        -1,
+    ).reshape(Y.shape)
+    wb = (st(1, 4, eary - Y[..., 1]) * (1 - st(6, 8.5, np.abs(Y[..., 0]))))[..., None]
+    ff_ = z_["f"][np.abs(z_["f"]).sum(-1) > 0.02]
     C = C * np.exp(
-        S["toned"]
-        * np.stack(
-            [map_coordinates(z_["f"][..., c], q_, order=1, mode="nearest") for c in range(3)], -1
-        ).reshape(Y.shape)
-    )
+        S["toned"] * (f_ * (1 - wb) + np.median(ff_, 0) * wb)
+    )  # no portrait shows her from behind: there it takes one even correction
 C = np.clip(C, 0, 1)
 # lashes, width, writing
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lashes.py"), encoding="utf8").read())

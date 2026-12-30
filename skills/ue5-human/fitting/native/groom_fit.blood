@@ -1,0 +1,163 @@
+namespace fitnative
+
+/// Solve cubic spline second derivatives matching scipy.interpolate.CubicSpline default (`not-a-knot` BC).
+priv fn not_a_knot_second_derivs(x: [f64], y: [f64], n: u64) -> Vec<f64> {
+    let m: Vec<f64> = Vec.filled(n, 0.0)
+    if n < 3 { return m }
+    let h: Vec<f64> = Vec.with_capacity(n - 1)
+    for i in 0..(n - 1) { h.push(x[i + 1] - x[i]) }
+    if n == 3 {
+        // Unique quadratic through 3 points: constant second derivative.
+        let s2 = 2.0 * ((y[2] - y[1]) / h[1] - (y[1] - y[0]) / h[0]) / (h[0] + h[1])
+        m[0] = s2
+        m[1] = s2
+        m[2] = s2
+        return m
+    }
+    let a: Vec<f64> = Vec.filled(n * n, 0.0)
+    let rhs: Vec<f64> = Vec.filled(n, 0.0)
+    // Not-a-knot left BC: third derivative continuous across x[1]:
+    // h[1]*m[0] - (h[0]+h[1])*m[1] + h[0]*m[2] = 0
+    a[0] = h[1]
+    a[1] = -(h[0] + h[1])
+    a[2] = h[0]
+    for i in 1..(n - 1) {
+        let lo = h[i - 1]
+        let hi = h[i]
+        a[i * n + i - 1] = lo
+        a[i * n + i] = 2.0 * (lo + hi)
+        a[i * n + i + 1] = hi
+        rhs[i] = 6.0 * ((y[i + 1] - y[i]) / hi - (y[i] - y[i - 1]) / lo)
+    }
+    // Not-a-knot right BC: third derivative continuous across x[n-2]:
+    // h[n-2]*m[n-3] - (h[n-3]+h[n-2])*m[n-2] + h[n-3]*m[n-1] = 0
+    let r = (n - 1) * n
+    a[r + n - 3] = h[n - 2]
+    a[r + n - 2] = -(h[n - 3] + h[n - 2])
+    a[r + n - 1] = h[n - 3]
+    let _ = solve_dense_linear(a, rhs, n, mut m.view_of_mut())
+    m
+}
+
+priv fn eval_cubic(x: [f64], y: [f64], m: [f64], n: u64, t: f64) -> f64 {
+    let seg: u64 = 0
+    for i in 0..(n - 1) {
+        if t <= x[i + 1] || i == n - 2 {
+            seg = i
+            break
+        }
+    }
+    let h = x[seg + 1] - x[seg]
+    let a = (x[seg + 1] - t) / h
+    let b = (t - x[seg]) / h
+    a * y[seg] + b * y[seg + 1] + ((a * a * a - a) * m[seg] + (b * b * b - b) * m[seg + 1]) * (h * h) / 6.0
+}
+
+/// Port of groom.py spline(P): centripetal (chord^0.5) natural cubic spline evaluated at
+/// `dense` (default 400) samples, then resampled uniformly by arc length to `tt` (length k).
+/// `pts` is (n x 3), `tt` is (k), `out` is (k x 3).
+@export("fit_cubic_spline_resample")
+pub fn fit_cubic_spline_resample(pts: [f64], n: u64, tt: [f64], dense: u64, mut out: [f64]) -> i32 {
+    let k = tt.len()
+    if n < 2 || k == 0 { return 0 }
+    let u: Vec<f64> = Vec.with_capacity(n)
+    u.push(0.0)
+    let px: Vec<f64> = Vec.with_capacity(n)
+    let py: Vec<f64> = Vec.with_capacity(n)
+    let pz: Vec<f64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let x = pts[i * 3]
+        let y = pts[i * 3 + 1]
+        let z = pts[i * 3 + 2]
+        px.push(x)
+        py.push(y)
+        pz.push(z)
+        if i > 0 {
+            let dx = x - px[i - 1]
+            let dy = y - py[i - 1]
+            let dz = z - pz[i - 1]
+            let step = (dx * dx + dy * dy + dz * dz).sqrt().sqrt()
+            u.push(u[i - 1] + step)
+        }
+    }
+    let umax = u[n - 1]
+    if umax <= 0.0 || dense < 2 {
+        for j in 0..k {
+            out[j * 3] = px[0]
+            out[j * 3 + 1] = py[0]
+            out[j * 3 + 2] = pz[0]
+        }
+        return 0
+    }
+    let mx = not_a_knot_second_derivs(u, px, n)
+    let my = not_a_knot_second_derivs(u, py, n)
+    let mz = not_a_knot_second_derivs(u, pz, n)
+
+    let qx: Vec<f64> = Vec.with_capacity(dense)
+    let qy: Vec<f64> = Vec.with_capacity(dense)
+    let qz: Vec<f64> = Vec.with_capacity(dense)
+    let s: Vec<f64> = Vec.with_capacity(dense)
+    for i in 0..dense {
+        let t = umax * i.to_f64() / (dense - 1).to_f64()
+        let x = eval_cubic(u, px, mx, n, t)
+        let y = eval_cubic(u, py, my, n, t)
+        let z = eval_cubic(u, pz, mz, n, t)
+        qx.push(x)
+        qy.push(y)
+        qz.push(z)
+        if i == 0 {
+            s.push(0.0)
+        } else {
+            let dx = x - qx[i - 1]
+            let dy = y - qy[i - 1]
+            let dz = z - qz[i - 1]
+            s.push(s[i - 1] + (dx * dx + dy * dy + dz * dz).sqrt())
+        }
+    }
+    let stot = s[dense - 1]
+    let si: u64 = 0
+    for j in 0..k {
+        let target = tt[j] * stot
+        while si + 1 < dense && s[si + 1] < target { si += 1 }
+        if si + 1 >= dense || s[si + 1] <= s[si] {
+            out[j * 3] = qx[si]
+            out[j * 3 + 1] = qy[si]
+            out[j * 3 + 2] = qz[si]
+        } else {
+            let f = (target - s[si]) / (s[si + 1] - s[si])
+            out[j * 3] = qx[si] + f * (qx[si + 1] - qx[si])
+            out[j * 3 + 1] = qy[si] + f * (qy[si + 1] - qy[si])
+            out[j * 3 + 2] = qz[si] + f * (qz[si + 1] - qz[si])
+        }
+    }
+    0
+}
+
+/// Port of groom.py off_skin() bidirectional propagation and root smoothstep ramp.
+/// `push` is (n_strands x k), `tt` is (k), `out` is (n_strands x k).
+@export("fit_off_skin_propagate")
+pub fn fit_off_skin_propagate(push: [f64], n_strands: u64, k: u64, tt: [f64], decay: f64, ramp_hi: f64, mut out: [f64]) -> i32 {
+    if k == 0 || n_strands == 0 { return 0 }
+    let ramp: Vec<f64> = Vec.with_capacity(k)
+    for j in 0..k {
+        let r = tt[j] / ramp_hi
+        let t = if r < 0.0 { 0.0 } else if r > 1.0 { 1.0 } else { r }
+        ramp.push(t * t * (3.0 - 2.0 * t))
+    }
+    for s in 0..n_strands {
+        let row = s * k
+        for j in 0..k { out[row + j] = push[row + j] }
+        let j = k - 1
+        while j > 0 {
+            j -= 1
+            let cand = out[row + j + 1] * decay
+            if cand > out[row + j] { out[row + j] = cand }
+        }
+        for j in 1..k {
+            let cand = out[row + j - 1] * decay
+            if cand > out[row + j] { out[row + j] = cand }
+        }
+        for j in 0..k { out[row + j] *= ramp[j] }
+    }
+    0
+}

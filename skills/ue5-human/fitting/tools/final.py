@@ -205,11 +205,14 @@ def mould(who, d):
             k = int(abs(v.x) + 0.5)
             TOPS[k] = max(TOPS.get(k, -99), v.z)  # her upper outline from neck to arm
     LG = {}
+    LY = {}
     for v in W_:
         if v.z < 81 and abs(v.x) < 26:
             k = int(v.z)
             a, b = LG.get(k, (99, -99))
             LG[k] = (min(a, abs(v.x)), max(b, abs(v.x)))
+            a, b = LY.get(k, (99, -99))
+            LY[k] = (min(a, v.y), max(b, v.y))
     f_ = f"{R}/heads/{who}.json"
     HD = json.load(open(f_)) if os.path.exists(f_) else None
     zh = json.load(open(f"{H}/fit_{who}.json"))["handles"]["64"][2]
@@ -305,6 +308,24 @@ def mould(who, d):
                 * (tab([(a, o) for a, o, i in T_], v.z) * t + tab([(a, i) for a, o, i in T_], v.z) * (1 - t))
                 * st_(0, 3, ax_)
             )
+        if (
+            q.get("ankle") and v.z < 20 and not armv(v) and ax_ < 27
+        ):  # the four sides of ankle and foot, height by height: rows (height, outer, inner (+ outwards), back, front (+ forwards)), so that the shin runs straight down into the foot
+            near = lambda T, i: T.get(i) or T[min(T, key=lambda j: abs(j - i))]
+            k_ = int(v.z + 99.5) - 100
+            f_ = v.z - 0.5 - k_
+            e, c = ([a_ * (1 - f_) + b_ * f_ for a_, b_ in zip(near(T, k_), near(T, k_ + 1))] for T in (LG, LY))
+            t = min(max((ax_ - e[0]) / max(e[1] - e[0], 1), 0), 1)
+            u_ = min(max((v.y - c[0]) / max(c[1] - c[0], 1), 0), 1)
+            g_ = [
+                tab(
+                    [(r[0], r[i]) for r in q["ankle"]],
+                    max(v.z, q["ankle"][0][0] + 0.01),
+                )
+                for i in (1, 2, 3, 4)
+            ]
+            x += (1 if v.x > 0 else -1) * (g_[0] * t + g_[1] * (1 - t))
+            y += g_[2] * (1 - u_) + g_[3] * u_
         if q.get("heel") and v.z < 20 and ax_ < 26:
             x += (
                 (1 if v.x > 0 else -1) * tab(q["heel"], v.z) * (1 - st_(-1.8, 1.2, v.y))
@@ -524,8 +545,9 @@ def outfit_in(who, nn):
 
 
 PROP = dict(
-    slate=((0.117, 0.127, 0.188), 0.92, 0),
-    bone=((0.672, 0.61, 0.578), 0.45, 0),
+    slate=((0.052, 0.058, 0.087), 0.92, 0),
+    bone=((0.30, 0.272, 0.262), 0.45, 0),
+    court_leather=((0.018, 0.017, 0.019), 0.6, 0),
     black_plastic=((0.020, 0.018, 0.0165), 0.55, 0),
     black_leather=((0.020, 0.0178, 0.016), 0.7, 0),
     grey_cloth=((0.05, 0.043, 0.037), 0.9, 0),
@@ -1109,10 +1131,18 @@ def bodies(who, tag="body"):
         for x in EE.get_all_level_actors()
         if x.get_actor_label() == "Paper"
     ]  # wider than the camera is far away
+    tall = (
+        1420 if tag[0] == "o" and tag != "out" and json.load(open(R + "/posture.json"))[who].get("lift") else 1300
+    )  # heels stand below the usual picture: the same scale, more above and beneath; readers cut the middle 1300 out
     way = 1 if table("faces_left")[who] else -1
     D = [
-        each(f"{tag}_{who}_{v}", y, 0, (0, 0, 84), 3000, 1.8316, (720 * BIG, 1300 * BIG))
-        for v, y in (("front", 0), ("three", 38 * way), ("side", 90 * way), ("back", 180))
+        each(f"{tag}_{who}_{v}", y, 0, (0, 0, 84), 3000, 1.8316, (720 * BIG, tall * BIG))
+        for v, y in (
+            ("front", 0),
+            ("three", 38 * way),
+            ("side", 90 * way),
+            ("back", 180),
+        )
     ]
     return D
 
@@ -1358,14 +1388,16 @@ def finished_(who):
     """Everything on, all her pictures"""
     while busy():
         yield 4.0
+    nn = "90" if globals().get("NOHAIR") else table("portrait_wears")[who]
     yield from cast(
         who,
         "" if globals().get("NOHAIR") else who + "_face",
-        worn(who, "90"),
-        U.load_asset(f"{D_}/Body_{who}_90"),
+        worn(who, nn),
+        U.load_asset(f"{D_}/Body_{who}_{nn}"),
     )
-    comp("Face", CAST["she"]).set_skeletal_mesh_asset(U.load_asset(f"{D_}/Face_{who}_90"))
+    comp("Face", CAST["she"]).set_skeletal_mesh_asset(U.load_asset(f"{D_}/Face_{who}_{nn}"))
     wear_skin(who)
+    nn != "90" and hang(who, nn)
     yield 3  # the portraits have crew-neck tops
     yield 2
     yield from one_by_one(portraits(who, wide=True))

@@ -40,6 +40,15 @@ def test_id_is_a_filename_component(tmp_path, who):
         fit["initialize"](tmp_path / "unused", who, tmp_path, Path(__file__))
 
 
+def test_topology_disable_blood(tmp_path, monkeypatch):
+    (tmp_path / "fit.json").write_text(json.dumps(dict(who="test", model="model", segmenter="")))
+    (tmp_path / "topology.exe").touch()
+    (tmp_path / "topology").touch()
+    (tmp_path / "topology.py").write_text("print('fallback')")
+    monkeypatch.setenv("UE5_DISABLE_BLOOD", "1")
+    fit["run"](tmp_path, "topology")
+
+
 def test_topology():
     pytest.importorskip("scipy")
     import numpy as np

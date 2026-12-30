@@ -37,6 +37,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
+sys.dont_write_bytecode = True    # an installed skill stays as it was installed
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE, UNREAL = os.path.join(HERE, "engine"), os.path.join(HERE, "unreal")
 HUMANS = os.path.abspath("humans")

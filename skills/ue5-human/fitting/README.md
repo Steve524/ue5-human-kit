@@ -1,6 +1,6 @@
 # Fit a MetaHuman to illustrated turnarounds
 
-This experimental workshop targets Windows, Unreal 5.9 Creator geometry and Blender 5.3. It builds and previews character parts in a private project. Import into a game remains separate. The regular kit commands have no new dependencies.
+This experimental workshop targets Windows, Unreal 5.9 Creator geometry and Blender 5.3. It builds and previews character parts in a private project. Import into a game remains separate. Read [LESSONS.md](LESSONS.md) before the first fit: it has the order of work, what to accept at each step, the checks to run and the faults met so far.
 
 ## Start a private workspace
 
@@ -67,7 +67,7 @@ blender -b -P props_fbx.py -- . subject_01
 python $fit preview $work @ue
 ```
 
-Preview defaults to outfit 01 without a custom groom. Set `FIT_OUTFIT` to another two-digit number to switch. Inspect stills and movement tests in shots, especially hems, shoulders and joint bends. Use review/make.py for comparisons once the corresponding views exist.
+Preview defaults to outfit 01 without a custom groom. Set `FIT_OUTFIT` to another two-digit number to switch. Inspect stills and movement tests in shots, especially hems, shoulders and joint bends. Use review/make.py for comparisons once the corresponding views exist. Run `python checks.py . subject` before showing a picture; `hd/edges.py subject write` corrects the standing body's outline by number, `hd/dress.py subject 01` measures the dressed one and `hd/grid.py subject` the bald head.
 
 ## Hair and paint
 
@@ -75,14 +75,14 @@ Run hair_abc.bat in an x64 MSVC developer shell with four arguments in order. Su
 
 In hairstyles.py add `STYLES["subject"] = guided_style((0, 0), guides)` with at least four distinct root-to-tip paths, each containing at least three XYZ points in centimetres. Follow the file's coordinate conventions. Supply hair_colour and requested measurements in the roster. Run `python groom.py . subject`, set `$env:FIT_STYLE = 'subject_face'` and repeat preview.
 
-Facepaint, makeup, iris, despot and tattoo scripts need the matching local UVs, masks, capture views and exported textures described in each file. Work on copies. Material setup and final texture comparisons are manual.
+Facepaint, makeup, iris, despot and tattoo scripts need the matching local UVs, masks, capture views and exported textures described in each file. Work on copies. `haircurve.py` and `hairtone.py` correct the hair colour from the last Unreal portraits. Material setup and final texture comparisons are manual.
 
 ## Verification boundary
 
-Offline checks used existing local Creator exports. The complete sequence from a new Creator project through a dressed preview still needs an Unreal run. Advanced corrections can require additional landmarks, captures and texture files. No character settings, meshes, images, binaries or learned models are distributed.
+Offline, hair, clothes and the measuring tools were run on one existing character's Creator exports and compared with the scripts they come from. The complete sequence from a new Creator project through a dressed preview still needs an Unreal run. Advanced corrections can require additional landmarks, captures and texture files. No character settings, meshes, images, binaries or learned models are distributed.
 
 ## Blood acceleration
 
 The Windows x64 build ships fitnative.dll for AVX2 processors. The Python tools load the library beside the scripts automatically. Set UE5_DISABLE_BLOOD=1 before launching Python to use the original implementations. Missing or incompatible libraries also use the fallback. Keep the Python dependencies installed for the rest of the pipeline.
 
-To rebuild from this folder, run `sh native/build.sh` with Blood 0.0.25, Clang 16 or newer and a linker on PATH. Use Git Bash on Windows. On Linux, build locally before running the tools. Build before initializing a fitting workspace so it receives the library. The native and Python results can differ slightly due to floating-point rounding.
+To rebuild from this folder, run `sh native/build.sh` with Blood 0.0.25, Clang 16 or newer and a linker on PATH. Use Git Bash on Windows. On Linux, build locally before running the tools. Build before initializing a fitting workspace so it receives the library. `sh cli/build.sh` builds the stand-alone programs (`topology`, `nape`, `earmove`, `headwide`, `nosewide`); the Python script of the same name does the same without them. Hair grown with and without the library differs slightly: OpenCV's distances and Lab colours are rounded, the library's are exact.

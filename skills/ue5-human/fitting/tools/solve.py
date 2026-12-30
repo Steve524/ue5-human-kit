@@ -385,7 +385,10 @@ w_ = np.array([e[3] for e in eq])
 w_ = w_ * np.minimum(1, 0.5 / np.maximum(abs(y), 1e-6))
 un, inv = np.unique(I, return_inverse=True)
 Bu = (np.asarray(B[:, un]) - V0[un]) / 2.0
-G = np.einsum("kij,ij->ki", Bu[:, inv], D).T * sd
+if fitnative.LIB is not None:
+    G = fitnative.solve_jacobian(Bu, inv, D, sd)
+else:
+    G = np.einsum("kij,ij->ki", Bu[:, inv], D).T * sd
 lam, smo = O.get("near", 0.10) * np.sqrt(len(eq)) / 10, O.get("smooth", 3.0)
 E = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]]]), 1), axis=0)
 rng = np.random.default_rng(1)
@@ -396,9 +399,12 @@ Be = (np.asarray(B[:, eu]) - V0[eu]).astype(float) / 2.0
 ei = ei.reshape(-1, 2)
 L = (Be[:, ei[:, 0]] - Be[:, ei[:, 1]]).reshape(len(ix), -1).T * sd
 x = x0 / sd
-A = (G * w_[:, None]).T @ (G * w_[:, None]) + lam * np.eye(len(ix)) + smo * (L.T @ L)
-rhs = (G * w_[:, None]).T @ (y * w_) - lam * x - smo * (L.T @ (L @ x))
-dx = np.linalg.solve(A, rhs)
+if fitnative.LIB is not None:
+    dx = fitnative.solve_step(G, w_, y, L, x, lam, smo)
+else:
+    A = (G * w_[:, None]).T @ (G * w_[:, None]) + lam * np.eye(len(ix)) + smo * (L.T @ L)
+    rhs = (G * w_[:, None]).T @ (y * w_) - lam * x - smo * (L.T @ (L @ x))
+    dx = np.linalg.solve(A, rhs)
 x = x + step * dx
 new = coef.copy()
 new[ix] = k0[ix] + x * sd

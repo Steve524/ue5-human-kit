@@ -36,6 +36,10 @@ KEYS = dict(
     ),
     hair_spots_drawn=(ASK, "haircol.py: three boxes of hair on the portrait sheet"),
     hair_spots_render=(ASK, "haircol.py: the same three on the portraits"),
+    drawn_tilt=(
+        0,
+        "checks.py: degrees by which the head is drawn tilted up in the bald front portrait",
+    ),
     # what hides what
     hair_hides=(
         (2, 2),
@@ -104,6 +108,10 @@ KEYS = dict(
     ),
     teeband=((1.3, 0.04, 1.0), "the portrait top's collar: cm deep, how strong its ribs, cm from rib to rib"),
     tee=((60, 60, 60), "colour of the portrait's top"),
+    portrait_wears=(
+        "90",
+        "what she wears in the portraits with hair: 90 the portrait top, 01 her main outfit",
+    ),
     tee_strapless=(False, "the portrait's top has no sleeves"),
     hair_colour=(ASK, "her hair, sRGB"),
     liner=((0, "221C1A"), "eyeliner: strength, colour"),
