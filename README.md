@@ -82,7 +82,7 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag; MetaHu
 ## Good to know
 
 - **Not yet:** lip sync from a sound file, swinging hair, glasses, hats and bags on the open route, belts, scarves, backpacks.
-- **Tested on** Windows 11 with Blender 5.3 and Unreal 5.9. On a Mac (Apple processor) and on Linux the tests and Blender's part have run; Unreal's part has not been tried there.
+- **Works on** Windows, Mac (Apple processors) and Linux, with Blender 5.3. Unreal's part was tested on Windows 11 with 5.9.
 
 ## Working on the kit
 
