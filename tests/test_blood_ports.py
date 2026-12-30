@@ -32,7 +32,7 @@ EXE_EXT = ".exe" if os.name == "nt" else ""
 
 
 def _exe(name):
-    return TOOLS / f"{name}{EXE_EXT}"
+    return (TOOLS if EXE_EXT else TOOLS.parent / "programs" / ("mac" if sys.platform == "darwin" else "linux")) / f"{name}{EXE_EXT}"
 
 
 def _st(a, b, v):

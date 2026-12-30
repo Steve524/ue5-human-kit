@@ -1,12 +1,13 @@
 #!/bin/sh
-# Builds standalone Blood CLI executables for fitting/tools/.
+# Builds standalone Blood CLI executables: for Windows into tools/, for the others into programs/. For Linux run it through the repository's native/linux.sh.
 # Needs Blood 0.0.25 and Clang 16 or newer.
 cd "$(dirname "$0")" || exit 1
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) ext=.exe ;;
-    *) ext="" ;;
+    MINGW*|MSYS*|CYGWIN*) ext=.exe; out="${1:-../tools}"; fit="$out/.." ;;
+    Darwin) ext=""; out="${1:-../programs/mac}"; fit="$out" ;;
+    *) ext=""; out="${1:-../programs/linux}"; fit="$out" ;;
 esac
-out="${1:-../tools}"
+mkdir -p "$out/hd"
 blood check && blood lint && \
     blood build fitcli.topology.main -o "$out/topology$ext" && \
     blood build fitcli.nape.main -o "$out/nape$ext" && \
@@ -30,4 +31,4 @@ blood check && blood lint && \
     blood build fitcli.hairseen.main -o "$out/hairseen$ext" && \
     blood build fitcli.dressfix.main -o "$out/dressfix$ext" && \
     blood build fitcli.feethide.main -o "$out/feethide$ext" && \
-    blood build fitcli.fit.main -o "$out/../fit$ext"
+    blood build fitcli.fit.main -o "$fit/fit$ext"

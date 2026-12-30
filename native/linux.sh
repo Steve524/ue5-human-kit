@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds libbake.so for Linux as old as 2018 (glibc 2.27) and any 64-bit Intel or AMD processor. Needs Blood, Clang 16 or newer with lld, curl and dpkg.
+# Builds libbake.so, or what another build.sh makes (linux.sh <its path from here>), for Linux as old as 2018 (glibc 2.27) and any 64-bit Intel or AMD processor. Needs Blood, Clang 16 or newer with lld, curl and dpkg.
 # A build against the Linux it is made on would only load on one as new. Run it on a processor with AVX2, which Blood itself needs; libbake.so does not.
 cd "$(dirname "$0")" || exit 1
 old="${OLD_LINUX:-$HOME/.cache/ue5-human-kit/ubuntu-18.04}"
@@ -14,11 +14,10 @@ if [ ! -d "$old/done" ]; then
     mkdir "$old/done"
 fi
 mkdir -p "$old/bin"
-# Blood asks for packed relocations, which nothing older than glibc 2.36 loads
 cat > "$old/bin/clang" <<X
 #!/bin/sh
-for a; do shift; [ "\$a" = -Wl,-z,pack-relative-relocs ] || set -- "\$@" "\$a"; done
 exec "$clang" --sysroot="$old" "\$@"
 X
 chmod +x "$old/bin/clang"
-BLOOD_CC="$old/bin/clang" BLOOD_CPU=generic sh build.sh "$1"
+# Without BLOOD_NO_RELR nothing older than glibc 2.36 loads them
+BLOOD_NO_RELR=1 BLOOD_CC="$old/bin/clang" BLOOD_CPU=generic sh "${1:-build.sh}"

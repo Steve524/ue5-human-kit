@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import runpy
+import subprocess
+import sys
 
 import pytest
 
@@ -17,6 +19,8 @@ def test_new_workshop(tmp_path, monkeypatch):
     monkeypatch.chdir(source)
     work = tmp_path / "private work"
     fit["initialize"](work, "test7", source, model)
+    if fit["PROGRAMS"] or sys.platform == "win32":    # the programs for this computer come along, and start
+        subprocess.run([str(work / ("hd/edges.exe" if sys.platform == "win32" else "hd/edges"))], cwd=work, capture_output=True, timeout=60)
     with pytest.raises(FileExistsError):
         fit["initialize"](work, "other", source, model)
     assert json.loads((work / "fit.json").read_text())["who"] == "test7"

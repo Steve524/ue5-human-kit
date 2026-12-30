@@ -384,7 +384,7 @@ pub fn main() -> u8 {
             }
 
             // a standing collar that sits lower on her neck, with the neckline
-            let low: f64 = if args.len() > 3 { std.num.parse_f64(args[3]) catch { _ => 0.0 } } else { 0.0 }
+            let low: f64 = if args.len() > 3 { std.num.parse_f64(args[3]) catch { std.Malformed { .. } => 0.0 } } else { 0.0 }
             for i in 0..n {
                 let (h, r) = (p[i * 3 + 2], p[i * 3].abs())
                 if arm[i] < 0.1 { p[i * 3 + 2] -= low * st(139.6, 143.0, h) * (1.0 - st(6.0, 9.0, r)) }

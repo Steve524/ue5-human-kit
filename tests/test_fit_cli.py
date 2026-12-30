@@ -3,13 +3,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "skills/ue5-human/fitting"
 EXT = ".exe" if os.name == "nt" else ""
-FIT_EXE = ROOT / f"fit{EXT}"
-TOPO_EXE = ROOT / f"tools/topology{EXT}"
+PROGRAMS = ROOT / "programs" / ("mac" if sys.platform == "darwin" else "linux")
+FIT_EXE = ROOT / "fit.exe" if EXT else PROGRAMS / "fit"
+TOPO_EXE = (ROOT / "tools" if EXT else PROGRAMS) / f"topology{EXT}"
 pytestmark = pytest.mark.skipif(not FIT_EXE.is_file() or os.getenv("UE5_DISABLE_BLOOD") == "1", reason="requires standalone Blood programs")
 STEPS = ("05_basis", "20_people", "33_build", "184", "preview")
 
@@ -27,6 +29,7 @@ def test_new_workshop(tmp_path, monkeypatch):
     work = tmp_path / "private work"
     res = _run_fit("init", work, "--id", "test7", "--sheets", source, "--model", model)
     assert res.returncode == 0, res.stderr
+    subprocess.run([str(work / f"hd/edges{EXT}")], cwd=work, capture_output=True, timeout=60)    # came along, and starts
     again = _run_fit("init", work, "--id", "other", "--sheets", source, "--model", model)
     assert again.returncode != 0
     assert json.loads((work / "fit.json").read_text())["who"] == "test7"

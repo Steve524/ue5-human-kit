@@ -26,7 +26,7 @@ You write one short file per person, `humans/<who>.py`. Four commands make the p
 
 ## Fit an approved turnaround
 
-For a request to fit MetaHuman geometry to approved drawings, follow [the experimental fitting workflow](fitting/README.md) and its [lessons](fitting/LESSONS.md). It needs a separate workshop project and Python environment. Keep its private outputs outside the kit. The normal description workflow below has no fitting dependencies.
+`pictures` in the person's file shapes face, body and skin tone to drawings by itself, on both routes: start there. When that is not close enough and the drawings have to be met almost exactly, follow [the experimental fitting workflow](fitting/README.md) and its [lessons](fitting/LESSONS.md). It needs a separate workshop project and Python environment. Keep its private outputs outside the kit. The normal description workflow below has no fitting dependencies.
 
 ## Make a person
 

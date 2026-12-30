@@ -79,11 +79,11 @@ Facepaint, makeup, iris, despot and tattoo scripts need the matching local UVs, 
 
 ## Verification boundary
 
-Offline, hair, clothes and the measuring tools were run on one existing character's Creator exports and compared with the scripts they come from. The complete sequence from a new Creator project through a dressed preview still needs an Unreal run. Advanced corrections can require additional landmarks, captures and texture files. No character settings, meshes, images, binaries or learned models are distributed.
+Offline, hair, clothes and the measuring tools were run on one existing character's Creator exports and compared with the scripts they come from. The complete sequence from a new Creator project through a dressed preview still needs an Unreal run. Advanced corrections can require additional landmarks, captures and texture files. On a Mac and on Linux only the tests have run. No character settings, meshes, images or learned models are distributed.
 
 ## Standalone fitting tools
 
-Run these from the workshop with the programs copied by init. Rebuild with `sh cli/build.sh` before creating a new workspace. For an existing one, copy the updated programs from `tools/` after backing up your work.
+Run these from the workshop with the programs copied by init. Rebuild with `sh cli/build.sh` before creating a new workspace. For an existing one, copy the updated programs from `tools/` (Windows) or `programs/` (Mac and Linux) after backing up your work.
 
 - `court <work> <who_nn> [turn_degrees] [v]` fits court shoes and tights. The turn defaults to 32 degrees. Add `v` for detailed measurements.
 - `sash <work> <who_nn>` fits a sash to the existing eight-weight Creator top in `ward/<who_nn>_top.npz` and its `_top_c.png` texture.
@@ -95,8 +95,8 @@ Court fitting needs prepared mesh arrays. Create `tmp/court_out` and put flat li
 
 ## Blood acceleration
 
-The Windows x64 build ships fitnative.dll for AVX2 processors. The Python tools load the library beside the scripts automatically. Set UE5_DISABLE_BLOOD=1 before launching Python to use the original implementations. Missing or incompatible libraries also use the fallback. Keep the Python dependencies installed for the rest of the pipeline.
+The library ships built for Windows (x64 processors with AVX2), macOS 15 or newer on Apple processors, and Linux on x64 (glibc 2.27 or newer). The Python tools load the one for your computer automatically. Set UE5_DISABLE_BLOOD=1 before launching Python to use the original implementations. Missing or incompatible libraries also use the fallback. Keep the Python dependencies installed for the rest of the pipeline.
 
-On Windows, use `./fit.exe` in place of `python $fit` for the workshop commands. Set `FIT_PYTHON` to the Python interpreter for the remaining integration scripts. The standalone tools also cover jawline, image cleanup, outlines, trimming, measurements and headless checks.
+In place of `python $fit` you can use `./fit.exe` on Windows, `./programs/mac/fit` on a Mac or `./programs/linux/fit` on Linux for the workshop commands. Set `FIT_PYTHON` to the Python interpreter for the remaining integration scripts. The standalone tools also cover jawline, image cleanup, outlines, trimming, measurements and headless checks.
 
-To rebuild from this folder, run `sh native/build.sh` with Blood 0.0.25, Clang 16 or newer and a linker on PATH. Use Git Bash on Windows. On Linux, build locally before running the tools. Build before initializing a fitting workspace so it receives the library. `sh cli/build.sh` builds the stand-alone programs (`topology`, `nape`, `earmove`, `headwide`, `nosewide`); the Python script of the same name does the same without them. Hair grown with and without the library differs slightly: OpenCV's distances and Lab colours are rounded, the library's are exact.
+To rebuild from this folder, run `sh native/build.sh` with Blood 0.0.25, Clang 16 or newer and a linker on PATH. Use Git Bash on Windows. For Linux, run `sh native/linux.sh` from the root of the kit's repository, with the path of the build script behind it: `../skills/ue5-human/fitting/native/build.sh` or `../skills/ue5-human/fitting/cli/build.sh`. Build before initializing a fitting workspace so it receives the library. `sh cli/build.sh` builds the stand-alone programs (`topology`, `nape`, `earmove`, `headwide`, `nosewide`); the Python script of the same name does the same without them. Hair grown with and without the library differs slightly: OpenCV's distances and Lab colours are rounded, the library's are exact.

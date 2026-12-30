@@ -4,12 +4,15 @@ import argparse
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
 import sys
 
 TOOLS = Path(__file__).resolve().parent / "tools"
+# The stand-alone Blood programs: Windows has them among the tools, as .exe. The same names for two other systems need a folder each.
+PROGRAMS = {("darwin", "arm64"): "mac", ("linux", "x86_64"): "linux"}.get((sys.platform, platform.machine()))
 STEPS = {"basis": "05_basis", "fit": "20_people", "build": "33_build", "pose": "184", "preview": "preview"}
 
 
@@ -22,6 +25,11 @@ def initialize(work, who, sheets, model, segmenter=None):
         raise ValueError("Choose a workspace outside the tools directory")
     work.mkdir(parents=True, exist_ok=False)
     shutil.copytree(TOOLS, work, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    programs = TOOLS.parent / "programs" / (PROGRAMS or "none")
+    for program in (p for p in programs.rglob("*") if p.is_file() and p.name != "fit"):
+        there = work / program.relative_to(programs)
+        shutil.copy(program, there)
+        there.chmod(0o755)    # an installer may have dropped it
     for folder in "roster heads shots refs hd ward cloth shape hair tex tmp tool review fits".split():
         (work / folder).mkdir(exist_ok=True)
     data = dict(
