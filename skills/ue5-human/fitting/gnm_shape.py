@@ -2,7 +2,7 @@
 
 python gnm_shape.py OUT.npz FRONT [THREE] [SIDE]
 Runs in a Python of its own with google-gnm, see README.md: nothing else in the kit needs one. About 9 GB of memory and 4 to 9 minutes; the models are fetched the first time.
-OUT holds `skin`, where each of the 11,248 points of the kit's head lies on this one, in metres, face to -Y, z up, and `near`, which of them GNM's head has too: it has no throat.
+OUT holds `skin`, where each of the 11,248 points of the kit's head lies on this one, in metres, turned as the camera saw it (face.py lays it on their own head), and `near`, which of them GNM's head has too: it has no throat.
 gnm_places.npz says which place of GNM's head each of them is. Both heads number their points the same on everybody, so that was found once, on a head made with both.
 """
 import os
@@ -60,12 +60,12 @@ def fitted(paths, far=8):
     shots, found = steps.process(collection.Collection(), parameters.FittingParameters())
     came = seen(found, shots)
     off = np.linalg.norm(np.asarray(came.landmarks_2d) - np.asarray(shots.landmarks.points), axis=-1).mean(-1).ravel()
-    print("GNM: its points lie", off.round(1).tolist(), f"pixels from the pictures', of {TALL}")
+    print("GNM: its points lie", [round(float(x), 1) for x in off], f"pixels from the pictures', of {TALL}")
     return np.asarray(came.vertices).reshape(len(paths), -1, 3)[0]
 
 
 def on_the_kits(points):
-    """GNM's points, as the camera has them (y down, z away), as the kit's."""
+    """The same places in the order of the kit's points."""
     with np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gnm_places.npz")) as f:
         at, share, near = f["at"], f["share"].astype(float), f["near"]
     skin = (points[at] * share[..., None]).sum(1)

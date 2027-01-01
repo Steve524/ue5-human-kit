@@ -561,7 +561,7 @@ An open person: nothing in them is Epic's. Colours are linear light, 0 to 1.
 # The rest is in millimetres, more is wider, longer, further out or fuller, 1 to 3 shows:
 # nose_width nose_length nose_bridge mouth_width lips jaw_width chin cheekbones cheeks brow eye_size ears
 face = dict(seed=1, own=.35, uneven=.3)
-eyes = dict(colour=(.055, .026, .012))       # brown; blue is (.050, .085, .110), green (.060, .070, .030)
+eyes = dict(colour=(.055, .026, .012))       # brown; blue is (.050, .085, .110), green (.060, .070, .030). With pictures leave this line out: they say it
 # complexion = dict(light=1, red=0, life=1, pores=1, freckles=0, lines=1)    # the skin. life: blood, blotches, veins, moles and gloss, added only as far as the picture lacks them: 0 none, 2 twice. lines come with the body's age
 
 # Grown strand by strand. The styles, beards and brows are at the top of the skill's scripts/engine/hair.py
@@ -889,7 +889,8 @@ def made_here(worn):
     """The scripts behind the clothes that are nobody's model. Whoever wears none is not made anew when these change."""
     laced = any(worn.get(k) for k in ("frills", "lace", "bows", "headdress"))
     own = [str(worn.get(k))[len("made/"):] for k in ("shirt", "trousers", "shoes") if str(worn.get(k)).startswith("made/clothes/")]
-    return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py"] * laced + [f"{c}/{f}" for c in own for f in sorted(os.listdir(os.path.join(ENGINE, c)))]
+    hand = [f"clothes/{f}" for f in ("lace.png", "frilled_skirt/folds.npz")]
+    return ["skirts.py"] * (laced or str(worn.get("trousers")).startswith("made/")) + ["trims.py", *hand] * (laced or str(worn.get("trousers")).endswith("frilled")) + [f"{c}/{f}" for c in own for f in sorted(os.listdir(os.path.join(ENGINE, c)))]
 
 
 def on_hair(worn, hair):
@@ -900,7 +901,7 @@ def on_hair(worn, hair):
 def drawn(names, hair):
     """What those accessories depend on that were drawn for this kit and lie on hair: their files, and the hair."""
     files = [f for n in names for f in sorted(glob.glob(os.path.join(ENGINE, "clothes", n, "*")))]
-    return [json.dumps(hair, sort_keys=True).encode(), *(os.path.join(ENGINE, f) for f in ("trims.py", "person.py")), *files] if files else []
+    return [json.dumps(hair, sort_keys=True).encode(), *(os.path.join(ENGINE, f) for f in ("trims.py", "person.py", "hair.py")), *files] if files else []
 
 
 def stamps_meta(have, who, spec):

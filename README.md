@@ -75,7 +75,7 @@ Seven skirts, cut round whoever wears them, for both routes, with lace, bows, so
 
 ![A layered haircut with dyed ends, a puff-sleeved blouse, ruffled socks and lace-up boots, from the front and the back, and the same clothes on a MetaHuman](docs/drawn_clothes.jpg)
 
-Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots, a lace headdress, satin bows and, on the open route, a layered haircut with dyed ends.
+Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots, a lace headdress, satin bows, a frilled skirt, ruffled socks, the lace itself and, on the open route, a layered haircut with dyed ends.
 
 ### Mars, a finished person to start from
 

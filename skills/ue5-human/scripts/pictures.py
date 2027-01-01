@@ -148,7 +148,10 @@ def liner(im, at):
     tall = np.linalg.norm(at[TOP] - at[CHIN])
     fine = cv2.GaussianBlur(im, (0, 0), max(.5, .0012 * tall))
     grey = light(fine) @ np.array((.2126, .7152, .0722))
-    skin = float(light(np.median([im[int(y), int(x)] for x, y in at[[50, 280, 205, 425]]], 0)) @ np.array((.2126, .7152, .0722)))
+    cheeks = [im[int(y), int(x)] for x, y in at[[50, 280, 205, 425]] if 0 <= x < im.shape[1] and 0 <= y < im.shape[0]]    # part of a face may lie outside
+    if not cheeks:
+        return None
+    skin = float(light(np.median(cheeks, 0)) @ np.array((.2126, .7152, .0722)))
     grey = grey / max(skin, 1e-3)
     dark = grey < .16
     out = []

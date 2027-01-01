@@ -205,7 +205,7 @@ def opened(path, said):
             raise Wrong("face: head is a finished face, and pictures give one too: keep one of them")
         if {"seed", "own", "like_body", "uneven", "apart"} & set(face):
             raise Wrong("face: seed, own, like_body, uneven and apart make up a face, but head is a finished one. Leave them out; the lengths in millimetres still work")
-    face = filled(face, IS_FACE, dict(FACE, apart=.0322 if man else .0312, **(dict(seed=1) if "front" in pictures or "head" in face else {})), "face")
+    face = filled(face, IS_FACE, dict(FACE, apart=.0322 if man else .0312, **(dict(seed=1) if "front" in pictures or isinstance(face, dict) and "head" in face else {})), "face")
     between("face", {k: face[k] for k in ("own", "uneven", "like_body")})
     between("face", {k: v for k, v in face.items() if k in FEATURES}, -MOST_MM, MOST_MM)
     between("face", dict(apart=face["apart"]), .027, .037)

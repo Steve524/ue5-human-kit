@@ -14,14 +14,14 @@ from mesh import note, places, put
 from paint import step
 
 # length: from the waist down. flare: how far it leaves the straight fall, metres a metre. folds: how many round the hem, and deep: how deep, in metres. gathers: fine ones at the waist.
-# ruffle: a frill as wide as that under the hem. tiers: where along the length each ends; the lower ones come out from under the upper. cotton: in another colour its frills are close cloth, not lace.
+# ruffle: a frill as wide as that under the hem. tiers: where along the length each ends; the lower ones come out from under the upper. drawn: its cloth and frills were draped by hand, for Mars: trims.folds has them, and they are laid round whoever wears it; the frills are close cotton, not lace.
 STYLES = dict(
     pencil=dict(length=.50, flare=0., folds=0, deep=0., gathers=0),
     straight=dict(length=.48, flare=.10, folds=9, deep=.006, gathers=0),
     skater=dict(length=.42, flare=.42, folds=15, deep=.017, gathers=44),
     midi=dict(length=.68, flare=.26, folds=16, deep=.018, gathers=48),
     ruffled=dict(length=.36, flare=.38, folds=16, deep=.013, gathers=52, ruffle=.055),
-    frilled=dict(length=.265, flare=.52, folds=18, deep=.013, gathers=52, ruffle=.045, tiers=(.46, 1.), cotton=True),
+    frilled=dict(length=.296, flare=.455, folds=0, deep=.018, gathers=0, ruffle=.045, tiers=(.46, 1.), drawn=True),
     tiered=dict(length=.44, flare=.36, folds=16, deep=.012, gathers=52, ruffle=.045, tiers=(.52, 1.)),
 )
 WAIST = 1.045    # how high it sits, on everybody: the mannequin's waist
@@ -155,6 +155,14 @@ class Fall:
         """The middle of the waistband behind (side 1) or in front (-1), and the way out."""
         return np.array((0, self.middle[1] + side * (self.r[1, (WAYS // 4 * (1 if side > 0 else 3))] + .012), WAIST - .045)), np.array((0, float(side), 0))
 
+    def laid(self, turn, out, down):
+        """Rings of points of a skirt that was draped by hand: see trims.folds."""
+        turn = turn + math.tau / 4
+        a, row = turn / math.tau % 1 * WAYS, np.clip(down / self.long * 59, 0, 58.999)
+        i, j, f, g = a.astype(int) % WAYS, row.astype(int), a % 1, row % 1
+        r = out + sum(self.r[j + n, (i + m) % WAYS] * (g if n else 1 - g) * (f if m else 1 - f) for n in (0, 1) for m in (0, 1))
+        return np.stack([self.middle[0] + np.cos(turn) * r, self.middle[1] + np.sin(turn) * r, WAIST - down], -1)
+
     def at(self, u, v):
         """The place and the way out for u round (0 is the middle of the back) and v down, 0 to 1."""
         a = (u * WAYS + WAYS / 4) % WAYS
@@ -202,15 +210,20 @@ def sheets(fall, style, many, rows):
     """All of one skirt's: [(rings, where on the picture its top and its hem lie)]"""
     out, last, tiers = [], 0., style.get("tiers", (1.,))
     parts = len(tiers) * (2 if style.get("ruffle") else 1)
+    if style.get("drawn"):
+        import trims
+        fine = many > 168
+        out = [fall.laid(*trims.folds(k, *((1, 1) if fine and k[0] == "c" else (3, 5) if k[0] == "c" else (3, 1)))) for k in ("cloth1", "frill1", "cloth2", "frill2")]
+        tiers = ()
     for k, low in enumerate(tiers):
         lower = len(tiers) - 1 - k    # the upper lies over the lower
         out.append(sheet(fall, style, max(0, last - .10), low, many, rows, 5 + k))
         if k + 1 < len(tiers):
             out[-1][..., :2] += (out[-1][..., :2] - fall.middle) * .055 * np.linspace(0, 1, rows)[:, None, None]
         if style.get("ruffle"):
-            frill = sheet(fall, style, low, low, int(many * (2 if style.get("cotton") else 1.5)), max(4, rows // 3), 25 + k, under=.009, ruffle=5 + k)
+            frill = sheet(fall, style, low, low, many * 3 // 2, max(4, rows // 3), 25 + k, under=.009, ruffle=5 + k)
             if lower:
-                frill[..., :2] += (frill[..., :2] - fall.middle) * np.linspace(.055, .18 if style.get("cotton") else .13, len(frill))[:, None, None]    # it lies on the tier below
+                frill[..., :2] += (frill[..., :2] - fall.middle) * np.linspace(.055, .13, len(frill))[:, None, None]    # it lies on the tier below
             out.append(frill)
         last = low
     share = np.array([1. if i % 2 == 0 or not style.get("ruffle") else .35 for i in range(parts)])
@@ -268,7 +281,7 @@ def lace(fall, style, left):
     import trims
     made = [r for i, (r, _) in enumerate(sheets(fall, style, 168, 15)) if i % 2]
     bones = lambda p: dict(zip(BONES, pulls(p)))
-    return trims.made("skirt_lace", [(r, True, trims.of_satin if style.get("cotton") else trims.of_lace) for r in made], bones, left, False)
+    return trims.made("skirt_lace", [(r, True, trims.of_satin if style.get("drawn") else trims.of_lace) for r in made], bones, left, False)
 
 
 def sew(flesh, arm, style, laced=False):

@@ -38,8 +38,8 @@ WARDROBE = dict(
     flat_cap=dict(pack="hats03", piece="elvs_male_flat_cap1", where="skull", tris=3900, off=.011, sit=(.90, .90, -.003, 5, -13), kind="wool", colour=(.55, .50, .44), hair=ROOMY),
     trilby=dict(pack="hats03", piece="elvs_male_trilby_hat", where="skull", tris=3900, off=.011, sit=(.84, .84, -.026, 9, 0), grey=True, kind="felt", colour=(.115, .080, .055), hair=ROOMY),
     shoulder_bag=dict(pack="equipment03", piece="punkduck_handbag01", where="hip", tris=7900, split="bright", kind="leather", colour=(2.6, 1.15, .55), other=("metal", (.62, .58, .50))),
-    lace_headdress=dict(where="hair", tris=14000, slots=dict(lace=("lace", (1., 1., 1.)), cord=("cloth", (.66, .58, .57)), satin=("satin", (.015, .0135, .014)))),
-    side_bows=dict(where="hair", tris=7000, slots=dict(satin=("satin", (.015, .0135, .014)), lace=("lace", (1., 1., 1.)))),
+    lace_headdress=dict(where="hair", tris=8000, slots=dict(lace=("lace", (1., 1., 1.)), cord=("cloth", (.66, .58, .57)), satin=("satin", (.015, .0135, .014)))),
+    side_bows=dict(where="hair", tris=5000, slots=dict(satin=("satin", (.015, .0135, .014)), lace=("lace", (1., 1., 1.)))),
 )
 MADE = dict(socks=dict(where="leg", kind="cloth"))    # made here, from their own legs. The person file has the words socks and socks_colour for them
 
@@ -812,7 +812,7 @@ def main():
             for i in np.nonzero(w[:, j] > .004)[0]:
                 g.add([int(i)], float(w[i, j]), "REPLACE")
         print("ACCESSORY", n, count(o), "triangles, from", places(o).min(0).round(3).tolist(), "to", places(o).max(0).round(3).tolist(), list(said[n]["slots"]))
-        if count(o) > dict(hip=8000, leg=30000, hair=14000).get(what["where"], 4000):
+        if count(o) > dict(hip=8000, leg=30000, hair=8000).get(what["where"], 4000):
             raise SystemExit(f"STOP: {n} has {count(o)} triangles")
         done.append(o)
     for o in (s.rig, s.body, *done):

@@ -780,13 +780,11 @@ def test_ready_faces_fit_the_kits_head():
 
 def test_no_drawn_strand_turns_back_on_itself():
     np = pytest.importorskip("numpy")
-    import ast
-    src = open(os.path.join(os.path.dirname(person.HEADS), "hair_grow.py"), encoding="utf-8").read()    # by itself: the module wants Blender
-    space = dict(np=np)
-    exec(compile(ast.Module([n for n in ast.parse(src).body if getattr(n, "name", "") == "looped"], []), "hair_grow.py", "exec"), space)
+    with mock.patch.dict(sys.modules, {k: mock.MagicMock() for k in ("bpy", "bmesh", "mathutils", "mathutils.bvhtree")}):
+        import hair_grow
     t = np.linspace(0, 1, 18)
     straight = np.stack([0 * t, 0 * t, -t], 1)
     curved = np.stack([np.sin(1.5 * t), 0 * t, np.cos(1.5 * t)], 1)
     ring = np.stack([np.sin(7 * t), 0 * t, np.cos(7 * t)], 1)
     back = np.stack([0 * t, 0 * t, -np.minimum(t, 1.2 - t)], 1)
-    assert space["looped"](np.stack([straight, curved, ring, back])).tolist() == [False, False, True, True]
+    assert hair_grow.looped(np.stack([straight, curved, ring, back])).tolist() == [False, False, True, True]

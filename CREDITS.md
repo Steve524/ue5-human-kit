@@ -23,7 +23,7 @@ The MetaHumans (`people.jpg`, `walk.gif`, `run.gif`, `layers.jpg`):
 The open route's people (`open_people.jpg`, `open_face.gif`, `open_walk.gif`):
 
 - Heads, eyes, teeth and expressions: [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), USC Institute for Creative Technologies, MIT, reshaped. By Kalle Bladin, Owen Ingraham, Yajie Zhao, Pratusha Prasad, Xinglei Ren, Bipin Kishore, Marcel Ramos, Yuka Murata, Tal Rastopchin, Xiang Li
-- Mars (`people/open/mars.py`; `mars.jpg`): headdress, bows, blouse, boots and haircut drawn by Steven for this kit, MIT. The face: by Steven, made with [GNM](https://github.com/google/GNM), Google's model of heads, Apache-2.0, reshaped and painted
+- Mars (`people/open/mars.py`; `mars.jpg`): headdress, bows, blouse, skirt, sock ruffles, lace, boots and haircut drawn by Steven for this kit, MIT. The face: by Steven, made with [GNM](https://github.com/google/GNM), Google's model of heads, Apache-2.0, reshaped and painted
 - Skin of Kofi's head: from [African Male Bust](https://sketchfab.com/3d-models/african-male-bust-99e84a66505544d0b100516da6303eb8) by Nick Scott, CC BY 4.0, cleaned and repainted
 - Skin of Jonas's head: from [Realistic Human Head](https://sketchfab.com/3d-models/realistic-human-head-329a051ef9ae4e24a941f879009fe7bd) by Kuutti Siitonen, CC BY 4.0, cleaned and repainted
 - Skin of Mila's head: from [Rust Orange Turtleneck Portrait](https://sketchfab.com/3d-models/rust-orange-turtleneck-portrait-4619b3126ad34ece905508d696721a59) by restore50, CC BY 4.0, cleaned and repainted

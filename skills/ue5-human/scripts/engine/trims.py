@@ -4,6 +4,7 @@ All of them share one corner of the clothes' picture, beside the trousers (paint
 Metres, on the mannequin. Points marked "Trim" get red in their vertex colour, by which the material knows them; those marked "Skirt" keep the bones they are given here.
 """
 import math
+import os
 
 import bpy
 import numpy as np
@@ -20,27 +21,19 @@ TILE = .050    # metres of lace across one tile, with two scallops
 WAVES = 6    # columns of the mesh for each
 
 
+CLOTHES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clothes")
+
+
 def pattern(h, w):
-    """One tile of lace, sewn edge on top, two scallops below: how much thread each spot has, 0 to 1. Row 0 is the bottom."""
-    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    x, y = (x + .5) / w * 50, (h - y - .5) / h * 50    # millimetres, down from the seam
-    near = lambda d, thick: step(thick + .25, thick - .15, d)
-    wrap = lambda d: (d + 25) % 50 - 25
-    edge = 41 + 8 * np.abs(np.sin(np.pi * x / 25)) ** .75    # the scallops
-    out = near(abs(y - edge + .9), .9)
-    out = np.maximum(out, near(abs(y - edge + 3.6), .35))
-    cell = 50 / 18    # a net of threads that cross
-    for way in (1, -1):
-        out = np.maximum(out, .9 * near(abs((x + way * y * 1.0 + cell / 2) % cell - cell / 2) / 1.41, .20))
-    for cx, cy, r, petals in ((12.5, 33, 7.2, 6), (37.5, 33, 7.2, 6), (0, 19, 6., 5), (25, 19, 6., 5), (12.5, 8, 4.4, 5), (37.5, 8, 4.4, 5)):
-        dx, dy = wrap(x - cx), y - cy
-        d, a = np.hypot(dx, dy), np.arctan2(dy, dx)
-        rim = r * (.52 + .48 * np.abs(np.cos(a * petals / 2)) ** .6)
-        inside = step(rim + .2, rim - .2, d)
-        solid = np.maximum(near(abs(d - rim), .55), .82 * inside * step(.10, .22, np.abs(np.sin(a * petals / 2))))
-        out = np.where(d < rim + .8, np.maximum(solid, near(d, r * .20)), out)    # no net behind a flower
-    out = np.maximum(out, near(abs(y - 1.2), 1.2))    # and the tape it is sewn on by
-    return np.clip(out, 0, 1) * (y < edge)
+    """One tile of lace, drawn by hand for Mars: close cloth with flowers, sewn on at the top, and an openwork edge with two scallops below. How light each spot is, and whether there is thread, 0 to 1. Row 0 is the bottom."""
+    image = bpy.data.images.load(os.path.join(CLOTHES, "lace.png"), check_existing=False)
+    image.colorspace_settings.name = "Non-Color"
+    image.scale(max(1, round(w * .94)), h)
+    a = np.empty(image.size[0] * h * 4, np.float32)
+    image.pixels.foreach_get(a)
+    bpy.data.images.remove(image)
+    a = a.reshape(h, -1, 4)[:, (np.arange(w) - round(w * .03)) % round(w * .94)]    # the tile fills .94 of the strip, see made(), and goes on at its sides
+    return a[..., 0], a[..., 3]
 
 
 def paint_corner(colour, normal, masks, left):
@@ -53,9 +46,9 @@ def paint_corner(colour, normal, masks, left):
     normal[rows, left:] = (.5, .5, 1)
     masks[rows, left:] = (.42, 1, 0)
     a, b = int(size * LACE[0]), int(size * LACE[1])
-    lace = pattern(b - a, size - left)
-    colour[a:b, left:, 3] = lace
-    colour[a:b, left:, :3] = np.array([srgb(white * k) for k in np.linspace(.62, 1, 64)])[np.clip((lace * 63).astype(int), 0, 63)][..., None]
+    lace, thread = pattern(b - a, size - left)
+    colour[a:b, left:, 3] = thread
+    colour[a:b, left:, :3] = np.array([srgb(white * k) for k in np.linspace(.55, 1, 64)])[np.clip((lace * 63).astype(int), 0, 63)][..., None]
     gy, gx = np.gradient(lace)
     n = np.stack([-gx * .8, -gy * .8, np.ones_like(lace)], 2)
     normal[a:b, left:] = n / np.linalg.norm(n, axis=2, keepdims=True) * .5 + .5
@@ -92,10 +85,17 @@ def made(name, sheets, bones, left, still=True):
     return o
 
 
-def of_lace(column, row, many):
-    """Tiles side by side, WAVES columns each: the seam on top."""
-    first = column.min(1, keepdims=True) // WAVES * WAVES
-    return (column - first) / WAVES, LACE[1] - .001 - (LACE[1] - LACE[0] - .002) * row
+def of_lace(column, row, many, wide=WAVES):
+    """Tiles side by side, so many columns each: the seam on top."""
+    first = column.min(1, keepdims=True) // wide * wide
+    return (column - first) / wide, LACE[1] - .001 - (LACE[1] - LACE[0] - .002) * row
+
+
+def folds(name, high, low):
+    """Cloth that was draped and folded by hand on Mars, as it can be laid round anybody: turn (radians from the middle of the back), how far it stands off a plain fall and how far it has come down, in metres. high and low: which of its rows and columns are wanted, every so many."""
+    with np.load(os.path.join(CLOTHES, "frilled_skirt", "folds.npz")) as f:
+        a = f[name][::high, ::low].astype(float)
+    return a[..., 0] / 2000, a[..., 1] / 20000, a[..., 2] / 20000
 
 
 def of_satin(column, row, many):
@@ -114,17 +114,26 @@ def sock_frills(flesh, high, left, layers=1):
     """Lace round the top of each sock, turned down over it; or several layers of it, one over the other, under a plain cuff."""
     from skirts import WAYS, outline
     p, sheets = places(flesh), []
+    if layers > 1:    # Mars's own, three of them
+        for sign in (1, -1):
+            for k in range(layers):
+                turn, out, down = folds(f"sock{k % 3 + 1}", 1, 1)
+                top = high - .016 - .042 * k
+                leg = p[(p[:, 0] * sign > 0) & (abs(p[:, 2] - top) < .06)]
+                middle = (leg[:, :2].min(0) + leg[:, :2].max(0)) / 2
+                r = outline(leg - (*middle, 0), [top, top - down.max() / 2], .03).max(0) + .0025
+                off = np.interp(turn / math.tau % 1 * WAYS, np.arange(WAYS + 1), np.r_[r, r[0]]) + out
+                sheets.append((np.stack([middle[0] + sign * np.cos(turn) * off, middle[1] + np.sin(turn) * off, top - down], -1)[:, ::sign], True, lambda c, r, n: of_lace(c, r, n, 8)))
+        return made("sock_lace", sheets, lambda p: {"calf_l": 1. * (p[:, 0] > 0), "calf_r": 1. * (p[:, 0] <= 0)}, left)
     for sign in (1, -1):
-        for k in range(layers):
-            top, deep, full = (high, .032, .004) if layers == 1 else (high - .018 - .036 * k, .046, .007)
-            leg = p[(p[:, 0] * sign > 0) & (abs(p[:, 2] - top) < .06)]
-            middle = np.append((leg[:, :2].min(0) + leg[:, :2].max(0)) / 2, 0)
-            r = outline(leg - middle, [top] if layers == 1 else [top, top - deep / 2], .03).max(0) + .0025    # below the knee the calf gets wider under it
-            n = max(5, round(float(r.mean()) * math.tau / TILE * 1.5)) * WAVES
-            a = np.arange(n) / n * math.tau
-            way = np.stack([np.cos(a), np.sin(a), 0 * a], 1)
-            ring = middle + way * np.interp(a / math.tau * WAYS, np.arange(WAYS + 1), np.r_[r, r[0]])[:, None] + (0, 0, top)
-            sheets.append((lace_round(ring, way, np.array((0, 0, -1.)), deep, full), True, of_lace))
+        leg = p[(p[:, 0] * sign > 0) & (abs(p[:, 2] - high) < .06)]
+        middle = np.append((leg[:, :2].min(0) + leg[:, :2].max(0)) / 2, 0)
+        r = outline(leg - middle, [high], .03).max(0) + .0025
+        n = max(5, round(float(r.mean()) * math.tau / TILE * 1.5)) * WAVES
+        a = np.arange(n) / n * math.tau
+        way = np.stack([np.cos(a), np.sin(a), 0 * a], 1)
+        ring = middle + way * np.interp(a / math.tau * WAYS, np.arange(WAYS + 1), np.r_[r, r[0]])[:, None] + (0, 0, high)
+        sheets.append((lace_round(ring, way, np.array((0, 0, -1.)), .032, .004), True, of_lace))
     return made("sock_lace", sheets, lambda p: {"calf_l": 1. * (p[:, 0] > 0), "calf_r": 1. * (p[:, 0] <= 0)}, left)
 
 
@@ -263,7 +272,7 @@ def on_the_head(flesh, spec, bow=False):
         import hair
         style = spec["hair"].get("hair") or {}
         known = getattr(hair, "STYLES", {}).get(style.get("style"), {})
-        lift = .01 * (known["thick"][bow] if "thick" in known else known.get("lift", 0) * .55)
+        lift = .01 * (known["thick"][bow] if "thick" in known else known.get("lift", 0) * .55) * style.get("volume", 1)
         middle = np.array((0, person.EYES[1] + .098, person.EYES[2] + .025))
         near, thick = .004, lambda way: lift
 

@@ -1283,7 +1283,7 @@ def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks, seam, lively=1.
     slow = blur(np.concatenate([skin * bare, bare], 2).astype(np.float32), size / 2048 * (5 + 21 * min(1, lively)))    # what is larger than this is evened out: with little life in the skin, the blotches too
     slow = slow[..., :3] / np.maximum(slow[..., 3:], 1e-3)
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
-    done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** (.04 * ease(.08, .25, at[..., 2])[..., None]), skin).astype(np.float32)
+    done = np.where(seen[..., None], want * (np.maximum(skin, 1e-4) / np.maximum(slow, 1e-3)) ** (.35 + .65 * min(1, lively)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** (.04 * ease(.08, .25, at[..., 2])[..., None]), skin).astype(np.float32)
     for where, wide, much in joints:
         near = about(at, where, 5 * wide)    # further off it is less than the last digit of a colour
         d = ((at[near] - where.astype(np.float32)) ** 2).sum(1)
