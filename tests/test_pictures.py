@@ -215,8 +215,8 @@ def test_a_check_of_an_open_person_runs_to_its_end_and_tells_the_likeness(tmp_pa
     fine = [dict(what="maps", ok=True, says="all there")]
     (out / "measured.json").write_text(json.dumps(fine))
     (out / "ada_unreal.json").write_text("{}")
-    for name in ("need_packs", "need_face", "staged", "write_credits", "twice"):
-        monkeypatch.setattr(human, name, lambda *a, **k: None)
+    for name in ("need_packs", "need_face", "staged", "write_credits", "twice", "photographed"):
+        monkeypatch.setattr(human, name, lambda *a, **k: [] if name == "photographed" else None)
     monkeypatch.setattr(human, "HUMANS", str(tmp_path))
     monkeypatch.setattr(human, "stamps_open", lambda *a: dict(checked="x"))
     monkeypatch.setattr(human, "workshop", lambda *a: contextlib.nullcontext("p"))

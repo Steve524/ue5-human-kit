@@ -330,7 +330,7 @@ def test_the_route_is_metahuman_unless_they_have_people_of_the_old_kind(tmp_path
 
 
 def test_init_remembers_and_does_not_ask(tmp_path, monkeypatch):
-    for k, v in dict(HUMANS=str(tmp_path), SETTINGS=str(tmp_path / "settings.json"), find_blender=lambda said: __file__, find_unreal=lambda said: str(tmp_path), editor=lambda u: u, presets=lambda have: ["Ada"], lacks=lambda have, kind=None: ([], {})).items():
+    for k, v in dict(HUMANS=str(tmp_path), SETTINGS=str(tmp_path / "settings.json"), fetched=lambda have, what: None, find_blender=lambda said: __file__, find_unreal=lambda said: str(tmp_path), editor=lambda u: u, presets=lambda have: ["Ada"], lacks=lambda have, kind=None: ([], {})).items():
         monkeypatch.setattr(human, k, v)
     monkeypatch.chdir(tmp_path)
     os.makedirs(tmp_path / "assets" / "blender" / "extensions" / "x" / "mpfb"), (tmp_path / "assets" / "skeleton.fbx").write_text("")
@@ -346,6 +346,45 @@ def test_init_remembers_and_does_not_ask(tmp_path, monkeypatch):
     (tmp_path / "settings.json").write_text(json.dumps(dict(assets=str(tmp_path / "assets"))))    # from before there was a choice
     written(tmp_path, "old")
     assert init() == ("open", "high")
+
+
+def test_bloodclay_takes_blenders_place_unless_one_is_chosen(tmp_path, monkeypatch):
+    clay, mine = tmp_path / "clay.exe", tmp_path / "mine.exe"
+    clay.write_text(""), mine.write_text("")
+    for k, v in dict(HUMANS=str(tmp_path), SETTINGS=str(tmp_path / "settings.json"), fetched=lambda have, what: str(clay), find_unreal=lambda said: str(tmp_path), editor=lambda u: u, presets=lambda have: ["Ada"], lacks=lambda have, kind=None: ([], {})).items():
+        monkeypatch.setattr(human, k, v)
+    monkeypatch.chdir(tmp_path)
+    os.makedirs(tmp_path / "assets" / "blender" / "extensions" / "x" / "mpfb"), (tmp_path / "assets" / "skeleton.fbx").write_text("")
+    (tmp_path / "settings.json").write_text(json.dumps(dict(blender=str(mine), assets=str(tmp_path / "assets"))))    # found by an older kit, chosen by nobody
+
+    def init(*said):
+        monkeypatch.setattr(sys, "argv", ["human.py", "init", *said])
+        monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO()))
+        human.main()
+        return os.path.basename(json.loads((tmp_path / "settings.json").read_text())["blender"])
+    assert init() == "clay.exe"
+    assert init("--blender", str(mine)) == "mine.exe" == init()    # and it stays
+
+
+def test_a_program_is_fetched_once_and_only_if_it_is_the_right_file(tmp_path, monkeypatch):
+    import zipfile
+    with zipfile.ZipFile(tmp_path / "p.zip", "w") as z:
+        z.writestr("top/tool.exe", "x")
+    what = dict(name="Tool", folder="tool-1", size="1 MB", program="*/tool.exe", url=(tmp_path / "p.zip").as_uri(), digest=human.digest_of(tmp_path / "p.zip"))
+    have = dict(assets=str(tmp_path / "assets"))
+    monkeypatch.setattr(human.platform, "system", lambda: "Linux")
+    assert human.fetched(have, what) is None
+    monkeypatch.setattr(human.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(human.platform, "machine", lambda: "AMD64")
+    with pytest.raises(SystemExit, match="not the file"):
+        human.fetched(have, dict(what, digest="0"))
+    assert not os.path.exists(tmp_path / "assets" / "tool-1")
+    got = human.fetched(have, what)
+    assert got.endswith("tool-1/top/tool.exe")
+    monkeypatch.setattr(human, "download", lambda *a: pytest.fail("fetched twice"))
+    assert human.fetched(have, what) == got
+    monkeypatch.setattr(human, "fetched", lambda *a: human.stop("no net"))
+    assert human.renderer(have) is None    # a person can be made without
 
 
 def test_a_haircut_or_a_shirt_repeats_neither_rig_nor_textures(tmp_path, monkeypatch):

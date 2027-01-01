@@ -36,7 +36,7 @@ Or copy `skills/ue5-human` into your agent's skills folder.
 
 You also need:
 
-- [Blender](https://www.blender.org/download/) 5.3 or newer
+- On a Mac or Linux, [Blender](https://www.blender.org/download/) 5.3 or newer. On Windows the kit fetches its own, see [below](#the-programs-behind-it)
 - Unreal Engine 5.6 or newer (tested on 5.9), with a project to put people into
 - For MetaHumans, **MetaHuman Creator Core Data**: in the Epic Games Launcher, Library > the arrow beside your engine > Options
 - For MetaHumans, an Epic account. The first person opens your browser once to sign in
@@ -46,7 +46,25 @@ Then ask your agent, in your project's folder:
 
 > Make me a park ranger, mid-twenties, long brown hair, green plaid shirt and cargo trousers, and put her in my Unreal project.
 
-The first run sets everything up. It downloads about 300 MB to 1 GB of free clothes and skins, once.
+The first run sets everything up. It downloads about 300 MB to 1 GB of free clothes and skins, once, and on Windows 340 MB for Bloodclay and Blood Render.
+
+## The programs behind it
+
+Three programs of our own do the work that Blender and Unreal's renderer did before. All are public:
+
+| Program | In place of | What it does here |
+|---|---|---|
+| [Bloodclay](https://github.com/Steve524/bloodclay) | Blender | Builds body, face, hair and clothes. It is a modified Blender for AI agents, with much faster cloth |
+| [Bloodclay MCP](https://github.com/Steve524/bloodclay-mcp) | Blender's MCP server | Lets your agent open a person in Bloodclay, look around and try a change by hand. Optional |
+| [Blood Render](https://github.com/whydew/Blood-Render) | Unreal, for pictures while you work | Photographs a person of the open route in seconds |
+
+![Two people of the open route: Blood Render's pictures, and the same two in Unreal](docs/blood_render.jpg)
+
+- `init` fetches Bloodclay and Blood Render on Windows, once per computer, and checks that each is the right file. A Blender you have installed stays as it is.
+- To connect the MCP server, run `setup.cmd` in `~/ue5-human-assets/bloodclay-0.1.4/bloodclay-windows-x64`. It connects Claude Code and Codex, and shows the settings for other programs. Your agent can then run any Python code through it, so only connect one that you trust.
+- **Unreal is still needed.** It makes the MetaHumans, whose skin and hair exist only there, and it brings everybody into your project. The last pictures and the clips come from there too, because that is where people will be seen.
+- **Mac and Linux:** neither program is packaged for them yet. The kit uses the Blender you installed, and takes its pictures in Unreal only.
+- Another Blender or Blood Render: `init --blender PATH` or `init --render PATH`.
 
 ## Skirts and lace
 
@@ -65,8 +83,9 @@ Your agent runs these. You can too.
 
 | Command | What it does |
 |---|---|
-| `init` | Finds Blender and Unreal, and remembers your project, route and quality |
+| `init` | Fetches Bloodclay and Blood Render, finds Unreal, and remembers your project, route and quality |
 | `new` | Starts a person: from one of Epic's 29 presets, or on the open route from a free skin or a Sketchfab head |
+| `look` | Open route: builds the person and photographs them in Blood Render, without Unreal |
 | `check` | Builds the person in a workshop of its own and looks for faults by itself |
 | `import` | Puts them into your project, photographs them and films them walking, running and speaking |
 | `say` | Gives them a recording to speak: a sound and an animation in your project, with lips, blinks and brows, on both routes |
@@ -94,20 +113,20 @@ Body, hair, shirt, trousers, shoes and accessories (glasses, hats, a bag) can ea
 ## Good to know
 
 - **Not yet:** belts, scarves, backpacks.
-- **Works on** Windows, Mac (Apple processors) and Linux, with Blender 5.3. Unreal's part was tested on Windows 11 with 5.9.
+- **Works on** Windows with Bloodclay 0.1.4, and on Mac (Apple processors) and Linux with Blender 5.3. Unreal's part was tested on Windows 11 with 5.9.
 
 ## Working on the kit
 
 ```sh
 pip install numpy hypothesis pytest
 python -m pytest tests                                            # rules, in seconds
-python tests/faults.py <blender> humans/kofi humans/kofi.py       # puts faults into a finished person: are they found?
+python tests/faults.py <bloodclay or blender> humans/kofi humans/kofi.py       # puts faults into a finished person: are they found?
 sh native/build.sh                                                # after a change to native/, on Windows and on a Mac
 sh native/linux.sh                                                # the same for Linux
 ```
 
-The slow parts, cloth and painting, are written in [Blood](https://github.com/anomalyco/blood) in `native/` and shipped built, so nobody has to install a compiler: `bake.dll` for Windows, `libbake.dylib` for macOS 15 or newer on Apple processors, `libbake.so` for Linux on Intel and AMD (glibc 2.27 or newer). Where it does not load, such as on an older macOS, the kit falls back on Blender's cloth and numpy: about twice as slow, and clothes fold a little differently.
+The slow parts, cloth and painting, are written in [Blood](https://github.com/anomalyco/blood) in `native/` and shipped built, so nobody has to install a compiler: `bake.dll` for Windows, `libbake.dylib` for macOS 15 or newer on Apple processors, `libbake.so` for Linux on Intel and AMD (glibc 2.27 or newer). Where it does not load, such as on an older macOS, the kit falls back on Blender's own cloth and numpy: about twice as slow, and clothes fold a little differently.
 
 ## Thanks
 
-By **Steven** ([Steve524](https://github.com/Steve524)), **Matt** ([whydew](https://github.com/whydew)) and **Paul** ([pauls0309](https://github.com/pauls0309)). The method and most of the engine are by **Matt**, who made them for the game BuckWild and let this kit be built from them. [MIT licence](LICENSE). The people in the pictures are credited in [CREDITS.md](CREDITS.md). The idea of pairing automatic checks with a reviewer that did not do the work comes from [Impeccable](https://github.com/pbakaus/impeccable). Which mouth is made when is heard by [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync) by Daniel Wolf, MIT.
+By **Steven** ([Steve524](https://github.com/Steve524)), **Matt** ([whydew](https://github.com/whydew)) and **Paul** ([pauls0309](https://github.com/pauls0309)). The method and most of the engine are by **Matt**, who made them for the game BuckWild and let this kit be built from them. [MIT licence](LICENSE). The people in the pictures are credited in [CREDITS.md](CREDITS.md). [Bloodclay](https://github.com/Steve524/bloodclay) is made from [Blender](https://www.blender.org) and, like it, under the GNU GPL; it isn't made, supported or approved by the Blender Foundation. The idea of pairing automatic checks with a reviewer that did not do the work comes from [Impeccable](https://github.com/pbakaus/impeccable). Which mouth is made when is heard by [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync) by Daniel Wolf, MIT.

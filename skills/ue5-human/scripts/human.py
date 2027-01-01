@@ -2,8 +2,10 @@
 """Photoreal people for Unreal Engine 5. Run it from the folder you work in; everything it makes goes into ./humans.
 
   human.py init [--project X.uproject] [--route metahuman|open] [--quality high|light] [--project-settings]
-                [--blender PATH] [--unreal PATH] [--assets DIR] [--token-file FILE]
-      once per project: finds the programs, sets up Blender's MPFB add-on and Unreal's skeleton, writes humans/settings.json
+                [--blender PATH] [--render PATH] [--unreal PATH] [--assets DIR] [--token-file FILE]
+      once per project: fetches Bloodclay (Blender for agents) and Blood Render, finds Unreal, sets up the MPFB add-on and Unreal's skeleton, writes humans/settings.json
+      --blender: another Blender in Bloodclay's place. Bloodclay comes for Windows only: elsewhere a Blender that is installed is found by itself
+      --render: a blood_render program of your own
       --route: metahuman (Epic's MetaHumans in this kit's clothes) or open (nothing of Epic's in them, no account)
       --quality: how fine a MetaHuman is made: high, or light for crowds
       --project-settings: gives your project the plugins and settings a MetaHuman needs, and keeps a copy of both files as they were
@@ -12,12 +14,14 @@
   human.py new WHO --skin NAME | MODEL [--zip FILE]
       an open person, with the skin of one of MakeHuman's own or of a head on Sketchfab: MODEL is its address or id. Fetches it, writes humans/WHO.py and, where the eyes are only
       painted on, draws the pictures to mark them in. Run it again after an edit to see the marks anew.
+  human.py look WHO
+      an open person: builds what has changed and photographs them in Blood Render, in seconds and without Unreal
   human.py check WHO
       builds what has changed in a project of its own, measures it, writes the credits
   human.py import WHO [--anyway] [--replace]
       brings them into your Unreal project, photographs and films them there
 
-Needs only Python 3.9 or newer; the rest runs inside Blender and Unreal.
+Needs only Python 3.9 or newer; the rest runs inside Bloodclay (or Blender), Blood Render and Unreal.
 """
 import argparse
 import ast
@@ -27,6 +31,7 @@ import hashlib
 import http.client
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -53,9 +58,15 @@ HEAD = "head_2.npz"    # as ict.py calls what it packs
 AGENT = {"User-Agent": "ue5-human-kit"}
 LISTENER = "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-{}.zip"
 LISTENERS = dict(Windows="62fa416a8d5e382a3828ee4bef358ce520d0b4cabdeaea75a7ac266d098d1fe3", macOS="f991deacac6c973a14a4431a16a58b842f436531e120cfaea142c87c0d3ab4c5", Linux="a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667")
+# Both for Windows on Intel and AMD only, so far. A newer one is taken on purpose: change address and digest together, and run the release checks.
+CLAY = dict(name="Bloodclay", folder="bloodclay-0.1.4", size="340 MB", program="*/blender/blender.exe", url="https://github.com/Steve524/bloodclay/releases/download/bloodclay-0.1.4/bloodclay-windows-x64.zip",
+            digest="95634c66bccc788668c0e6474f092c2d6a2092112eecd53618b48af9781fcd5d")
+RENDER = dict(name="Blood Render", folder="blood-render-0.1.1", size="5 MB", program="*/blood_render.exe", url="https://github.com/whydew/Blood-Render/releases/download/v0.1.1/blood-render-0.1.1-windows-x86_64.zip",
+              digest="3bdd37f7dcb1714145d21142aa71b73fbeb52eba116f99bfe503f326d0d63ebd")
 BAKED = "bake.dll", "libbake.dylib", "libbake.so"    # all of them: a person is as new on one computer as on another
 FINDER = "mediapipe==1.5.0"    # reads faces off pictures, in a Python of its own; it brings numpy and opencv
 FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+LOOKS = dict(face=("--sheet", "bust", "--ss", "3", "--lights", "60"), figure=("--sheet", "body", "--ss", "2", "--lights", "40"))    # what Blood Render draws: look_<name>.png
 ALIKE = 1.6    # hundredths of the face's height that their points may lie from the picture's: two pictures of one person lie about that far apart
 WORKSHOP = os.path.join(HUMANS, "workshop")
 CREATOR = "Engine/Plugins/MetaHuman/MetaHumanCharacter"
@@ -193,7 +204,38 @@ def unpack(archive, to):
 
 # --- init ------------------------------------------------------------------------------------------------------------------------------
 
+def fetched(have, what):
+    """A program of ours, fetched once per computer: where it is, or None where there is none for this system."""
+    if (platform.system(), platform.machine()) != ("Windows", "AMD64"):
+        return None
+    home = os.path.join(have["assets"], what["folder"])
+    if not os.path.exists(home):
+        print(f"fetching {what['name']} (about {what['size']}, once per computer)")
+        archive = f"{home}.{os.getpid()}.zip"
+        download(archive, what["url"])
+        if digest_of(archive) != what["digest"]:
+            os.remove(archive)
+            stop(f"the download of {what['name']} is not the file it should be")
+        unpack(archive, home)
+        os.remove(archive)
+    program = next(iter(glob.glob(os.path.join(glob.escape(home), what["program"]))), None)
+    if not program:
+        stop(f"no {what['name']} in {home}. Delete that folder and run this again")
+    return slashes(program)
+
+
+def renderer(have):
+    """Blood Render, or None and a word about it: a person can be made without, only not photographed before Unreal."""
+    if have.get("render"):
+        return have["render"]
+    try:
+        return fetched(have, RENDER)
+    except SystemExit as e:
+        print(f"  no Blood Render: {str(e)[6:]}")
+
+
 def find_blender(said):
+    """One that is installed, where there is no Bloodclay."""
     if said:
         return said
     places = [shutil.which("blender"), *sorted(glob.glob("C:/Program Files/Blender Foundation/Blender */blender.exe"), reverse=True), "/Applications/Blender.app/Contents/MacOS/Blender"]
@@ -270,12 +312,19 @@ def unreal(have, project, script, log, says, env, draws=False, plugins=()):
 def init(o):
     had = load(SETTINGS) if os.path.exists(SETTINGS) else {}
     have = dict(had, assets=slashes(o.assets or had.get("assets") or "~/ue5-human-assets"))
-    b, u = find_blender(o.blender or had.get("blender")), find_unreal(o.unreal or had.get("unreal"))
+    chosen = o.blender or had.get("blender_chosen")
+    b, u = chosen or fetched(have, CLAY) or find_blender(had.get("blender")), find_unreal(o.unreal or had.get("unreal"))
     if not b or not os.path.exists(b):
         stop("no Blender found. Install 5.3 or newer from blender.org, or say where it is with --blender")
     if not u or not editor(u):
         stop("no Unreal Engine 5 found. Say where it is with --unreal (the folder that holds Engine)")
     have.update(blender=slashes(b), unreal=slashes(u))
+    if chosen:
+        have["blender_chosen"] = have["blender"]
+    if o.render:
+        if not os.path.isfile(slashes(o.render)):
+            stop(f"no file {o.render}")
+        have["render"] = slashes(o.render)
     if o.token_file:
         if not os.path.isfile(slashes(o.token_file)):
             stop(f"no file {o.token_file}")
@@ -319,7 +368,11 @@ def init(o):
             mend(have["project"], plugins, lines)
         elif plugins or lines:
             print("Your project lacks something that these people need to look right. init --project-settings adds it, and keeps a copy of both files; it was not changed now:", *told(have, plugins, lines), sep="\n  ")
+    if have["route"] == "open":
+        renderer(have)
     print("READY", json.dumps(have, indent=1))
+    if not chosen and os.path.exists(os.path.join(os.path.dirname(os.path.dirname(b)), "setup.cmd")):
+        print(f"To look into a person yourself, your agent can use Bloodclay's MCP server. {slashes(os.path.join(os.path.dirname(os.path.dirname(b)), 'setup.cmd'))} connects it to Claude Code and Codex, and shows the settings for other programs")
     if "project" not in have:
         print("No .uproject yet: everything but `import` works. Add it with init --project")
 
@@ -1024,7 +1077,8 @@ def stamps_open(have, who, spec):
     accessories = stamp(head.encode(), said(on), *code(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py")) if on else "none"
     hair = stamp(head.encode(), said(spec["open"]["hair"], *["hat"] * bool(spec.get("hat"))), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py", "shag.npz"))
     dress = stamp(hair.encode(), *([accessories.encode(), *code(UNREAL, "meta_accessories.py")] if on else []), said(version(have), have.get("quality", "high"), spec.get("swings")), *code(UNREAL, "open_build.py", "import_person.py", "swing.py"))
-    return dict(pictures=read, body=body, head=head, accessories=accessories, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
+    look = stamp(hair.encode(), accessories.encode(), *code(ENGINE, "look.py"), (have.get("render") or RENDER["digest"]).encode())
+    return dict(pictures=read, body=body, head=head, accessories=accessories, hair=hair, dress=dress, look=look, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
 
 
 def judged_open(who, spec, quality, came, fit=None, one=False):
@@ -1045,9 +1099,37 @@ def in_one(have):
     return bool(have.get("unreal")) and tuple(map(int, version(have).split("."))) < (5, 9)
 
 
-def check_open(o, have, path, spec):
+def photographed(have, who, was, now, done, log):
+    """Face and figure in Blood Render, or nothing where there is none."""
+    program, out = renderer(have), os.path.join(HUMANS, who)
+    if not program:
+        return []
+    shots = {os.path.join(out, f"look_{n}.png"): args for n, args in LOOKS.items()}
+
+    def look():
+        with tempfile.TemporaryDirectory() as scratch:
+            blender(have, "look.py", log("look"), out, who, scratch)
+            for to, args in shots.items():
+                run([program, "studio", slashes(scratch), "--who", who, *args, "--out", slashes(to)], log("look_" + args[1]), {"BLOOD_REVIEW": "0"})
+    staged([("look", look, list(shots))], was, now, done, log)
+    return list(shots)
+
+
+def look(o):
+    """What an open person looks like, before Unreal has seen them."""
+    have, path = settings(), read_person(o.who)
+    if is_meta(path):
+        stop(f"{o.who} is a MetaHuman, whose skin and hair are only in Unreal: `human.py import {o.who}` takes their pictures there")
+    shots = photographed(have, o.who, *build_open(o, have, path, read_said(have, o.who, path)))
+    if not shots:
+        stop("there is no Blood Render for this system yet: `check` and `import` work without it, and import takes pictures in Unreal")
+    print(*shots, sep="\n")
+
+
+def build_open(o, have, path, spec):
+    """All of an open person that needs no Unreal. Gives was, now, done and log, for the stages after it."""
     out, log = os.path.join(HUMANS, o.who), lambda n: os.path.join(HUMANS, "logs", f"{o.who}_{n}.log")
-    quality, name = have.get("quality", "high"), lambda x: os.path.join(out, o.who + x)
+    name = lambda x: os.path.join(out, o.who + x)
     if spec.get("source"):
         fetch(have, spec["source"])
     need_packs(have, spec["packs"])
@@ -1065,6 +1147,13 @@ def check_open(o, have, path, spec):
     if on and in_one(have):
         stop("accessories: on a person of the open route they need Unreal 5.9 or newer, where clothes and body can be parts of their own")
     staged((("pictures", look, [name("_pictures.json")]) if pictures else ("pictures", lambda: None, []), ("body", made("body.py", "body"), [name("_body.blend")]), ("head", made("face.py", "head"), [name(".fbx"), name("_face.npz")]), ("accessories", made("accessories.py", "accessories") if on else lambda: None, [name(f"_{a}.fbx") for a in on]), ("hair", made("hair.py", "hair"), [name("_hair.json")])), was, now, done, log)
+    return was, now, done, log
+
+
+def check_open(o, have, path, spec):
+    out, quality, name = os.path.join(HUMANS, o.who), have.get("quality", "high"), lambda x: os.path.join(HUMANS, o.who, o.who + x)
+    was, now, done, log = build_open(o, have, path, spec)
+    shots, pictures = photographed(have, o.who, was, now, done, log), spec.get("pictures", {})
     with workshop(have, "open") as project:
         content = os.path.join(WORKSHOP, "Content")
         home = os.path.join(content, "Humans", o.who)
@@ -1087,6 +1176,7 @@ def check_open(o, have, path, spec):
     save(os.path.join(out, "measured.json"), found)
     save(done, dict(was, checked=now["checked"]))
     verdict(found)
+    print(*shots, sep="\n")
     if not all(f["ok"] for f in found):
         raise SystemExit(1)
 
@@ -1297,9 +1387,9 @@ def say(o):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="do", required=True, metavar="init | new | check | import | say")
+    sub = p.add_subparsers(dest="do", required=True, metavar="init | new | look | check | import | say")
     a = sub.add_parser("init")
-    for n in ("project", "blender", "unreal", "assets", "token-file"):
+    for n in ("project", "blender", "render", "unreal", "assets", "token-file"):
         a.add_argument("--" + n)
     a.add_argument("--route", choices=("metahuman", "open"))
     a.add_argument("--quality", choices=("high", "light"))
@@ -1312,6 +1402,9 @@ def main():
     a.add_argument("--preset", help="one of Epic's MetaHumans, to start the face from")
     a.add_argument("--skin", help="an open person with one of MakeHuman's own skins")
     a.set_defaults(go=new)
+    a = sub.add_parser("look", help="an open person, photographed in Blood Render")
+    a.add_argument("who")
+    a.set_defaults(go=look)
     a = sub.add_parser("check")
     a.add_argument("who")
     a.set_defaults(go=check)

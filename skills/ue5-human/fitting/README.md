@@ -1,6 +1,6 @@
 # Fit a MetaHuman to illustrated turnarounds
 
-This experimental workshop targets Windows, Unreal 5.9 Creator geometry and Blender 5.3. It builds and previews character parts in a private project. Import into a game remains separate. Read [LESSONS.md](LESSONS.md) before the first fit: it has the order of work, what to accept at each step, the checks to run and the faults met so far.
+This experimental workshop targets Windows, Unreal 5.9 Creator geometry and Blender 5.3. Bloodclay has not been tried with it yet. It builds and previews character parts in a private project. Import into a game remains separate. Read [LESSONS.md](LESSONS.md) before the first fit: it has the order of work, what to accept at each step, the checks to run and the faults met so far.
 
 ## Start a private workspace
 
