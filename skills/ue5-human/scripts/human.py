@@ -62,7 +62,7 @@ LISTENERS = dict(Windows="62fa416a8d5e382a3828ee4bef358ce520d0b4cabdeaea75a7ac26
 CLAY = dict(name="Bloodclay", folder="bloodclay-0.1.4", size="340 MB", program="*/blender/blender.exe", url="https://github.com/Steve524/bloodclay/releases/download/bloodclay-0.1.4/bloodclay-windows-x64.zip",
             digest="95634c66bccc788668c0e6474f092c2d6a2092112eecd53618b48af9781fcd5d")
 RENDER = dict(name="Blood Render", folder="blood-render-0.1.1", size="5 MB", program="*/blood_render.exe", url="https://github.com/whydew/Blood-Render/releases/download/v0.1.1/blood-render-0.1.1-windows-x86_64.zip",
-              digest="0b4e1a2bdc1ed07c4202d9ff55badd6da583eb729987ee0ce7f1011fe993ca48")
+              digest="d1323cf941371337452cb452458ba43296c20b78374b2e191c4ce6e807cfdade")
 BAKED = "bake.dll", "libbake.dylib", "libbake.so"    # all of them: a person is as new on one computer as on another
 FINDER = "mediapipe==1.5.0"    # reads faces off pictures, in a Python of its own; it brings numpy and opencv
 FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"

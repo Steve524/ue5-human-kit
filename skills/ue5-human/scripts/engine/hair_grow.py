@@ -832,6 +832,7 @@ def main(given):
         tips = want[part].get("tips")
         if tips:
             more["dyed"] = ends(X, more)
+            np.save(os.path.join(out, f"{who}_{part}_dyed.npy"), np.reshape(more["dyed"], X.shape[:2]).astype(np.float16))    # for look.py: Blender does not read it from the .abc
         alembic(os.path.join(out, f"{who}_{part}.abc"), part, X, more, head, more["dyed"] if tips else None, lying if part == "hair" else None)
         grown[part] = (X, more, table[want[part]["style"]])
         about[part] = {**{k: want[part][k] for k in ("style", "melanin", "redness", "white")}, "strands": len(X), "points": int(X.shape[1]), **({"tips": list(tips)} if tips else {}), **({"rests": True} if part == "hair" and lying is not None else {})}

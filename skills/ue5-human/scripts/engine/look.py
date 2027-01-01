@@ -1,7 +1,7 @@
 """Writes a finished person of the open route the way Blood Render takes one, to be photographed without Unreal.
 
 blender -b -P look.py -- <out folder> <who> <folder to write into>
-Python, because only Blender reads a .blend and an .abc. Reads <who>.blend, their pictures, <who>_hair.json with its .abc files and <who>_accessories.json with <who>_accessories.blend.
+Python, because only Blender reads a .blend and an .abc. Reads <who>.blend, their pictures, <who>_hair.json with its .abc and _dyed.npy files and <who>_accessories.json with <who>_accessories.blend.
 Writes <who>_all_{v,t,uv,m}.bin (centimetres, x to their left, y ahead, z up), <who>_hairs.bin and the pictures: Blood Render's people.blood says what is in each.
 """
 import json
@@ -12,7 +12,6 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hair_grow import ends
 from paint import load, to_light, to_srgb
 
 SLOT = dict(skin=0, face=1, back=2, mouth=3, teeth=4, eye=5, wet=6, clothes=7, shoes=8, lash=9, trousers=10, trim=11)
@@ -222,10 +221,8 @@ def hairs():
         if h.get("white"):
             tone[np.repeat(luck.random(n) < h["white"], pieces)] = WHITE
         if h.get("tips"):
-            if h["style"] == "shag":    # drawn by hand, and its own measure does not come through Blender: by height
-                w = np.clip((156 - p[..., 2].mean(1) + luck.normal(0, 1.2, len(p))) / 7, 0, 1)[:, None]
-            else:
-                w = ends(np.empty((n, 2 * pieces + 1, 0)), {})[:, 1::2].reshape(-1, 1)    # in the middle of each piece
+            dyed = np.load(os.path.join(SRC, f"{WHO}_{part}_dyed.npy"))
+            w = dyed[:, np.linspace(0, k - 1, 2 * pieces + 1)[1::2].round().astype(int)].reshape(-1, 1)    # in the middle of each piece
             tone = tone * (1 - w) + np.array(h["tips"]) * w
         rows.append(np.concatenate([p.reshape(-1, BEND * 3), tone, r[:, None] * 2], 1))
         print("LOOK", part, n, "hairs")
