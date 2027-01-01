@@ -46,7 +46,7 @@ Then ask your agent, in your project's folder:
 
 > Make me a park ranger, mid-twenties, long brown hair, green plaid shirt and cargo trousers, and put her in my Unreal project.
 
-The first run sets everything up. It downloads about 300 MB to 1 GB of free clothes and skins, once, and on Windows 340 MB for Bloodclay and Blood Render.
+The first run sets everything up. It downloads about 300 MB to 1 GB of free clothes and skins, once, and on Windows 340 MB for Bloodclay.
 
 ## The programs behind it
 
@@ -60,7 +60,7 @@ Three programs of our own do the work that Blender and Unreal's renderer did bef
 
 ![Two people of the open route: Blood Render's pictures, and the same two in Unreal](docs/blood_render.jpg)
 
-- `init` fetches Bloodclay and Blood Render on Windows, once per computer, and checks that each is the right file. A Blender you have installed stays as it is.
+- `init` fetches Bloodclay on Windows, and Blood Render too for the open route, once per computer, and checks that each is the right file. A Blender you have installed stays as it is.
 - To connect the MCP server, run `setup.cmd` in `~/ue5-human-assets/bloodclay-0.1.4/bloodclay-windows-x64`. It connects Claude Code and Codex, and shows the settings for other programs. Your agent can then run any Python code through it, so only connect one that you trust.
 - **Unreal is still needed.** It makes the MetaHumans, whose skin and hair exist only there, and it brings everybody into your project. The last pictures and the clips come from there too, because that is where people will be seen.
 - **Mac and Linux:** neither program is packaged for them yet. The kit uses the Blender you installed, and takes its pictures in Unreal only.
@@ -83,9 +83,9 @@ Your agent runs these. You can too.
 
 | Command | What it does |
 |---|---|
-| `init` | Fetches Bloodclay and Blood Render, finds Unreal, and remembers your project, route and quality |
+| `init` | On Windows fetches Bloodclay and, for the open route, Blood Render; finds Unreal, and remembers your project, route and quality |
 | `new` | Starts a person: from one of Epic's 29 presets, or on the open route from a free skin or a Sketchfab head |
-| `look` | Open route: builds the person and photographs them in Blood Render, without Unreal |
+| `look` | Open route, on Windows: builds the person and photographs them in Blood Render, without Unreal |
 | `check` | Builds the person in a workshop of its own and looks for faults by itself |
 | `import` | Puts them into your project, photographs them and films them walking, running and speaking |
 | `say` | Gives them a recording to speak: a sound and an animation in your project, with lips, blinks and brows, on both routes |

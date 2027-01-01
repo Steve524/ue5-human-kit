@@ -1,4 +1,5 @@
 """Rules that must hold for any input. Needs no Blender: python -m pytest tests  (pip install numpy hypothesis pytest)"""
+import argparse
 import glob
 import importlib.util
 import io
@@ -385,6 +386,24 @@ def test_a_program_is_fetched_once_and_only_if_it_is_the_right_file(tmp_path, mo
     assert human.fetched(have, what) == got
     monkeypatch.setattr(human, "fetched", lambda *a: human.stop("no net"))
     assert human.renderer(have) is None    # a person can be made without
+
+
+def test_a_look_at_a_checked_person_leaves_them_checked(tmp_path, monkeypatch):
+    now, drawn = dict(pictures="none", body="1", head="1", accessories="none", hair="1", dress="1", checked="1"), []
+    out = tmp_path / "ada"
+    out.mkdir()
+    for n in ("ada_body.blend", "ada.fbx", "ada_face.npz", "ada_hair.json"):
+        (out / n).write_text("")
+    (out / "built.json").write_text(json.dumps(now))
+    for k, v in dict(HUMANS=str(tmp_path), settings=lambda: dict(assets="", render="r"), read_person=lambda who: "ada.py", is_meta=lambda p: False, read_said=lambda *a: dict(packs=[]), need_packs=lambda *a: None, need_face=lambda *a: None, in_one=lambda have: False,
+                     stamps_open=lambda *a: dict(now), blender=lambda *a, **k: None, run=lambda command, *a: (drawn.append(1), open(command[-1], "w").close())).items():
+        monkeypatch.setattr(human, k, v)
+    ada = argparse.Namespace(who="ada")
+    human.look(ada), human.look(ada)
+    assert len(drawn) == 2 and json.loads((out / "built.json").read_text()) == now    # a face and a figure, once; import still takes them
+    now["hair"] = now["checked"] = "2"
+    human.look(ada)
+    assert len(drawn) == 4 and "checked" not in json.loads((out / "built.json").read_text())
 
 
 def test_a_haircut_or_a_shirt_repeats_neither_rig_nor_textures(tmp_path, monkeypatch):

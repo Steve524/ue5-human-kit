@@ -11,25 +11,22 @@ import sys
 import bpy
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hair_grow import ends
+from paint import load, to_light, to_srgb
+
 SLOT = dict(skin=0, face=1, back=2, mouth=3, teeth=4, eye=5, wet=6, clothes=7, shoes=8, lash=9, trousers=10, trim=11)
 GEAR = 16    # glasses, hats and bags: this number and on
 BEND = 7    # points of a hair's piece, as Blood Render takes them
-PIECES = 3    # a hair goes in so many, because each has one colour
+PIECES, DYED = 3, 6    # a hair goes in so many, because each has one colour. With dyed ends in more, or the dye would begin in a step
 STRONG = 4.6    # the picture of the clothes is that much too dark: 3.7 in cloth() of unreal/import_person.py, whose sun is brighter
 COOL = .89, 1., 1.09    # this light is warmer on skin than Unreal's
 ASH, LIGHT = .4, 1.5    # and turns brown hair orange and dark: so much of the colour goes, and so much lighter it gets
 WHITE = .17, .16, .15    # a white hair: in unreal/open_build.py a little lighter
 
-linear = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
-shown = lambda l: np.clip(np.where(l <= .0031308, l * 12.92, 1.055 * np.maximum(l, 1e-9) ** (1 / 2.4) - .055), 0, 1)
-
 
 def picture(name):
-    i = bpy.data.images.load(os.path.join(SRC, name + ".png"))
-    i.colorspace_settings.name = "Non-Color"
-    a = np.empty(i.size[0] * i.size[1] * 4, np.float32)
-    i.pixels.foreach_get(a)
-    return a.reshape(i.size[1], i.size[0], 4)
+    return load(os.path.join(SRC, name + ".png"))
 
 
 def keep(name, a):
@@ -140,8 +137,10 @@ def gear(parts):
         return
     with open(path, encoding="utf-8") as f:
         told = json.load(f)
+    with open(os.path.join(SRC, WHO + "_said.json"), encoding="utf-8") as f:
+        worn = json.load(f).get("accessories") or ()    # what they wore before is in the folder still
     with bpy.data.libraries.load(file) as (have, want):
-        want.objects = [o for o in have.objects if o.startswith(WHO + "_") and o[len(WHO) + 1:] in told]
+        want.objects = [o for o in have.objects if o.startswith(WHO + "_") and o[len(WHO) + 1:] in worn]
     for o in want.objects:
         what, (p, u, _, slot) = told[o.name.split(".")[0][len(WHO) + 1:]], corners(o)
         for i, k in enumerate(o.data.materials):
@@ -150,7 +149,7 @@ def gear(parts):
                 continue
             s = what["slots"][kind]
             maps, tint = s.get("maps") or {}, np.array(s["colour"][:3])
-            keep(f"gear{n}_c", shown(linear(picture(maps["colour"])[..., :3]) * tint) if "colour" in maps else flat(shown(tint)))
+            keep(f"gear{n}_c", to_srgb(to_light(picture(maps["colour"])[..., :3]) * tint) if "colour" in maps else flat(to_srgb(tint)))
             keep(f"gear{n}_n", picture(maps["normal"]) if "normal" in maps else flat((.5, .5, 1)))
             parts.add(p[slot == i], u[slot == i], GEAR + n)
             n += 1
@@ -176,15 +175,15 @@ def pictures(there):
             file = f"{WHO}_{n}_{kind}"
             a = picture(file) if SLOT[n] in there and os.path.exists(os.path.join(SRC, file + ".png")) else flat(none)
             if kind == "colour" and n in ("skin", "face", "back"):
-                a = shown(scalp(n, linear(a[..., :3]), hair) * COOL)
+                a = to_srgb(scalp(n, to_light(a[..., :3]), hair) * COOL)
             keep(f"{n}_{short}", a)
     with open(os.path.join(SRC, WHO + "_said.json"), encoding="utf-8") as f:
         said = json.load(f)["body_is"]
     worn = os.path.exists(os.path.join(SRC, WHO + "_clothes_colour.png"))
-    grey = linear(picture(WHO + "_clothes_colour")[::2, ::2, :3]) * picture(WHO + "_clothes_masks")[::2, ::2, 1:2] if worn else flat((.1, .1, .1))
+    grey = to_light(picture(WHO + "_clothes_colour")[::2, ::2, :3]) * picture(WHO + "_clothes_masks")[::2, ::2, 1:2] if worn else flat((.1, .1, .1))
     normal = picture(WHO + "_clothes_normal")[::2, ::2] if worn else flat((.5, .5, 1))
     for n, k in (("clothes", "shirt_colour"), ("trousers", "trousers_colour"), ("trim", "trim_colour")):    # the picture is grey, the person says its colour
-        keep(n + "_c", shown(np.clip(grey * np.array(said.get(k) or (.7, .7, .7)) * STRONG, 0, 1)))
+        keep(n + "_c", to_srgb(np.clip(grey * np.array(said.get(k) or (.7, .7, .7)) * STRONG, 0, 1)))
         keep(n + "_n", normal)
 
 
@@ -210,20 +209,23 @@ def hairs():
         c.attributes["radius"].data.foreach_get("value", r)
         p, r = p.reshape(-1, k, 3)[:n], r.reshape(-1, k)[:n]
         p = np.stack([p[..., 0], p[..., 2], -p[..., 1]], -1)
-        step = BEND - 1
-        to = np.linspace(0, k - 1, PIECES * step + 1)
+        step, pieces = BEND - 1, DYED if h.get("tips") else PIECES
+        to = np.linspace(0, k - 1, pieces * step + 1)
         i = np.minimum(to.astype(int), k - 2)
         w = to - i
         p = p[:, i] * (1 - w)[None, :, None] + p[:, i + 1] * w[None, :, None]
         r = r[:, i] * (1 - w) + r[:, i + 1] * w
-        p = np.stack([p[:, a * step:a * step + BEND] for a in range(PIECES)], 1).reshape(-1, BEND, 3)
-        r = np.stack([r[:, a * step:a * step + BEND].mean(1) for a in range(PIECES)], 1).ravel()
+        p = np.stack([p[:, a * step:a * step + BEND] for a in range(pieces)], 1).reshape(-1, BEND, 3)
+        r = np.stack([r[:, a * step:a * step + BEND].mean(1) for a in range(pieces)], 1).ravel()
         luck = np.random.default_rng(1)
         tone = np.tile(dye(h["melanin"], h["redness"]), (len(p), 1))
         if h.get("white"):
-            tone[np.repeat(luck.random(n) < h["white"], PIECES)] = WHITE
-        if h.get("tips"):    # dyed ends, by height: the file's own measure of them does not come through Blender
-            w = np.clip((156 - p[..., 2].mean(1) + luck.normal(0, 1.2, len(p))) / 7, 0, 1)[:, None]
+            tone[np.repeat(luck.random(n) < h["white"], pieces)] = WHITE
+        if h.get("tips"):
+            if h["style"] == "shag":    # drawn by hand, and its own measure does not come through Blender: by height
+                w = np.clip((156 - p[..., 2].mean(1) + luck.normal(0, 1.2, len(p))) / 7, 0, 1)[:, None]
+            else:
+                w = ends(np.empty((n, 2 * pieces + 1, 0)), {})[:, 1::2].reshape(-1, 1)    # in the middle of each piece
             tone = tone * (1 - w) + np.array(h["tips"]) * w
         rows.append(np.concatenate([p.reshape(-1, BEND * 3), tone, r[:, None] * 2], 1))
         print("LOOK", part, n, "hairs")

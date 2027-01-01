@@ -62,7 +62,6 @@ def test_only_what_lies_on_the_hair_is_made_anew_with_it(monkeypatch):
     plain, bowed = dict(shirt="a", trousers="made/skirts/midi"), dict(shirt="a", trousers="made/skirts/midi", bows=["hair"])
     assert stamps(plain, {"hair": 1})["body"] == stamps(plain, {"hair": 2})["body"]
     assert stamps(bowed, {"hair": 1})["body"] != stamps(bowed, {"hair": 2})["body"]
-    assert stamps(plain, {"hair": 1})["look"] != stamps(plain, {"hair": 2})["look"]    # its picture is taken anew, and the picture is part of nothing else
 
 
 def test_a_skirt_finds_a_bone_that_the_skin_goes_with():

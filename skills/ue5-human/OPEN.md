@@ -26,9 +26,9 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
    - `bows = ("back", "front", "hair")`, any of them: the first two are tied at a skirt's waist, the last sits at the back of the head.
    - `headdress = True`: a band from ear to ear with lace that stands up from it.
 
-7. **Look, change, look again: `human.py look <who>`.** It builds only what changed and writes `look_face.png` (front, three-quarter, profile) and `look_figure.png` (four sides) with Blood Render. Settle face, hair, colours and clothes here, where a picture takes seconds and not the minutes of Unreal. The light is a studio's, a little warmer than Unreal's; clear glass is not drawn, and metal looks dull. Nothing moves here either: hair that swings and clothes in motion are for the clips.
+7. **Look, change, look again: `human.py look <who>`.** On Windows; elsewhere go on to `check`. It builds only what changed and writes `look_face.png` (front, three-quarter, profile) and `look_figure.png` (four sides) with Blood Render. Settle face, hair, colours and clothes here, where a picture takes seconds and not the minutes of Unreal. The light is a studio's, a little warmer than Unreal's; clear glass is not drawn, and metal looks dull. Nothing moves here either: hair that swings and clothes in motion are for the clips.
 
-Then `check` and `import`. `check` makes the same two pictures. The import adds a clip of the face, which blinks, looks aside, smiles and speaks.
+Then `check` and `import`. Where there is `look`, `check` makes its two pictures too. The import adds a clip of the face, which blinks, looks aside, smiles and speaks.
 
 ## Make them look like pictures
 

@@ -9,7 +9,7 @@ You write one short file per person, `humans/<who>.py`. Five commands make the p
 
 | Command | Does |
 |---|---|
-| `human.py init --project X.uproject` | Once per project. Fetches Bloodclay and Blood Render, finds Unreal, and remembers the route and quality in `humans/settings.json` |
+| `human.py init --project X.uproject` | Once per project. On Windows fetches Bloodclay and, for the open route, Blood Render; finds Unreal, and remembers the route and quality in `humans/settings.json` |
 | `human.py new <who> --preset <name>` | Starts the person's file. Without a preset it lists the 29 |
 | `human.py look <who>` | Open route only: builds what changed and photographs it in Blood Render, in seconds, without Unreal |
 | `human.py check <who>` | Builds what changed, in a workshop of its own, and measures it |
@@ -17,7 +17,7 @@ You write one short file per person, `humans/<who>.py`. Five commands make the p
 
 **The route is settled once.** `settings.json` keeps it, so ask nobody twice. `metahuman` is the default. It needs Unreal 5.6 or newer, an Epic account and MetaHuman Creator Core Data; `init` says where to click if that is missing. If the user cannot or will not use MetaHumans, run `init --route open` and follow [OPEN.md](OPEN.md) for the steps that differ.
 
-**The programs.** [Bloodclay](https://github.com/Steve524/bloodclay), a modified Blender for agents, builds everything. [Blood Render](https://github.com/whydew/Blood-Render) photographs people of the open route while you work. Unreal makes the MetaHumans, brings everybody into the project and takes the last pictures. `init` fetches the first two on Windows; on a Mac or Linux it finds the user's own Blender, and there is no `look`.
+**The programs.** [Bloodclay](https://github.com/Steve524/bloodclay), a modified Blender for agents, builds everything. [Blood Render](https://github.com/whydew/Blood-Render) photographs people of the open route while you work. Unreal makes the MetaHumans, brings everybody into the project and takes the last pictures. `init` fetches the first on Windows, and the second too for the open route; on a Mac or Linux it finds the user's own Blender, and there is no `look`.
 
 To look into a person by hand, use the tools of [Bloodclay's MCP server](https://github.com/Steve524/bloodclay-mcp) if you have them. Without them, offer the user to run `setup.cmd` in Bloodclay's folder, which `init` names; it connects Claude Code and Codex. Open a copy of `humans/<who>/<who>.blend` (`<who>_outfit.blend` for a MetaHuman), never the file itself. What you change there is lost at the next build: what is worth keeping goes into the person file.
 

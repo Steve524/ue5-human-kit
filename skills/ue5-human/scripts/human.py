@@ -62,7 +62,7 @@ LISTENERS = dict(Windows="62fa416a8d5e382a3828ee4bef358ce520d0b4cabdeaea75a7ac26
 CLAY = dict(name="Bloodclay", folder="bloodclay-0.1.4", size="340 MB", program="*/blender/blender.exe", url="https://github.com/Steve524/bloodclay/releases/download/bloodclay-0.1.4/bloodclay-windows-x64.zip",
             digest="95634c66bccc788668c0e6474f092c2d6a2092112eecd53618b48af9781fcd5d")
 RENDER = dict(name="Blood Render", folder="blood-render-0.1.1", size="5 MB", program="*/blood_render.exe", url="https://github.com/whydew/Blood-Render/releases/download/v0.1.1/blood-render-0.1.1-windows-x86_64.zip",
-              digest="d8cc8aa149dd5ce04aa7077ca5e4daea20489e51e6dcc8d16078c26c1c20b99c")
+              digest="0b4e1a2bdc1ed07c4202d9ff55badd6da583eb729987ee0ce7f1011fe993ca48")
 BAKED = "bake.dll", "libbake.dylib", "libbake.so"    # all of them: a person is as new on one computer as on another
 FINDER = "mediapipe==1.5.0"    # reads faces off pictures, in a Python of its own; it brings numpy and opencv
 FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
@@ -1077,8 +1077,7 @@ def stamps_open(have, who, spec):
     accessories = stamp(head.encode(), said(on), *code(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py")) if on else "none"
     hair = stamp(head.encode(), said(spec["open"]["hair"], *["hat"] * bool(spec.get("hat"))), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py", "shag.npz"))
     dress = stamp(hair.encode(), *([accessories.encode(), *code(UNREAL, "meta_accessories.py")] if on else []), said(version(have), have.get("quality", "high"), spec.get("swings")), *code(UNREAL, "open_build.py", "import_person.py", "swing.py"))
-    look = stamp(hair.encode(), accessories.encode(), *code(ENGINE, "look.py"), (have.get("render") or RENDER["digest"]).encode())
-    return dict(pictures=read, body=body, head=head, accessories=accessories, hair=hair, dress=dress, look=look, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
+    return dict(pictures=read, body=body, head=head, accessories=accessories, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
 
 
 def judged_open(who, spec, quality, came, fit=None, one=False):
@@ -1099,8 +1098,8 @@ def in_one(have):
     return bool(have.get("unreal")) and tuple(map(int, version(have).split("."))) < (5, 9)
 
 
-def photographed(have, who, was, now, done, log):
-    """Face and figure in Blood Render, or nothing where there is none."""
+def photographed(have, who, made, log):
+    """Face and figure in Blood Render, or nothing where there is none. made: the stamps of the person. The pictures have a file of their own for theirs: they are part of nothing that goes to Unreal."""
     program, out = renderer(have), os.path.join(HUMANS, who)
     if not program:
         return []
@@ -1111,7 +1110,9 @@ def photographed(have, who, was, now, done, log):
             blender(have, "look.py", log("look"), out, who, scratch)
             for to, args in shots.items():
                 run([program, "studio", slashes(scratch), "--who", who, *args, "--out", slashes(to)], log("look_" + args[1]), {"BLOOD_REVIEW": "0"})
-    staged([("look", look, list(shots))], was, now, done, log)
+    done = os.path.join(out, "look.json")
+    now = dict(look=stamp(made["hair"].encode(), made["accessories"].encode(), os.path.join(ENGINE, "look.py"), (have.get("render") or RENDER["digest"]).encode()))
+    staged([("look", look, list(shots))], load(done) if os.path.exists(done) else {}, now, done, log)
     return list(shots)
 
 
@@ -1120,7 +1121,8 @@ def look(o):
     have, path = settings(), read_person(o.who)
     if is_meta(path):
         stop(f"{o.who} is a MetaHuman, whose skin and hair are only in Unreal: `human.py import {o.who}` takes their pictures there")
-    shots = photographed(have, o.who, *build_open(o, have, path, read_said(have, o.who, path)))
+    _, now, _, log = build_open(o, have, path, read_said(have, o.who, path))
+    shots = photographed(have, o.who, now, log)
     if not shots:
         stop("there is no Blood Render for this system yet: `check` and `import` work without it, and import takes pictures in Unreal")
     print(*shots, sep="\n")
@@ -1136,8 +1138,6 @@ def build_open(o, have, path, spec):
     need_face(have)
     done = os.path.join(out, "built.json")
     was, now = load(done) if os.path.exists(done) else {}, stamps_open(have, o.who, spec)
-    was.pop("checked", None)
-    save(done, was)
 
     def made(script, stage):
         return lambda: blender(have, script, log(stage), have["assets"], out, path, env={"HUMAN_WHOLE": "1"} if in_one(have) else None)
@@ -1153,7 +1153,9 @@ def build_open(o, have, path, spec):
 def check_open(o, have, path, spec):
     out, quality, name = os.path.join(HUMANS, o.who), have.get("quality", "high"), lambda x: os.path.join(HUMANS, o.who, o.who + x)
     was, now, done, log = build_open(o, have, path, spec)
-    shots, pictures = photographed(have, o.who, was, now, done, log), spec.get("pictures", {})
+    was.pop("checked", None)
+    save(done, was)
+    shots, pictures = photographed(have, o.who, now, log), spec.get("pictures", {})
     with workshop(have, "open") as project:
         content = os.path.join(WORKSHOP, "Content")
         home = os.path.join(content, "Humans", o.who)
