@@ -121,7 +121,7 @@ def sock_frills(flesh, high, left, layers=1):
                 top = high - .016 - .042 * k
                 leg = p[(p[:, 0] * sign > 0) & (abs(p[:, 2] - top) < .06)]
                 middle = (leg[:, :2].min(0) + leg[:, :2].max(0)) / 2
-                r = outline(leg - (*middle, 0), [top, top - down.max() / 2], .03).max(0) + .0025
+                r = outline((leg - (*middle, 0)) * (sign, 1, 1), [top, top - down.max() / 2], .03).max(0) + .0025
                 off = np.interp(turn / math.tau % 1 * WAYS, np.arange(WAYS + 1), np.r_[r, r[0]]) + out
                 sheets.append((np.stack([middle[0] + sign * np.cos(turn) * off, middle[1] + np.sin(turn) * off, top - down], -1)[:, ::sign], True, lambda c, r, n: of_lace(c, r, n, 8)))
         return made("sock_lace", sheets, lambda p: {"calf_l": 1. * (p[:, 0] > 0), "calf_r": 1. * (p[:, 0] <= 0)}, left)
