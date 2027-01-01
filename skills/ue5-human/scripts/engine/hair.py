@@ -38,7 +38,7 @@ STYLES = dict(
     wavy=dict(way="fall", top=72, side=72, low=72, lift=1.5, hug=.45, cut=17, part=1.6, clump=.72, sway=1.2, tuck=.3, frame=6, curl=(.85, 7.5), count=56000, points=60, stray=.035),
     curls=dict(way="curl", top=6.2, side=3.4, low=1.4, lift=3.0, clump=.85, sway=.35, curl=(.48, 1.9), count=42000, points=44, ears="free", stray=.03),
     afro=dict(way="out", top=4.6, side=3.6, low=1.2, lift=4.5, clump=.35, sway=.4, curl=(.20, .75), count=56000, points=40, ears="free", stray=.02),
-    shag=dict(way="drawn", top=30, side=30, low=20, count=60000, points=18, thin=2., thick=(2.2, 3.6), rests=True),
+    shag=dict(way="drawn", top=30, side=30, low=20, count=110000, points=18, thin=2.3, thick=(2.2, 3.6), rests=True),
     buzz=dict(way="stand", top=.55, side=.38, low=.16, lift=2.0, clump=0, count=80000, points=6, ears="free", stray=0),
 )
 BEARDS = dict(

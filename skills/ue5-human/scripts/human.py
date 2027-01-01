@@ -897,6 +897,12 @@ def on_hair(worn, hair):
     return [hair] if hair and (worn.get("bows") or worn.get("headdress")) else []
 
 
+def drawn(names, hair):
+    """What those accessories depend on that were drawn for this kit and lie on hair: their files, and the hair."""
+    files = [f for n in names for f in sorted(glob.glob(os.path.join(ENGINE, "clothes", n, "*")))]
+    return [json.dumps(hair, sort_keys=True).encode(), *(os.path.join(ENGINE, f) for f in ("trims.py", "person.py")), *files] if files else []
+
+
 def stamps_meta(have, who, spec):
     """What each stage depends on. Rigging and textures take Epic's cloud a minute or two, so the body's stamp knows nothing of hair and clothes."""
     there = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
@@ -910,7 +916,7 @@ def stamps_meta(have, who, spec):
     body = stamp(said([version(have), *(person[k] for k in ("preset", "face", "skin", "eyes", "body"))]), first, *looks, *by_them)
     on_head = on_hair(spec["body_is"], spec.get("grooms", {}).get("Hair"))
     outfit = stamp(body.encode(), said([spec["body_is"], *on_head] if on_head else spec["body_is"]), *there(ENGINE, *made_here(spec["body_is"]), "body.py", "wear.py", "metahuman.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", *BAKED))
-    accessories = stamp(outfit.encode(), said(person["accessories"]), *([said([person["socks"], person.get("socks_colour")])] if person.get("socks") else []), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"))
+    accessories = stamp(outfit.encode(), said(person["accessories"]), *([said([person["socks"], person.get("socks_colour")])] if person.get("socks") else []), *there(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"), *drawn(person["accessories"], spec.get("grooms", {}).get("Hair")))
     dress = stamp(outfit.encode(), accessories.encode(), said([person["hair"], have.get("quality", "high"), spec.get("swings")]), *there(UNREAL, "meta_build.py", "import_person.py", "meta_accessories.py", "swing.py"), *looks)
     return dict(pictures=read, body=body, outfit=outfit, accessories=accessories, dress=dress, checked=stamp(dress.encode(), person_file(who)))    # the file too: an edit after the check is not imported unseen
 
@@ -1069,7 +1075,7 @@ def stamps_open(have, who, spec):
     code = lambda folder, *names: [p for p in (os.path.join(folder, n) for n in names) if os.path.exists(p)]
     said = lambda *what: json.dumps(what, sort_keys=True).encode()
     shown = lambda *names: [spec["pictures"][k] for k in names if k in spec.get("pictures", {})]
-    figure, faces = shown("body", "body_side"), shown("front", "three", "side")
+    figure, faces = shown("body", "body_side"), shown("front", "three", "side", "gnm")
     read = stamp(said(sorted(spec.get("pictures", {}))), *figure, *faces, os.path.join(HERE, "pictures.py")) if figure or faces else "none"
     on_head = on_hair(spec["body_is"], spec["open"]["hair"])
     body = stamp(said(spec["body_is"], *on_head), *figure, *code(HERE, *["pictures.py"] * bool(figure)), *code(ENGINE, *["figure.py"] * bool(figure), *made_here(spec["body_is"]), "body.py", "wear.py", "poses.py", "cloth.py", "paint.py", "mesh.py", "raster.py", "bake.py", *BAKED))
@@ -1077,7 +1083,7 @@ def stamps_open(have, who, spec):
     ready = [f"heads/{spec['open']['face']['head']}.npz"] if "head" in (spec["open"]["face"] or {}) else []
     head = stamp(body.encode(), said(spec.get("source"), *(spec["open"][k] for k in ("face", "eyes", "complexion")), in_one(have)), marks, *faces, *code(HERE, *["pictures.py"] * bool(faces)), *code(ENGINE, "face.py", "ict.py", "sources.py", *["likeness.py", "places.npz"] * bool(faces), *ready))
     on = spec.get("accessories") or []
-    accessories = stamp(head.encode(), said(on), *code(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py")) if on else "none"
+    accessories = stamp(head.encode(), said(on), *code(ENGINE, "accessories.py", "metahuman.py", "wear.py", "mesh.py"), *drawn(on, spec["open"]["hair"])) if on else "none"
     hair = stamp(head.encode(), said(spec["open"]["hair"], *["hat"] * bool(spec.get("hat"))), *code(ENGINE, "hair.py", "hair_grow.py", "hair_cards.py", "shag.npz"))
     dress = stamp(hair.encode(), *([accessories.encode(), *code(UNREAL, "meta_accessories.py")] if on else []), said(version(have), have.get("quality", "high"), spec.get("swings")), *code(UNREAL, "open_build.py", "import_person.py", "swing.py"))
     return dict(pictures=read, body=body, head=head, accessories=accessories, hair=hair, dress=dress, checked=stamp(dress.encode(), person_file(who), *code(ENGINE, "measure.py")))
@@ -1145,7 +1151,7 @@ def build_open(o, have, path, spec):
     def made(script, stage):
         return lambda: blender(have, script, log(stage), have["assets"], out, path, env={"HUMAN_WHOLE": "1"} if in_one(have) else None)
     pictures = spec.get("pictures", {})
-    look = lambda: looked_at(have, o.who, "read", name("_pictures.json"), *(f"{k}={v}" for k, v in pictures.items()))
+    look = lambda: looked_at(have, o.who, "read", name("_pictures.json"), *(f"{k}={v}" for k, v in pictures.items() if k != "gnm"))
     on = spec.get("accessories") or []
     if on and in_one(have):
         stop("accessories: on a person of the open route they need Unreal 5.9 or newer, where clothes and body can be parts of their own")

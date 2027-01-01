@@ -15,7 +15,7 @@ VERSION = "1"    # of the parent materials: raise it when their graphs change
 WHITE, FLAT = "/Engine/EngineResources/WhiteSquareTexture", "/Engine/EngineMaterials/DefaultNormal"
 # kind: (metallic, roughness, specular, how much loose fibres catch the light at the edges). tinted: sunglasses, which nobody looks into. They are solid, or a MetaHuman's eyes,
 # which have a see-through layer of their own, are drawn over them.
-KINDS = dict(tinted=(0., .05, .7, 0.), metal=(1., .28, .5, 0.), plastic=(0., .22, .5, 0.), leather=(0., .48, .4, 0.), cloth=(0., .88, .2, .4), wool=(0., .95, .15, .9), felt=(0., .92, .15, .6))
+KINDS = dict(tinted=(0., .05, .7, 0.), metal=(1., .28, .5, 0.), plastic=(0., .22, .5, 0.), leather=(0., .48, .4, 0.), cloth=(0., .88, .2, .4), wool=(0., .95, .15, .9), felt=(0., .92, .15, .6), lace=(0., .85, .2, .2), satin=(0., .55, .25, 0.))
 tools, lib, mel = unreal.AssetToolsHelpers.get_asset_tools(), unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
 
 
@@ -105,6 +105,13 @@ def solid(m):
     ends(normal, "RGB", "NORMAL")
     for n, v, to in (("Metallic", 0., "METALLIC"), ("Roughness", .5, "ROUGHNESS"), ("Specular", .5, "SPECULAR")):
         ends(number(n, v), "", to)
+    return colour
+
+
+def lace(m):
+    """The same with holes, where the picture's fourth channel has none of the thread."""
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    ends(solid(m), "A", "OPACITY_MASK")
 
 
 def glass(m):
@@ -124,7 +131,7 @@ def material(name, home, slot, folder):
     path = f"{home}/{name}"
     clear = slot["kind"] == "glass"
     i = lib.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset(name, home, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    mel.set_material_instance_parent(i, parent("M_Glass", glass) if clear else parent("M_Accessory", solid))
+    mel.set_material_instance_parent(i, parent("M_Glass", glass) if clear else parent("M_AccessoryLace", lace) if slot["kind"] == "lace" else parent("M_Accessory", solid))
     mel.set_material_instance_vector_parameter_value(i, "Tint", unreal.LinearColor(*slot["colour"][:3], 1))
     numbers = dict(Dark=slot["colour"][3]) if clear else dict(zip(("Metallic", "Roughness", "Specular", "Fuzz"), KINDS[slot["kind"]]))
     for k, v in numbers.items():

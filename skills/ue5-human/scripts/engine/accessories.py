@@ -1,4 +1,4 @@
-"""Glasses, hats and bags, and a MetaHuman's socks: each becomes a mesh of its own on their bones, to be worn, left off or swapped alone.
+"""Glasses, hats, bags, a lace headdress and bows, and a MetaHuman's socks: each becomes a mesh of its own on their bones, to be worn, left off or swapped alone.
 
 person.py imports WARDROBE from here to check names; that needs no Blender. The build does:
 blender -b -P accessories.py -- <assets folder> <out folder> <person file> [<bare body of the MetaHuman, .fbx>]
@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 
 # Hair that stays under each hat: styles that stand off the skull less than the hat does, at the crown and at the band, measured on Epic's own hair (98 points in 100).
@@ -21,6 +22,7 @@ ROOMY = CLOSE + ("Hair_S_HairLoss", "Hair_S_LowPonytail", "Hair_S_PulledBack", "
 
 # where: how it is fitted. off: metres a hat stands off the skull, all round. sit: how a hat made to go over hair is brought down to a head: its width and depth times so much, metres up, degrees back, degrees to its left. tris: at most so many. kind and colour: of its main material, see scripts/unreal/meta_accessories.py.
 # Without a pack it is made here, and nobody has to be credited.
+# where="hair": drawn for this kit and laid on their hair. The folder clothes/<its name> beside this file has piece.npz and its pictures; slots: kind and colour of each of its materials.
 # grey: the picture is made colourless, so that `colour` alone dyes it. split: "clear" or "bright" parts of the picture are other materials, of the kind and colour in `other`.
 WARDROBE = dict(
     glasses=dict(pack="glasses01", piece="spamrakuen_tbm_glasses_frames_01", where="nose", tris=3900, smooth=1, plain=True, lenses=True,
@@ -36,6 +38,8 @@ WARDROBE = dict(
     flat_cap=dict(pack="hats03", piece="elvs_male_flat_cap1", where="skull", tris=3900, off=.011, sit=(.90, .90, -.003, 5, -13), kind="wool", colour=(.55, .50, .44), hair=ROOMY),
     trilby=dict(pack="hats03", piece="elvs_male_trilby_hat", where="skull", tris=3900, off=.011, sit=(.84, .84, -.026, 9, 0), grey=True, kind="felt", colour=(.115, .080, .055), hair=ROOMY),
     shoulder_bag=dict(pack="equipment03", piece="punkduck_handbag01", where="hip", tris=7900, split="bright", kind="leather", colour=(2.6, 1.15, .55), other=("metal", (.62, .58, .50))),
+    lace_headdress=dict(where="hair", tris=14000, slots=dict(lace=("lace", (1., 1., 1.)), cord=("cloth", (.66, .58, .57)), satin=("satin", (.015, .0135, .014)))),
+    side_bows=dict(where="hair", tris=7000, slots=dict(satin=("satin", (.015, .0135, .014)), lace=("lace", (1., 1., 1.)))),
 )
 MADE = dict(socks=dict(where="leg", kind="cloth"))    # made here, from their own legs. The person file has the words socks and socks_colour for them
 
@@ -74,7 +78,10 @@ if __name__ == "__main__":
     from mathutils.bvhtree import BVHTree
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import hair
     import metahuman
+    import person
+    import trims
     import wear
     from mesh import alone, export, limit, part, pieces, places, put
 
@@ -349,6 +356,39 @@ def panels(name, size=1024):
     n = np.stack([np.roll(high, 1, 1) - np.roll(high, -1, 1), np.roll(high, 1, 0) - np.roll(high, -1, 0), np.full((size, size), 1.6)], 2)
     n = n / np.linalg.norm(n, axis=2, keepdims=True) * .5 + .5
     return dict(colour=keep_picture(np.repeat(np.clip(.72 * dark, 0, 1)[..., None], 3, 2), name + "_colour"), normal=keep_picture(n, name + "_normal"))
+
+
+def on_hair(n, name, meet, falls=0.):
+    """A piece that lies on hair, drawn on Mars: band by band from ear to ear it goes as far out as this head and this hair do. falls: how much wider, in metres, the hair gets below the ears. Returns the object and what Unreal has to know of its slots."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clothes", n)
+    with np.load(os.path.join(folder, "piece.npz")) as f:
+        d = {k: f[k] for k in f.files}
+    p, turn, was = d["points"].astype(float), d["turn"], d["on"].astype(float)
+    now = np.array([meet((math.sin(a), 0, math.cos(a)))[0] for a in turn])
+    move = now - was
+    for _ in range(2):    # over an ear or a dent in the skull, not into it
+        move[1:-1] = (move[:-2] + 2 * move[1:-1] + move[2:]) / 4
+    middle = was[[0, -1]].mean(0) - (0, 0, abs(was[0, 0]) / math.tan(abs(turn[0])))
+    a = np.arctan2(p[:, 0] - middle[0], p[:, 2] - middle[2])
+    a = np.where(np.abs(p[:, 0]) < .005, 0, a)    # right below the crown, left and right would jump
+    p += np.stack([np.interp(a, turn, move[:, k]) for k in range(3)], 1)
+    p[:, 0] += np.sign(p[:, 0]) * falls * np.clip((middle[2] + move[0, 2] - p[:, 2]) / .06 + .4, 0, 1)
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(p.tolist(), [], d["faces"].tolist())
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", d["uv"].ravel())
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    slots = {}
+    for s in d["slots"].tolist():
+        me.materials.append(bpy.data.materials.get(s) or bpy.data.materials.new(s))
+        kind, colour = WARDROBE[n]["slots"][s]
+        maps = {k: f"{name}_{s}_{k}" for k in ("colour", "normal") if os.path.exists(os.path.join(folder, f"{s}_{k}.png"))}
+        for k, file in maps.items():
+            shutil.copyfile(os.path.join(folder, f"{s}_{k}.png"), os.path.join(OUT, file + ".png"))
+        slots[s] = dict(kind=kind, colour=colour, maps=maps)
+    me.polygons.foreach_set("material_index", d["slot"].astype(np.int32))
+    print("ACCESSORY on hair: moved by", (np.linalg.norm(move, axis=1)[[0, len(turn) // 2, -1]] * 1000).round(1).tolist(), "mm at the right, the crown and the left")
+    return o, slots
 
 
 def glasses(o, what, here_eyes, eyes, body, skin):
@@ -716,15 +756,25 @@ def main():
     here, there = skull(flesh, here_eyes), skull(s.rest[head], eyes)
     print("ACCESSORY MakeHuman's skull", {k: round(float(v), 3) for k, v in here.items()}, "this one", {k: round(float(v), 3) for k, v in there.items()})
     skin = BVHTree.FromPolygons(s.rest.tolist(), [tuple(f.vertices) for f in s.body.data.polygons])
+    meet, falls = None, 0.
+    if any(WARDROBE.get(n, {}).get("where") == "hair" for n in names):
+        spec = person.load(FILE)[1]
+        meet = trims.on_the_head(s.body, spec)
+        falls = .018 if not BARE and hair.STYLES[spec["hair"]["hair"]["style"]]["way"] == "fall" else 0.
     said, done = {}, []
     for n in names:
         what = WARDROBE.get(n) or MADE[n]
         print("ACCESSORY", n)
         name = f"{who}_{n}"
-        o, maps = (sock(s, what, shoes, boots), None) if what["where"] == "leg" else piece(what, base) if "pack" in what else (cap(there), None)
+        slots = None
+        if what["where"] == "hair":
+            o, slots = on_hair(n, name, meet, falls)
+            maps = None
+        else:
+            o, maps = (sock(s, what, shoes, boots), None) if what["where"] == "leg" else piece(what, base) if "pack" in what else (cap(there), None)
         o.name = o.data.name = name
         w = None
-        if not maps:    # made here: one material, and finish() does not see it
+        if not maps and not slots:    # made here: one material, and finish() does not see it
             o.data.materials.clear()
             o.data.materials.append(bpy.data.materials.get("main") or bpy.data.materials.new("main"))
             o.data.polygons.foreach_set("material_index", [0] * len(o.data.polygons))
@@ -735,7 +785,7 @@ def main():
             o.vertex_groups.clear()
         elif what["where"] == "nose":
             glasses(o, what, here_eyes, eyes, s.rest[head], skin)
-        else:
+        elif what["where"] == "hip":
             w = bag(o, s, worn)
         if w is None:
             if what.get("smooth"):
@@ -753,16 +803,16 @@ def main():
                     modified(o, "DECIMATE", ratio=what["tris"] / count(o) * .985)
             w = np.zeros((len(o.data.vertices), len(s.names)), np.float32)
             w[:, s.names.index("head")] = 1    # the face hangs on bones under it, but a stiff thing goes with the head alone
-        said[n] = dict(slots=finish(o, what, maps, name) if maps else dict(main=dict(kind=what["kind"], colour=what["colour"], maps=(ribbed if what["where"] == "leg" else panels)(name))), where=what["where"], hair=what.get("hair", ()))
+        said[n] = dict(slots=slots if slots else finish(o, what, maps, name) if maps else dict(main=dict(kind=what["kind"], colour=what["colour"], maps=(ribbed if what["where"] == "leg" else panels)(name))), where=what["where"], hair=what.get("hair", ()))
         o.data.shade_smooth()
-        if what["where"] != "leg":
+        if what["where"] not in ("leg", "hair"):
             o.data.set_sharp_from_angle(angle=math.radians(50))
         for j in np.nonzero((w > .004).any(0))[0]:
             g = o.vertex_groups.new(name=s.names[j])
             for i in np.nonzero(w[:, j] > .004)[0]:
                 g.add([int(i)], float(w[i, j]), "REPLACE")
         print("ACCESSORY", n, count(o), "triangles, from", places(o).min(0).round(3).tolist(), "to", places(o).max(0).round(3).tolist(), list(said[n]["slots"]))
-        if count(o) > dict(hip=8000, leg=30000).get(what["where"], 4000):
+        if count(o) > dict(hip=8000, leg=30000, hair=14000).get(what["where"], 4000):
             raise SystemExit(f"STOP: {n} has {count(o)} triangles")
         done.append(o)
     for o in (s.rig, s.body, *done):

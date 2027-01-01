@@ -429,7 +429,9 @@ class Pictured:
         lids = [KIT["names"].index(n + k) for n in ("eyeBlink_", "eyeSquint_", "eyeWide_") for k in "LR"]    # how open their eyes are is theirs; a smile is only the picture's
         self.shut = e["eyeBlink_L"], e["eyeBlink_R"]
         self.shape = V + np.tensordot(self.fit.w, I, 1) + sum(e[KIT["names"][i]] * E[i] for i in lids)
-        self.rest = self.fit.rest(pics)
+        self.rest = self.more = self.fit.rest(pics)
+        if "gnm" in SPEC["pictures"]:
+            self.more = self.rest + self.by_gnm(SPEC["pictures"]["gnm"])
         for k, (mid, worst) in zip(self.order, self.fit.off(pics, self.fit.shape() + bound(V[:SKIN], self.rest))):
             print("LIKE", f"{k}: the points lie {mid:.1f} mm apart, nine tenths of them less than {worst:.1f}; seen from {self.fit.views[self.order.index(k)].far} m, turned {likeness.yaw_of(self.fit.views[self.order.index(k)].R):.0f} degrees")
         self.skin, self.lips = (np.array(self.read["front"][k]) for k in ("skin", "lips"))
@@ -438,6 +440,23 @@ class Pictured:
         self.eyes = np.array(iris["colour"]) ** 1.15 if iris else None
         print("IRIS", iris, "so much larger than an ordinary one:", round(self.iris, 2))
         self.paint, self.lip_paint = likeness.painted(self.skin), likeness.painted(self.lips)
+
+    def by_gnm(self, path):
+        """How far the skin has to go to the head that GNM made of the same pictures (fitting/gnm_shape.py). It knows more about the depth of a face, this kit's own fit about its edges: so lids and lips go along with what is round them."""
+        with np.load(path) as f:
+            there, near = f["skin"].astype(float), f["near"]
+        near &= (np.linalg.norm(V[:SKIN, None] - MARK[36:68][None], axis=2).min(1) > .009) & ((np.abs(V[:SKIN, 0]) < .064) | (V[:SKIN, 1] > .02))    # not lids and lips, which GNM opens as the picture does, nor the ears
+        own = self.shape[:SKIN] + self.rest
+        a, b = there[near & (V[:SKIN, 1] < -.055)], own[near & (V[:SKIN, 1] < -.055)]
+        u, size, v = np.linalg.svd((a - a.mean(0)).T @ (b - b.mean(0)))
+        flip = np.array((1, 1, np.sign(np.linalg.det(v.T @ u.T))))
+        there = (there - a.mean(0)) @ (v.T * flip @ u.T).T * (size * flip).sum() / ((a - a.mean(0)) ** 2).sum() + b.mean(0)
+        move = np.where(near[:, None], there - own, 0)
+        for _ in range(150):    # what GNM's head has not, throat and nostrils, goes with its neighbours
+            move = np.where(near[:, None], there - own, soft(move, NET, 2))
+        move = soft(move, NET, 30)
+        print("GNM moves the face by", (np.percentile(np.linalg.norm(move, axis=1)[V[:SKIN, 1] < -.055], (50, 90)) * 1000).round(1).tolist(), "mm: half of it, nine tenths")
+        return move
 
     def seen_at(self):
         """For every point, where the front picture shows it (0 to 1, v up) and how squarely."""
@@ -512,7 +531,7 @@ def as_pictured(like):
     """The finished shape of somebody who has pictures. Their size cannot be told from one: half of it is what their pupils say, half the plain head's."""
     s = 2 * LOOK["apart"] / math.sqrt(np.linalg.norm(np.subtract(*pupils_of(like.shape))) * np.linalg.norm(np.subtract(*pupils_of(V))))
     p = s * like.shape
-    kept = like.rest * s + features(p)[:SKIN] * s
+    kept = like.more * s + features(p)[:SKIN] * s
     p += bound(V[:SKIN], kept)
     shift = EYES - pupils_of(p).mean(0)
     p += shift
@@ -1254,14 +1273,14 @@ def as_body_left_it(path):
     return plain, done
 
 
-def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks, seam):
+def toned(skin, normal, tone, P, skins, uv, bare, joints, lacks, seam, lively=1.):
     """The body's picture brought to the face's tone, its own spots and veins kept, with blood in knuckles and elbows. What is painted on it that is no skin
     stays as it is. bare: 1 skin, 0 not. joints: (where, how wide, how much). normal: the picture of its relief, which the years go into too.
     seam: points along the edge where the head is sewn on. Towards it spots and grain fade, as they do on the head's side, or one sees where they begin."""
     size = len(skin)
     at, seen = draw((uv.reshape(-1, 2) * size).astype(np.float32), np.arange(skins.size).reshape(-1, 3), (size, size), P[skins].reshape(-1, 3).astype(np.float32))
     bare = (bare * seen)[..., None]
-    slow = blur(np.concatenate([skin * bare, bare], 2).astype(np.float32), size / 2048 * 26)
+    slow = blur(np.concatenate([skin * bare, bare], 2).astype(np.float32), size / 2048 * (5 + 21 * min(1, lively)))    # what is larger than this is evened out: with little life in the skin, the blotches too
     slow = slow[..., :3] / np.maximum(slow[..., 3:], 1e-3)
     want = tone * (1 - ease(.25, .65, np.abs(at[..., 0]))[..., None] * np.array((.07, .08, .08)))    # hands and arms see more sun than a throat
     done = np.where(seen[..., None], skin * (want / np.maximum(slow, 1e-3)) * (np.maximum(slow, 1e-3) / np.median(slow[seen & (bare[..., 0] > .5)], 0)) ** (.04 * ease(.08, .25, at[..., 2])[..., None]), skin).astype(np.float32)
@@ -1627,7 +1646,7 @@ def main():
     bare = ease(.05, .6, pixels(os.path.join(OUT, WHO + "_skin_masks.png"))[..., 1])    # no light goes into cloth
     path = os.path.join(OUT, WHO + "_skin_normal.png")
     flat, settled = as_body_left_it(path)
-    skin, relief = toned(paint.to_light(pixels(was)), pixels(flat), jaw * src.gain * TONE["light"], P, skins, skin_uv, bare, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)), p[rim])
+    skin, relief = toned(paint.to_light(pixels(was)), pixels(flat), (src.ready.tone if src.ready else jaw * src.gain) * TONE["light"], P, skins, skin_uv, bare, joints, TONE["life"] * min(1, max(.45, float(grey(src.tone * src.gain)) / .20)), p[rim], TONE["life"])
     paint.save(OUT, WHO + "_skin_colour", paint.to_srgb(skin))
     finished()
     paint.save(OUT, WHO + "_skin_normal", relief)

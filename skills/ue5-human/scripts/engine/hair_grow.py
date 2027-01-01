@@ -603,6 +603,8 @@ def drawn(head, room, st, opt, g):
     K, dyed, lock = K[order], dyed[order], lock[order]
     size = np.bincount(lock)
     first = np.cumsum(size) - size
+    fringe = np.bincount(lock, (K[:, -1, 1] < -7) & (np.abs(K[:, -1, 0]) < 7)) / size > .5
+    many = many * np.where(fringe, 2.2, 1)    # before the skin of a forehead every gap shows
     f, by = K[:, (4, 8, 11, -1)].reshape(len(K), -1), np.empty((len(K), 4), int)
     for a, k in zip(first, size):
         far = ((f[a:a + k, None] - f[None, a:a + k]) ** 2).sum(2)

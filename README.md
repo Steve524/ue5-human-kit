@@ -71,11 +71,17 @@ Three programs of our own do the work that Blender and Unreal's renderer did bef
 ![Five people in skirts](docs/skirts.jpg)
 ![A MetaHuman with headdress, bows, and frilled socks](docs/meta_trims.jpg)
 
-Six skirts, cut round whoever wears them, for both routes, with lace, bows, socks and a lace headdress.
+Seven skirts, cut round whoever wears them, for both routes, with lace, bows, socks and a lace headdress.
 
 ![A layered haircut with dyed ends, a puff-sleeved blouse, ruffled socks and lace-up boots, from the front and the back, and the same clothes on a MetaHuman](docs/drawn_clothes.jpg)
 
-Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots and, on the open route, a layered haircut with dyed ends.
+Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots, a lace headdress, satin bows and, on the open route, a layered haircut with dyed ends.
+
+### Mars, a finished person to start from
+
+![Mars in Unreal: portrait, front and back, and the same clothes on a MetaHuman](docs/mars.jpg)
+
+[`people/open/mars.py`](skills/ue5-human/people/open/mars.py) is a whole character in one short file, with a face of their own that was sculpted and painted by hand. Copy the file, or take single pieces: the headdress, bows, blouse, skirt, socks and boots go on anybody, on both routes.
 
 ## The commands
 

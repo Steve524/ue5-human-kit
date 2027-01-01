@@ -37,7 +37,7 @@ TROUSERS = dict(
     worn_jeans=("pants02/clothes/mindfront_female_trousers_1", "twill", .03, .02),
     # skirts, which skirts.py makes round the person: nobody's model
     pencil_skirt=("made/skirts/pencil", "twill", 0, .02), straight_skirt=("made/skirts/straight", "denim", 0, .02), skater_skirt=("made/skirts/skater", "twill", 0, .012), midi_skirt=("made/skirts/midi", "pique", 0, .015),
-    ruffled_skirt=("made/skirts/ruffled", "pique", 0, .008), tiered_skirt=("made/skirts/tiered", "pique", 0, .008),
+    ruffled_skirt=("made/skirts/ruffled", "pique", 0, .008), tiered_skirt=("made/skirts/tiered", "pique", 0, .008), frilled_skirt=("made/skirts/frilled", "pique", 0, .008),
 )
 SHOES = dict(
     ankle_boots="shoes01/clothes/toigo_ankle_boots_male", ankle_boots_slim="shoes01/clothes/toigo_ankle_boots_female", flats="shoes01/clothes/toigo_flats", ballet_flats="shoes01/clothes/toigo_ballet_flats",
@@ -93,7 +93,7 @@ IS_MARKS = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), hairy=RULE
 MARKS = dict(turn=(0, 0, 0), eyes=None)
 IS_EYES = EYES_ARE = dict(colour=(.055, .026, .012), white=.66)
 SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7, life=1., makeup=1.)    # what may be done to the skin that was copied, 0 to 2: 1 as it is. red: -1 to 1. even: how much painted-in light is taken out. life: blood, blotches, veins, moles and gloss, as much as the skin lacks of them. makeup: how much of the lips' and the cheeks' colour in their pictures they get
-PICTURES = ("front", "three", "side", "body", "body_side")    # what they are to look like: the face from the front, half turned and from the side; all of them from the front and from the side
+PICTURES = ("front", "three", "side", "body", "body_side", "gnm")    # what they are to look like: the face from the front, half turned and from the side; all of them from the front and from the side; and the shape that fitting/gnm_shape.py made of the first three
 
 
 class Wrong(SystemExit):
@@ -227,6 +227,7 @@ def opened(path, said):
         import hair as styles
         if style not in styles.UNDER:
             raise Wrong(f"accessories: {style} does not go under the {hats[0]}. Under it go {', '.join(styles.UNDER)}, or no hair")
+    on_top(said, accessories, style)
     marks = said.pop("marks", None)
     if marks is not None:
         marks = filled(marks, IS_MARKS, MARKS, "marks")
@@ -267,17 +268,32 @@ def trimmed(out, hair):
             raise Wrong(f"bows: {b!r} is no place for one. Choose from: {', '.join(BOWS)}")
         if b != "hair" and not skirt:
             raise Wrong(f"bows: the {b} one is tied at a skirt's waist, and they wear none")
-    ruffled = skirt and out["trousers"].endswith(("ruffled", "tiered"))
+    ruffled = skirt and out["trousers"].endswith(("ruffled", "tiered", "frilled"))
     if out.get("lace") and not ruffled and "socks" not in out:
-        raise Wrong("lace goes on a ruffled_skirt or tiered_skirt, or on socks: they wear neither")
+        raise Wrong("lace goes on a ruffled_skirt, tiered_skirt or frilled_skirt, or on socks: they wear neither")
     if "hair" in out.get("bows", ()) and not (hair.get("hair") if isinstance(hair, dict) else None):
         raise Wrong("bows: one in the hair needs hair")
     return out
 
 
+def on_top(said, accessories, style):
+    """Pieces that lie on hair: whether there is some, and nothing else in their place."""
+    on = [a for a in accessories if wardrobe()[a]["where"] == "hair"]
+    if not on:
+        return
+    if not style:
+        raise Wrong(f"accessories: the {on[0]} lies on hair, and they have none")
+    hats = [a for a in accessories if wardrobe()[a]["where"] == "skull"]
+    if hats:
+        raise Wrong(f"accessories: {hats[0]} and {on[0]} do not go on one head: leave one out")
+    if said.get("headdress") and "lace_headdress" in on:
+        raise Wrong("headdress = True and the accessory lace_headdress are both a headdress: leave one out")
+
+
 def on_epics_hair(out, style, accessories):
     """Whether what goes on the head has something to lie on, and room."""
-    bow, band = "hair" in out.get("bows", ()), out.get("headdress")
+    on_top(out, accessories, style)
+    bow, band = "hair" in out.get("bows", ()) or "side_bows" in accessories, out.get("headdress") or "lace_headdress" in accessories
     if bow and style not in STANDS:
         raise Wrong(f"bows: {style} is too short to tie one in. Choose from: {', '.join(STANDS)}")
     if band and max(STANDS.get(style, (0,))[:4]) > TALLEST:
@@ -296,8 +312,8 @@ def shown(path, given):
     for k in given:
         if k not in PICTURES:
             raise Wrong(f"pictures does not know {k}. It knows: {', '.join(PICTURES)}")
-    if {"three", "side"} & set(given) and "front" not in given:
-        raise Wrong("pictures: three and side only help beside a front")
+    if {"three", "side", "gnm"} & set(given) and "front" not in given:
+        raise Wrong("pictures: three, side and gnm only help beside a front")
     if "body_side" in given and "body" not in given:
         raise Wrong("pictures: body_side only helps beside body")
     out = {k: os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), v)).replace("\\", "/") for k, v in given.items()}
@@ -336,6 +352,8 @@ def metahuman(path, said):
     if not TALL[0] <= body["height"] <= TALL[1]:
         raise Wrong(f"body: height = {body['height']} has to be in centimetres, {TALL[0]} to {TALL[1]}")
     pictures = shown(path, said.pop("pictures", None))
+    if "gnm" in pictures:
+        raise Wrong("pictures: gnm is for the open route. A MetaHuman's face is moved by Epic's own controls, which do not reach such a shape")
     inside, known = {}, looks()
     for k in ("face", "skin", "eyes"):
         inside[k] = said.pop(k, {})
@@ -420,7 +438,7 @@ def swinging(hair):
 
 def covered(out, accessories):
     """Whether something lies on their hair: it would stay where it is while the hair swings through it."""
-    return bool(out.get("headdress")) or "hair" in out.get("bows", ()) or any(wardrobe()[a]["where"] == "skull" for a in accessories)
+    return bool(out.get("headdress")) or "hair" in out.get("bows", ()) or any(wardrobe()[a]["where"] in ("skull", "hair") for a in accessories)
 
 
 def worn_too(names, hair):

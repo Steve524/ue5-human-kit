@@ -193,6 +193,20 @@ def test_eyes_take_the_pictures_colour_unless_told(tmp_path):
     assert not person.load(written(tmp_path, "face = dict(seed=2)\n"))[1]["eyes"]["seen"]
 
 
+def test_gnms_shape_goes_with_a_front_picture_on_the_open_route(tmp_path):
+    _, spec = person.load(written(tmp_path, 'pictures = dict(front="a.png", gnm="a.npz")\n', "a.png", "a.npz"))
+    assert spec["pictures"]["gnm"].endswith("a.npz")
+    with pytest.raises(person.Wrong, match="front"):
+        person.load(written(tmp_path, 'pictures = dict(body="a.png", gnm="a.npz")\nface = dict(seed=1)\n', "a.png", "a.npz"))
+
+
+def test_every_point_of_the_kits_head_has_a_place_on_gnms():
+    np = pytest.importorskip("numpy")
+    with np.load(os.path.join(os.path.dirname(person.HEADS), "..", "..", "fitting", "gnm_places.npz")) as d:
+        assert d["at"].shape == d["share"].shape == (11248, 3) and len(d["near"]) == 11248
+        assert np.allclose(d["share"].sum(1), 1, atol=.01) and d["near"].mean() > .6
+
+
 def test_a_busy_ground_is_refused():
     pytest.importorskip("cv2")
     import pictures

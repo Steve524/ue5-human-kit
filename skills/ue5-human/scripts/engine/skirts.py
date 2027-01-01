@@ -14,13 +14,14 @@ from mesh import note, places, put
 from paint import step
 
 # length: from the waist down. flare: how far it leaves the straight fall, metres a metre. folds: how many round the hem, and deep: how deep, in metres. gathers: fine ones at the waist.
-# ruffle: a frill as wide as that under the hem. tiers: where along the length each ends; the lower ones come out from under the upper.
+# ruffle: a frill as wide as that under the hem. tiers: where along the length each ends; the lower ones come out from under the upper. cotton: in another colour its frills are close cloth, not lace.
 STYLES = dict(
     pencil=dict(length=.50, flare=0., folds=0, deep=0., gathers=0),
     straight=dict(length=.48, flare=.10, folds=9, deep=.006, gathers=0),
     skater=dict(length=.42, flare=.42, folds=15, deep=.017, gathers=44),
     midi=dict(length=.68, flare=.26, folds=16, deep=.018, gathers=48),
     ruffled=dict(length=.36, flare=.38, folds=16, deep=.013, gathers=52, ruffle=.055),
+    frilled=dict(length=.265, flare=.52, folds=18, deep=.013, gathers=52, ruffle=.045, tiers=(.46, 1.), cotton=True),
     tiered=dict(length=.44, flare=.36, folds=16, deep=.012, gathers=52, ruffle=.045, tiers=(.52, 1.)),
 )
 WAIST = 1.045    # how high it sits, on everybody: the mannequin's waist
@@ -167,10 +168,15 @@ class Fall:
         return self.middle + way * r[:, None], way, float(np.median(row))
 
 
-def sheet(fall, style, top, low, many, rows, seed, under=0., ruffle=False):
-    """Rings of points from one place down to another. under: how far inside the sheet over it."""
+def sheet(fall, style, top, low, many, rows, seed, under=0., ruffle=None):
+    """Rings of points from one place down to another. under: how far inside the sheet over it. ruffle: the seed of the cloth whose hem a frill is sewn to: it goes in and out with that cloth's folds."""
     u = np.arange(many) / many
-    rings = []
+    rings, hem = [], ((0, 1), (0, 0))
+    if ruffle is not None and style["folds"]:
+        open_ = step(.10, 1., np.float64(low))
+        place, high = folded(np.arange(many * 4) / (many * 4), style["folds"], .15 + 1.15 * open_, np.random.default_rng(ruffle))
+        hem = place, high * style["deep"] * open_ ** .8
+    ruffle = ruffle is not None
     for v in np.linspace(0, 1, rows):
         rng = np.random.default_rng(seed)    # the same folds in every ring
         down = min(1., top + (low - top) * v)
@@ -180,14 +186,14 @@ def sheet(fall, style, top, low, many, rows, seed, under=0., ruffle=False):
             count = int(style["folds"] * (2.1 if ruffle else 1))
             place, high = folded(u, count, (.5 + 1.1 * loose) if ruffle else .15 + 1.15 * loose, rng)
         q, way, _ = fall.at(place, down)
-        off = high * style["deep"] * ((.25 + .6 * loose) if ruffle else loose ** .8) - under * (1 - .6 * v if ruffle else 1)
+        off = high * style["deep"] * ((.05 + .8 * loose) if ruffle else loose ** .8) - under * (1 - .6 * v if ruffle else 1)
         if ruffle:
-            off = off + .30 * style["ruffle"] * v ** 1.5
+            off = off + np.interp(place, *hem, period=1) + .30 * style["ruffle"] * v ** 1.5
         elif style["gathers"]:
             off = off + folded(u, style["gathers"], 1.2, np.random.default_rng(seed + 9))[1] * .0035 * step(.0, .02, np.float64(down)) * step(.45, .06, np.float64(down))
         z = WAIST - fall.long * low - style["ruffle"] * v if ruffle else WAIST - fall.long * down
         if ruffle:
-            z = z + style["ruffle"] * .10 * (1 - v)    # sewn inside the hem
+            z = z + style["ruffle"] * .20 * (1 - v)    # sewn inside the hem
         rings.append(np.c_[q + way * off[:, None], np.full(many, z) + .008 * loose * (high - .5) * (style["folds"] > 0)])
     return np.array(rings)
 
@@ -202,9 +208,9 @@ def sheets(fall, style, many, rows):
         if k + 1 < len(tiers):
             out[-1][..., :2] += (out[-1][..., :2] - fall.middle) * .055 * np.linspace(0, 1, rows)[:, None, None]
         if style.get("ruffle"):
-            frill = sheet(fall, style, low, low, many * 3 // 2, max(4, rows // 3), 25 + k, under=.005, ruffle=True)
+            frill = sheet(fall, style, low, low, int(many * (2 if style.get("cotton") else 1.5)), max(4, rows // 3), 25 + k, under=.009, ruffle=5 + k)
             if lower:
-                frill[..., :2] += (frill[..., :2] - fall.middle) * np.linspace(.055, .13, len(frill))[:, None, None]    # it lies on the tier below
+                frill[..., :2] += (frill[..., :2] - fall.middle) * np.linspace(.055, .18 if style.get("cotton") else .13, len(frill))[:, None, None]    # it lies on the tier below
             out.append(frill)
         last = low
     share = np.array([1. if i % 2 == 0 or not style.get("ruffle") else .35 for i in range(parts)])
@@ -262,7 +268,7 @@ def lace(fall, style, left):
     import trims
     made = [r for i, (r, _) in enumerate(sheets(fall, style, 168, 15)) if i % 2]
     bones = lambda p: dict(zip(BONES, pulls(p)))
-    return trims.made("skirt_lace", [(r, True, trims.of_lace) for r in made], bones, left, False)
+    return trims.made("skirt_lace", [(r, True, trims.of_satin if style.get("cotton") else trims.of_lace) for r in made], bones, left, False)
 
 
 def sew(flesh, arm, style, laced=False):
