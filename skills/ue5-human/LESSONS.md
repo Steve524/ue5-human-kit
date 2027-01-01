@@ -85,7 +85,7 @@ Faults met while making people this way, and what cured them. Find the fault, ap
 - A seam between a new head and the old neck: no blending of colours hides it. Sew the two together into one skin, points shared, and let the head take the body's colour there.
 - Take colour, normal and place from the nearest surface. Baking by rays left black patches.
 
-**Blender scripting**
+**Bloodclay and Blender scripting**
 - `bmesh.ops.delete` wants a list, not a set, and numbers points anew: collect them first.
 - A new bmesh layer makes older element references void: add layers first.
 - Smoothing over part of the edges shrinks unconnected points to zero: hold them with `still`.
