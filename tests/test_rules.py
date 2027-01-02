@@ -261,6 +261,15 @@ def test_the_finished_people_are_understood():
         assert spec["face"] and {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
+def test_somebody_finished_needs_no_file_and_gives_way_to_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(human, "HUMANS", str(tmp_path))
+    assert human.is_ready("mars") and not human.is_ready("ada")
+    (tmp_path / "mars.py").write_text("skin = 'young_caucasian_female'")
+    assert not human.is_ready("mars")
+    for what in human.READY.values():
+        assert len(what["digest"]) == 64 and what["credits"] and what["url"].startswith("https://github.com/Steve524/ue5-human-kit/releases/")
+
+
 # --- MetaHuman files ----------------------------------------------------------------------------------------------------------------------
 META = dict(preset="'Jelena'", face="dict()", skin="dict(tone=.4)", eyes="dict()", hair="dict(style='Hair_M_BobStraight', melanin=.5, redness=.3, beard='Beard_S_Full', lashes=None)", body="dict(gender=0, height=168)")
 KIT = dict(glasses=dict(pack="glasses01", piece="g", where="nose"), sunglasses=dict(pack="glasses02", piece="s", where="nose"), cap=dict(pack="hats01", piece="c", where="skull", hair=("Hair_S_BuzzCut",)))
@@ -754,3 +763,37 @@ def test_the_same_for_a_metahuman(tmp_path, hair, more, swings):
 def test_swing_is_yes_or_no(tmp_path):
     with pytest.raises(person.Wrong, match="swing"):
         open_person(tmp_path, 'hair = dict(style="long", swing=1)')
+
+
+def test_a_ready_face_is_nobody_elses(tmp_path):
+    f = tmp_path / "ada.py"
+    say = lambda face: f.write_text(f'skin = "young_caucasian_female"\nface = {face}\nbody = dict(gender=0)\n', encoding="utf-8")
+    say('dict(head="mars", ears=1)')
+    assert person.load(str(f))[1]["face"]["head"] == "mars"
+    for wrong, why in (('dict(head="nobody")', "mars"), ('dict(head="mars", seed=2)', "seed"), ('dict(head="mars", apart=.031)', "apart")):
+        say(wrong)
+        with pytest.raises(person.Wrong, match=why):
+            person.load(str(f))
+
+
+def test_ready_faces_fit_the_kits_head():
+    np = pytest.importorskip("numpy")
+    for name in os.listdir(person.HEADS):
+        if name.endswith(".npz"):
+            with np.load(os.path.join(person.HEADS, name)) as d:
+                assert d["skin"].shape == (11248, 3) and d["whole"].shape[0] > 11248 and np.isfinite(d["skin"]).all()
+                assert d["eyes"].shape == (2, 7) and d["eyes"][0, 0] > 0 > d["eyes"][1, 0]
+                assert np.allclose(d["R"] @ d["R"].T, np.eye(3), atol=1e-6)
+                assert d["face"].shape[2] == d["back"].shape[2] == 4
+
+
+def test_no_drawn_strand_turns_back_on_itself():
+    np = pytest.importorskip("numpy")
+    with mock.patch.dict(sys.modules, {k: mock.MagicMock() for k in ("bpy", "bmesh", "mathutils", "mathutils.bvhtree")}):
+        import hair_grow
+    t = np.linspace(0, 1, 18)
+    straight = np.stack([0 * t, 0 * t, -t], 1)
+    curved = np.stack([np.sin(1.5 * t), 0 * t, np.cos(1.5 * t)], 1)
+    ring = np.stack([np.sin(7 * t), 0 * t, np.cos(7 * t)], 1)
+    back = np.stack([0 * t, 0 * t, -np.minimum(t, 1.2 - t)], 1)
+    assert hair_grow.looped(np.stack([straight, curved, ring, back])).tolist() == [False, False, True, True]

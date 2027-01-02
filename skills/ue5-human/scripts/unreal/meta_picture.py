@@ -4,6 +4,7 @@ In play, because outside it the editor lets a MetaHuman's head part from the nec
 of the person's time, however long the computer needs for it, and a clip is a whole turn of its animation: it loops.
 
 HUMAN_WHO, HUMAN_FROM (their folder) and HUMAN_BLUEPRINT (/Game/.../BP_who). HUMAN_ONLY may name some of: stills, walk, run, turn, face (up close: it blinks, looks aside, smiles and speaks).
+HUMAN_READY: somebody finished, who has moves of their own and is seen in the light they were made in.
 HUMAN_SAYS names a speech, says/<name>.json and .wav in their folder: then it is brought into the project by speech.py, which saves it there, and filmed, and nothing else is.
 Writes <HUMAN_FROM>/unreal_<view>.png, <HUMAN_FROM>/frames/<clip>_<view>_0000.png and on, and film.json, which video.py reads.
 But for a speech nothing is saved to the project: the level and the floor's material are new ones that are never kept.
@@ -26,10 +27,14 @@ if SAYS:
     ONLY = ["say"]
 ANIMS = "/Game/Characters/Mannequins/Anims/Unarmed/"
 IDLE = "MM_Idle"
+OWN = f"/Game/Humans/{WHO}/Anims/"    # somebody finished has the mannequin's moves on a skeleton of their own: see ready.py
+READY = bool(os.environ.get("HUMAN_READY"))
 FPS, WIDE, HIGH = 30, 960, 1200
 STEPS = 4    # the engine goes on by this many for every picture: at 30 a second a runner's head goes so far in one that the hair flies apart
 LEAD = 8    # pictures from before the first one: hair never swings twice the same, so video.py fades the end of a clip into these, and they run on into its beginning
 SETTLE, START = 60, 30    # frames before the first picture, for hair to come to rest and light to gather; over how many of them they come up to speed
+if READY:    # their hair goes with the head: nothing has to come to rest
+    STEPS, SETTLE, START = 1, 24, 8
 # view: (camera from, camera to, field of view), in centimetres; the person faces +Y
 BY_HEAD = ("face", "near", "close", "aside")    # their heights count from the head bone, or the tall lose their hair and the short are seen from above
 STILLS = {"face": ((18, 95, 7), (0, 5, 4), 28), "near": ((60, 150, 10), (0, 0, -15), 34), "front": ((50, 520, 115), (0, 0, 85), 20), "back": ((-70, -520, 125), (0, 0, 85), 20)}
@@ -60,7 +65,10 @@ GROUND = """float2 at = abs(frac(P.xy * SIZE / Every + .5) - .5) * Every;
 float2 soft = max(fwidth(P.xy * SIZE), .01);
 float2 line2 = 1 - smoothstep(.35, .35 + soft, at);
 return lerp(float3(.20, .195, .185), float3(.13, .127, .12), max(line2.x, line2.y)) * (1 - Far);"""
-BACKDROP = (.21, .215, .22)
+if READY:    # a light floor, as light as what is behind it
+    GROUND = GROUND.replace("float3(.20, .195, .185), float3(.13, .127, .12)", "float3(.6, .6, .6), float3(.5, .5, .5)")
+MELTS = "300., 900." if READY else "500., 2200."    # from where to where the floor goes over into what is behind it, in centimetres
+BACKDROP = (.56, .56, .577) if READY else (.21, .215, .22)
 FLOOR = 400    # metres
 
 
@@ -100,7 +108,7 @@ def ground(node, link):
         for k, v in inputs.items():
             link(v, "", x, k)
         return x
-    far = custom("return smoothstep(500., 2200., D);", D=node("PixelDepth"))
+    far = custom(f"return smoothstep({MELTS}, D);", D=node("PixelDepth"))
     yield custom(GROUND.replace("SIZE", f"{FLOOR}."), P=node("LocalPosition"), Every=node("ScalarParameter", parameter_name="Every", default_value=150), Far=far), "MP_BASE_COLOR"
     yield custom("return Far * C;", Far=far, C=node("Constant3Vector", constant=unreal.LinearColor(*BACKDROP))), "MP_EMISSIVE_COLOR"
     yield node("Constant", r=.9), "MP_ROUGHNESS"
@@ -118,6 +126,20 @@ def need_blueprint():
     return blueprint
 
 
+# The lamps of a portrait studio: (x, y, z), width in centimetres, candela, colour. Somebody finished was made in this light
+LAMPS = ((190, 300, 270), 160, 15.4, (1, .98, .95)), ((-230, 260, 170), 220, 6.8, (.95, .97, 1)), ((-170, -220, 250), 120, 7.8, (1, 1, 1)), ((180, -210, 230), 120, 6.5, (1, 1, 1))
+
+
+def studio():
+    for at, wide, much, colour in LAMPS:
+        turn = unreal.MathLibrary.find_look_at_rotation(unreal.Vector(*at), unreal.Vector(0, 0, 100))
+        lamp = spawn(unreal.RectLight, at, (turn.roll, turn.pitch, turn.yaw)).rect_light_component
+        for k, v in dict(mobility=unreal.ComponentMobility.MOVABLE, intensity_units=unreal.LightUnits.CANDELAS, attenuation_radius=2500., source_width=wide, source_height=wide, barn_door_angle=88., barn_door_length=0.).items():
+            lamp.set_editor_property(k, v)
+        lamp.set_light_color(unreal.LinearColor(*colour, 1))
+        lamp.set_intensity(much)
+
+
 def scene():
     """Soft daylight, the same for everybody."""
     unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
@@ -129,14 +151,17 @@ def scene():
     clock.set_editor_property("max_undilated_frame_time", 1 / FPS / STEPS)
     sun = spawn(unreal.DirectionalLight, turn=(0, -42, -65)).light_component
     sun.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
-    sun.set_intensity(1.15)
+    sun.set_intensity(0 if READY else 1.15)
     sun.set_light_color(unreal.LinearColor(1, .95, .88))
     sun.set_editor_property("light_source_angle", 6.)    # a thin haze before it: soft edges to the shadows
     sky = spawn(unreal.SkyLight).light_component
     sky.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)    # a sky captured in this short a life is black
-    sky.set_editor_property("cubemap", unreal.load_asset("/Engine/MapTemplates/Sky/DaylightAmbientCubemap"))
+    sky.set_editor_property("cubemap", unreal.load_asset("/Engine/EngineResources/GrayLightTextureCube" if READY else "/Engine/MapTemplates/Sky/DaylightAmbientCubemap"))
     sky.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
-    sky.set_intensity(.6)
+    sky.set_intensity(.85 if READY else .6)
+    if READY:
+        sky.set_editor_property("lower_hemisphere_is_black", False)
+        studio()
     for shape, size, look, tag in (("Plane", FLOOR, material("M_ground", ground), "ground"), ("Sphere", 700, material("M_backdrop", backdrop, shading_model=unreal.MaterialShadingModel.MSM_UNLIT, two_sided=True), None)):
         mesh = spawn(unreal.StaticMeshActor, tag=tag).static_mesh_component
         mesh.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
@@ -146,12 +171,15 @@ def scene():
         mesh.set_cast_shadow(False)
         mesh.set_editor_property("affect_dynamic_indirect_lighting", tag == "ground")
     fixed = unreal.PostProcessSettings()    # the same exposure for every person, or a white shirt darkens a face
-    for k, v in dict(auto_exposure_min_brightness=1., auto_exposure_max_brightness=1., vignette_intensity=0.).items():
+    exposure = dict(auto_exposure_method=unreal.AutoExposureMethod.AEM_MANUAL, auto_exposure_apply_physical_camera_exposure=False, auto_exposure_bias=0., bloom_intensity=0., tone_curve_amount=0., expand_gamut=0., blue_correction=0., color_offset=unreal.Vector4(0, 0, 0, -.03)) if READY else dict(auto_exposure_min_brightness=1., auto_exposure_max_brightness=1.)
+    for k, v in dict(exposure, vignette_intensity=0.).items():
         fixed.set_editor_property("override_" + k, True)
         fixed.set_editor_property(k, v)
     for n in range(max(len(STILLS), *(len(v) for _, v in CLIPS.values()))):
         eye = spawn(unreal.SceneCapture2D, tag=f"eye{n}").capture_component2d
-        film = unreal.RenderingLibrary.create_render_target2d(world, WIDE, HIGH, unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
+        film = unreal.RenderingLibrary.create_render_target2d(world, WIDE, HIGH, unreal.TextureRenderTargetFormat.RTF_RGBA8 if READY else unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)    # the second lightens a picture twice: everybody else's materials and lamps were set by it
+        if READY:
+            film.set_editor_property("target_gamma", 2.2)
         for k, v in dict(texture_target=film, capture_source=unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR, post_process_settings=fixed, capture_every_frame=False, capture_on_movement=False,
                          always_persist_rendering_state=True,    # light and edges settle over frames
                          # as in a game, but off in a capture unless one asks: without it the shadow hair throws is grain, one stray ray for every pixel, new in each frame
@@ -334,7 +362,7 @@ class Film:
         person = spawn(need_blueprint())
         parts = {c.get_name(): c.get_skeletal_mesh_asset() for c in person.get_components_by_class(unreal.SkeletalMeshComponent)}
         unreal.get_editor_subsystem(unreal.EditorActorSubsystem).destroy_actor(person)
-        s.says = speech.made(f"{FROM}/says/{SAYS}", SAYS, WHO, parts["Body"], parts.get("Face"), unreal.load_asset(ANIMS + IDLE))
+        s.says = speech.made(f"{FROM}/says/{SAYS}", SAYS, WHO, parts["Body"], parts.get("Face"), unreal.load_asset((OWN if READY else ANIMS) + IDLE))
 
     def epics_face(s):
         person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
@@ -342,7 +370,7 @@ class Film:
 
     def animate(s, anim):
         """Before play: the first pose is there from the start."""
-        a = s.says if s.says and not s.epics_face() else unreal.load_asset(ANIMS + anim)
+        a = s.says if s.says and not s.epics_face() else unreal.load_asset(OWN + anim.split("/")[-1] if READY else ANIMS + anim)
         if not a:
             raise RuntimeError(f"no {ANIMS + anim} in this project")
         person = next(x for x in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if x.actor_has_tag("person"))
@@ -391,7 +419,7 @@ class Film:
         while quiet < 5:
             began = time.time()
             unreal.AutomationLibrary.finish_loading_before_screenshot()
-            quiet = quiet + 1 if time.time() - began < .1 else 0
+            quiet = quiet + 1 if time.time() - began < .1 else quiet + .3 if READY else 0    # a million triangles take longer on some cards even when all is there
             if time.time() > until:
                 raise RuntimeError("the engine is still loading after 15 minutes")
             s.pose(-SETTLE)

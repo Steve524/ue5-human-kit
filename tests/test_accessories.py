@@ -28,10 +28,26 @@ def test_wrong(tmp_path, text, says):
 
 def test_every_piece_is_whole():
     for name, what in accessories.WARDROBE.items():
+        if what["where"] == "hair":
+            continue
         assert {"where", "tris", "kind", "colour"} <= set(what) and ("pack" in what) == ("piece" in what), name
         assert what["tris"] <= (8000 if what["where"] == "hip" else 4000), name
         assert ("hair" in what) == (what["where"] == "skull"), name
         assert "split" not in what or "other" in what, name
+
+
+def test_what_lies_on_hair_is_in_the_kit():
+    np = pytest.importorskip("numpy")
+    drawn = {n: w for n, w in accessories.WARDROBE.items() if w["where"] == "hair"}
+    assert set(drawn) == {"lace_headdress", "side_bows"}
+    for name, what in drawn.items():
+        folder = os.path.join(os.path.dirname(accessories.__file__), "clothes", name)
+        with np.load(os.path.join(folder, "piece.npz")) as d:
+            assert d["slots"].tolist() == list(what["slots"]) and d["slot"].max() == len(what["slots"]) - 1
+            assert d["faces"].max() == len(d["points"]) - 1 and d["uv"].shape == (*d["faces"].shape, 2) and 2 * len(d["faces"]) <= what["tris"]
+            assert len(d["turn"]) == len(d["on"]) and np.isfinite(d["points"]).all()
+        for slot, (kind, _) in what["slots"].items():
+            assert kind != "lace" or os.path.exists(os.path.join(folder, slot + "_colour.png")), name    # its holes are in there
 
 
 def opened(tmp_path, more):
@@ -55,6 +71,19 @@ def test_what_an_open_head_cannot_wear(tmp_path, more, why):
     import person
     with pytest.raises(person.Wrong, match=why):
         opened(tmp_path, more)
+
+
+@pytest.mark.parametrize("more, why", [('hair = dict()', "lies on hair"), ('hair = dict(style="bob")', "one head"), ('hair = dict(style="bob")\nheaddress = True', "both a headdress")])
+def test_a_headdress_needs_hair_and_room(tmp_path, more, why):
+    import person
+    worn = '["lace_headdress", "cap"]' if why == "one head" else '["lace_headdress", "side_bows"]'
+    with pytest.raises(person.Wrong, match=why):
+        opened(tmp_path, more + "\naccessories = " + worn)
+
+
+def test_hair_under_a_headdress_does_not_swing(tmp_path):
+    assert opened(tmp_path, 'hair = dict(style="bob")')["swings"]
+    assert not opened(tmp_path, 'hair = dict(style="bob")\naccessories = ["side_bows"]')["swings"]
 
 
 def test_every_style_a_hat_presses_down_is_one():

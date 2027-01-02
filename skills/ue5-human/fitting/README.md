@@ -77,6 +77,20 @@ In hairstyles.py add `STYLES["subject"] = guided_style((0, 0), guides)` with at 
 
 Facepaint, makeup, iris, despot and tattoo scripts need the matching local UVs, masks, capture views and exported textures described in each file. Work on copies. `haircurve.py` and `hairtone.py` correct the hair colour from the last Unreal portraits. Material setup and final texture comparisons are manual.
 
+## A head from Google's GNM
+
+Apart from the rest of this folder, and for the open route: `gnm_shape.py` gives a face more of its true depth. It needs Python 3.12, [GNM](https://github.com/google/GNM) (Apache-2.0), about 9 GB of free memory and 4 to 9 minutes. The models come from Google the first time; the pictures stay on the computer.
+
+```powershell
+git clone https://github.com/google/GNM.git "$HOME/gnm"
+git -C "$HOME/gnm" checkout 69a73d4e70c0daacdb2af9e71cc8e52260868781
+py -3.12 -m venv "$HOME/gnm-env"
+& "$HOME/gnm-env/Scripts/pip" install -e "$HOME/gnm[all]"
+& "$HOME/gnm-env/Scripts/python" gnm_shape.py humans/pictures/ada_gnm.npz humans/pictures/ada_front.png humans/pictures/ada_three.png humans/pictures/ada_side.png
+```
+
+Then `pictures = dict(front=..., three=..., side=..., gnm="pictures/ada_gnm.npz")` in the person file. An error about `LLVM-C.dll`: `winget install -e --id LLVM.LLVM`, and set `DRJIT_LIBLLVM_PATH` to that file. Run on Windows only so far.
+
 ## Verification boundary
 
 Offline, hair, clothes and the measuring tools were run on one existing character's Creator exports and compared with the scripts they come from. From a new Creator project, everything up to and including `pose` has run in Unreal 5.9, on one drawn character. Dressing a new character through to the preview still needs an Unreal run. Basis takes about 26 GB of memory: close other editors first. Advanced corrections can require additional landmarks, captures and texture files. On a Mac and on Linux only the tests have run. No character settings, meshes, images or learned models are distributed.

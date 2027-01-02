@@ -582,14 +582,29 @@ def hair(head, room, st, opt, g):
     return X if st.get("cut", 0) > 8 else room.trimmed(X), dict(tri=tri, w=w, thin=thin, lead=lead, area=area)
 
 
+def looped(X):
+    """Which strands turn back on themselves: among straight ones they look like scribble on the forehead."""
+    step = np.diff(X, axis=1)
+    long = np.linalg.norm(step, axis=2)
+    way = step / np.maximum(long, 1e-9)[..., None]
+    turned = np.arccos(np.clip((way[:, 1:] * way[:, :-1]).sum(2), -1, 1)).sum(1)
+    return (turned > np.radians(250)) | (long.sum(1) > 1.5 * np.linalg.norm(X - X[:, :1], axis=2).max(1))
+
+
 def drawn(head, room, st, opt, g):
     """A haircut somebody made by hand, on any head. The file has a few thousand of its strands, in the middling head's own centimetres; each strand here lies between two neighbours of one lock, so that locks stay locks."""
     with np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), opt["style"] + ".npz")) as d:
         K, dyed, lock, many = d["strands"] / 1000., d["dyed"] / 255., d["lock"], d["many"]
+    fine = ~looped(K)
+    K, dyed = K[fine], dyed[fine]
+    left, lock = np.unique(lock[fine], return_inverse=True)
+    many = many[left]
     order = np.argsort(lock, kind="stable")
     K, dyed, lock = K[order], dyed[order], lock[order]
     size = np.bincount(lock)
     first = np.cumsum(size) - size
+    fringe = np.bincount(lock, (K[:, -1, 1] < -7) & (np.abs(K[:, -1, 0]) < 7)) / size > .5
+    many = many * np.where(fringe, 2.2, 1)    # before the skin of a forehead every gap shows
     f, by = K[:, (4, 8, 11, -1)].reshape(len(K), -1), np.empty((len(K), 4), int)
     for a, k in zip(first, size):
         far = ((f[a:a + k, None] - f[None, a:a + k]) ** 2).sum(2)

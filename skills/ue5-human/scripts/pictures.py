@@ -108,8 +108,100 @@ def colours(im, at):
     cv2.fillPoly(mask, [at[list(LIPS)].astype(np.int32)], 1)
     cv2.fillPoly(mask, [at[list(MOUTH)].astype(np.int32)], 0)
     lips = im[cv2.erode(mask, np.ones((3, 3))) > 0]
-    skin = light(np.median(tones, 0))
+    tones = light(tones)    # each turned from blue first to red first
+    bright = tones @ (.21, .72, .07)
+    skin = np.median(tones[bright > .4 * np.percentile(bright, 80)], 0)    # what is far darker than the rest is a fringe or a strand, not skin
     return dict(skin=skin.tolist(), lips=(light(np.median(lips, 0)) if len(lips) > 20 else skin).tolist())
+
+
+def irises(im, at):
+    """How large the coloured part of the eyes is, as a share of the way between the pupils, and its colour in linear light. The finder takes every iris for an ordinary one, and a drawn one may be half as large again.
+    So its edge is looked for: along level lines through the eye, where dark goes over into the white on either side. None where that cannot be told."""
+    grey = cv2.GaussianBlur(im, (0, 0), max(.6, .0012 * np.linalg.norm(at[TOP] - at[CHIN]))).astype(np.float32) @ np.array((.11, .59, .3), np.float32)
+    apart, found, tones = np.linalg.norm(at[468] - at[473]), [], []
+    for k in (468, 473):
+        (x, y), r = at[k], np.linalg.norm(at[k + 1:k + 5] - at[k], axis=1).mean()
+        out = np.arange(.7, 1.9, .04) * r
+        for dy in np.linspace(-.25, .45, 8) * r:
+            row = np.full(len(out), y + dy, np.float32)
+            ends = []
+            for way in (-1, 1):
+                line = cv2.remap(grey, (x + way * out).astype(np.float32)[None], row[None], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)[0]
+                rise = line[4:] - line[:-4]
+                ends.append(out[2 + rise.argmax()] if rise.max() > 14 else np.nan)
+            wide = np.hypot(sum(ends) / 2, dy)
+            if abs(ends[0] - ends[1]) < .35 * r:
+                found.append(wide)
+    if len(found) < 5 or np.subtract(*np.percentile(found, (75, 25))) > .12 * np.median(found):    # lashes or a shadow, not one edge
+        return None
+    size = float(np.median(found))
+    for k in (468, 473):
+        yy, xx = np.mgrid[:im.shape[0], :im.shape[1]]
+        far = np.hypot(xx - at[k][0], yy - at[k][1]) / size
+        tones.append(im[(far > .45) & (far < .75) & (yy > at[k][1]) & (yy < at[k][1] + .6 * size)].reshape(-1, 3))
+    return dict(size=size / float(apart), colour=light(np.median(np.concatenate(tones), 0)).tolist())
+
+
+def liner(im, at):
+    """The line drawn along the upper lids, with its wing: for either eye its upper and its lower edge, from the inner corner outwards. None if there is none: lashes and shadow are dark on everybody, but not nearly black all along.
+    It is measured across the lid, place by place, and evened: a strand of hair that crosses it, or the fold over it, is no part of it."""
+    tall = np.linalg.norm(at[TOP] - at[CHIN])
+    fine = cv2.GaussianBlur(im, (0, 0), max(.5, .0012 * tall))
+    grey = light(fine) @ np.array((.2126, .7152, .0722))
+    cheeks = [im[int(y), int(x)] for x, y in at[[50, 280, 205, 425]] if 0 <= x < im.shape[1] and 0 <= y < im.shape[0]]    # part of a face may lie outside
+    if not cheeks:
+        return None
+    skin = float(light(np.median(cheeks, 0)) @ np.array((.2126, .7152, .0722)))
+    grey = grey / max(skin, 1e-3)
+    dark = grey < .16
+    out = []
+    for lid in ((133, 173, 157, 158, 159, 160, 161, 246, 33), (362, 398, 384, 385, 386, 387, 388, 466, 263)):    # from the nose outwards
+        q = at[list(lid)]
+        way, wide = np.sign(q[-1, 0] - q[0, 0]), abs(q[-1, 0] - q[0, 0])
+        step = max(1., .012 * wide)
+        x = np.arange(.12 * wide, .84 * wide, step)    # the finder's outer corner is that of the eye, and a wing leaves it before
+        edge = np.interp(x, np.abs(q[:, 0] - q[0, 0]), q[:, 1])
+
+        def run(x0, y0, near):
+            """The dark stretch of a column nearest to a height: its upper and lower end."""
+            c = dark[:, int(np.clip(round(q[0, 0] + way * x0), 0, im.shape[1] - 1))]
+            lo, hi = int(max(0, y0 - .10 * tall)), int(min(len(c), y0 + .05 * tall))
+            d = np.diff(np.r_[0, c[lo:hi].astype(int), 0])
+            runs = [(lo + a, lo + b) for a, b in zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0])]
+            runs = [r for r in runs if r[0] - near < y0 < r[1] + near]
+            return min(runs, key=lambda r: abs((r[0] + r[1]) / 2 - y0)) if runs else None
+        got = [run(a, b, .012 * tall) for a, b in zip(x, edge)]
+        ok = np.array([g is not None for g in got])
+        if ok[len(ok) // 4:].mean() < .85:
+            continue
+        thick = np.array([b - g[0] if g else 0. for g, b in zip(got, edge)])
+        thick = np.array([np.percentile(thick[max(0, i - 13):i + 14], 40) for i in range(len(thick))])    # a strand makes it thicker, never thinner
+        thick = np.clip(np.convolve(np.pad(thick, 6, mode="edge"), np.ones(13) / 13, "valid"), 0, .035 * tall)
+        if np.median(thick[len(thick) // 3:]) < .006 * tall:
+            continue
+        top, low = np.stack([x, edge - thick], 1), np.stack([x, edge + .004 * tall], 1)
+        # the wing: the darkest straight way on from there, for as long as it is dark
+        start = np.array((x[-1], edge[-1] - thick[-1] / 2))
+        far, ways = np.arange(0, .45 * wide, 1.), []
+        for turn in np.radians(np.arange(-40, 56, 3)):    # up to down
+            p = start[:, None] + np.array((1, np.tan(turn)))[:, None] * far
+            on = grey[np.clip(np.round(p[1]), 0, len(im) - 1).astype(int), np.clip(np.round(q[0, 0] + way * p[0]), 0, im.shape[1] - 1).astype(int)]
+            ways.append((float(on[far < .3 * wide].mean()), float(far[-1] if (on < .16).all() else far[(on < .16).argmin()]), float(turn)))
+        best = min(ways)[1:]
+        out.append((q[0, 0], way, wide, top, low, start, thick[-1], best))
+    if len(out) < 2:
+        return None
+    long = min(best[0] / wide for _, _, wide, _, _, _, _, best in out)    # both alike: behind one of them there may be hair
+    turn = np.mean([best[1] for *_, best in out])
+    done = []
+    for x0, way, wide, top, low, start, thick, _ in out:
+        t = np.linspace(0, 1, 14)[1:, None]
+        middle = start + np.array((1, np.tan(turn))) * long * wide * t
+        half = np.array((0, .5)) * thick * (1 - t) ** .8
+        if long > .06:
+            top, low = np.concatenate([top, middle - half]), np.concatenate([low, middle + half])
+        done.append([np.stack([x0 + way * e[:, 0], e[:, 1]], 1).round(2).tolist() for e in (top, low)])
+    return done
 
 
 def side_line(im, name):
@@ -171,6 +263,8 @@ def read(model, to, given):
         if name == "front" and abs(yaw) > 25:
             stop(f"the front picture looks {abs(yaw):.0f} degrees aside. Give one that looks into the camera as front, and this one as three")
         out[name] = dict(size=(w, h), points=at.round(2).tolist(), flip=flip, **colours(im[:, ::-1] if flip else im, at))
+        if name == "front":
+            out[name].update(iris=irises(im, at), liner=liner(im, at))
         print("PICTURE", f"{name}: the face is found, {tall:.0f} pixels tall, turned about {yaw:+.0f} degrees")
     with open(to, "w", encoding="utf-8") as f:
         json.dump(out, f)

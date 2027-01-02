@@ -37,7 +37,7 @@ TROUSERS = dict(
     worn_jeans=("pants02/clothes/mindfront_female_trousers_1", "twill", .03, .02),
     # skirts, which skirts.py makes round the person: nobody's model
     pencil_skirt=("made/skirts/pencil", "twill", 0, .02), straight_skirt=("made/skirts/straight", "denim", 0, .02), skater_skirt=("made/skirts/skater", "twill", 0, .012), midi_skirt=("made/skirts/midi", "pique", 0, .015),
-    ruffled_skirt=("made/skirts/ruffled", "pique", 0, .008), tiered_skirt=("made/skirts/tiered", "pique", 0, .008),
+    ruffled_skirt=("made/skirts/ruffled", "pique", 0, .008), tiered_skirt=("made/skirts/tiered", "pique", 0, .008), frilled_skirt=("made/skirts/frilled", "pique", 0, .008),
 )
 SHOES = dict(
     ankle_boots="shoes01/clothes/toigo_ankle_boots_male", ankle_boots_slim="shoes01/clothes/toigo_ankle_boots_female", flats="shoes01/clothes/toigo_flats", ballet_flats="shoes01/clothes/toigo_ballet_flats",
@@ -86,13 +86,14 @@ TALLEST = 30    # over the crown: no band lies on more
 SKINS = [f"{age}_{race}_{sex}" for age in ("young", "middleage", "old") for race in ("african", "asian", "caucasian") for sex in ("female", "male")]
 FEATURES = ("nose_width", "nose_length", "nose_bridge", "mouth_width", "lips", "jaw_width", "chin", "cheekbones", "cheeks", "brow", "eye_size", "ears")    # millimetres: more is wider, longer, further out or fuller
 MOST_MM = 8
-IS_FACE = dict(seed=3, own=.35, uneven=.3, like_body=.6, apart=.0317, **dict.fromkeys(FEATURES, 1.5))
+HEADS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "heads")    # faces that are ready: mars.npz is head="mars"
+IS_FACE = dict(head="mars", seed=3, own=.35, uneven=.3, like_body=.6, apart=.0317, **dict.fromkeys(FEATURES, 1.5))
 FACE = dict(seed=None, own=.35, uneven=.3, like_body=.6)
 IS_MARKS = dict(turn=(0., 0., 0.), eyes=((432., 377.), (597., 377.)), hairy=RULE, waste=RULE)
 MARKS = dict(turn=(0, 0, 0), eyes=None)
 IS_EYES = EYES_ARE = dict(colour=(.055, .026, .012), white=.66)
 SKIN_TONE = dict(light=1., red=0., pores=1., freckles=0., lines=1., even=.7, life=1., makeup=1.)    # what may be done to the skin that was copied, 0 to 2: 1 as it is. red: -1 to 1. even: how much painted-in light is taken out. life: blood, blotches, veins, moles and gloss, as much as the skin lacks of them. makeup: how much of the lips' and the cheeks' colour in their pictures they get
-PICTURES = ("front", "three", "side", "body", "body_side")    # what they are to look like: the face from the front, half turned and from the side; all of them from the front and from the side
+PICTURES = ("front", "three", "side", "body", "body_side", "gnm")    # what they are to look like: the face from the front, half turned and from the side; all of them from the front and from the side; and the shape that fitting/gnm_shape.py made of the first three
 
 
 class Wrong(SystemExit):
@@ -196,13 +197,23 @@ def opened(path, said):
     face = said.pop("face")
     if "front" in pictures and isinstance(face, dict) and {"seed", "own", "like_body", "uneven"} & set(face):
         raise Wrong("face: seed, own, like_body and uneven make up a face, but this one comes from pictures. Leave them out; the lengths in millimetres still work")
-    face = filled(face, IS_FACE, dict(FACE, apart=.0322 if man else .0312, **(dict(seed=1) if "front" in pictures else {})), "face")
+    if isinstance(face, dict) and "head" in face:
+        ready = sorted(f[:-4] for f in os.listdir(HEADS) if f.endswith(".npz"))
+        if face["head"] not in ready:
+            raise Wrong(f"face: head = {face['head']!r} is not one of the ready ones. Choose from: {', '.join(ready)}")
+        if "front" in pictures:
+            raise Wrong("face: head is a finished face, and pictures give one too: keep one of them")
+        if {"seed", "own", "like_body", "uneven", "apart"} & set(face):
+            raise Wrong("face: seed, own, like_body, uneven and apart make up a face, but head is a finished one. Leave them out; the lengths in millimetres still work")
+    face = filled(face, IS_FACE, dict(FACE, apart=.0322 if man else .0312, **(dict(seed=1) if "front" in pictures or isinstance(face, dict) and "head" in face else {})), "face")
     between("face", {k: face[k] for k in ("own", "uneven", "like_body")})
     between("face", {k: v for k, v in face.items() if k in FEATURES}, -MOST_MM, MOST_MM)
     between("face", dict(apart=face["apart"]), .027, .037)
     if face["seed"] < 0:
         raise Wrong(f"face: seed = {face['seed']} has to be 0 or more")
-    eyes = filled(said.pop("eyes", {}), IS_EYES, EYES_ARE, "eyes")
+    eyes = said.pop("eyes", {})
+    seen = "front" in pictures and isinstance(eyes, dict) and "colour" not in eyes    # then it is read off the picture
+    eyes = dict(filled(eyes, IS_EYES, EYES_ARE, "eyes"), seen=seen)
     between("eyes", dict(white=eyes["white"], **{f"colour[{i}]": c for i, c in enumerate(eyes["colour"])}))
     tone = filled(said.pop("complexion", {}), SKIN_TONE, SKIN_TONE, "complexion")
     between("complexion", tone, 0, 2, ("red",))
@@ -216,6 +227,7 @@ def opened(path, said):
         import hair as styles
         if style not in styles.UNDER:
             raise Wrong(f"accessories: {style} does not go under the {hats[0]}. Under it go {', '.join(styles.UNDER)}, or no hair")
+    on_top(said, accessories, style)
     marks = said.pop("marks", None)
     if marks is not None:
         marks = filled(marks, IS_MARKS, MARKS, "marks")
@@ -256,17 +268,32 @@ def trimmed(out, hair):
             raise Wrong(f"bows: {b!r} is no place for one. Choose from: {', '.join(BOWS)}")
         if b != "hair" and not skirt:
             raise Wrong(f"bows: the {b} one is tied at a skirt's waist, and they wear none")
-    ruffled = skirt and out["trousers"].endswith(("ruffled", "tiered"))
+    ruffled = skirt and out["trousers"].endswith(("ruffled", "tiered", "frilled"))
     if out.get("lace") and not ruffled and "socks" not in out:
-        raise Wrong("lace goes on a ruffled_skirt or tiered_skirt, or on socks: they wear neither")
+        raise Wrong("lace goes on a ruffled_skirt, tiered_skirt or frilled_skirt, or on socks: they wear neither")
     if "hair" in out.get("bows", ()) and not (hair.get("hair") if isinstance(hair, dict) else None):
         raise Wrong("bows: one in the hair needs hair")
     return out
 
 
+def on_top(said, accessories, style):
+    """Pieces that lie on hair: whether there is some, and nothing else in their place."""
+    on = [a for a in accessories if wardrobe()[a]["where"] == "hair"]
+    if not on:
+        return
+    if not style:
+        raise Wrong(f"accessories: the {on[0]} lies on hair, and they have none")
+    hats = [a for a in accessories if wardrobe()[a]["where"] == "skull"]
+    if hats:
+        raise Wrong(f"accessories: {hats[0]} and {on[0]} do not go on one head: leave one out")
+    if said.get("headdress") and "lace_headdress" in on:
+        raise Wrong("headdress = True and the accessory lace_headdress are both a headdress: leave one out")
+
+
 def on_epics_hair(out, style, accessories):
     """Whether what goes on the head has something to lie on, and room."""
-    bow, band = "hair" in out.get("bows", ()), out.get("headdress")
+    on_top(out, accessories, style)
+    bow, band = "hair" in out.get("bows", ()) or "side_bows" in accessories, out.get("headdress") or "lace_headdress" in accessories
     if bow and style not in STANDS:
         raise Wrong(f"bows: {style} is too short to tie one in. Choose from: {', '.join(STANDS)}")
     if band and max(STANDS.get(style, (0,))[:4]) > TALLEST:
@@ -285,8 +312,8 @@ def shown(path, given):
     for k in given:
         if k not in PICTURES:
             raise Wrong(f"pictures does not know {k}. It knows: {', '.join(PICTURES)}")
-    if {"three", "side"} & set(given) and "front" not in given:
-        raise Wrong("pictures: three and side only help beside a front")
+    if {"three", "side", "gnm"} & set(given) and "front" not in given:
+        raise Wrong("pictures: three, side and gnm only help beside a front")
     if "body_side" in given and "body" not in given:
         raise Wrong("pictures: body_side only helps beside body")
     out = {k: os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), v)).replace("\\", "/") for k, v in given.items()}
@@ -325,6 +352,8 @@ def metahuman(path, said):
     if not TALL[0] <= body["height"] <= TALL[1]:
         raise Wrong(f"body: height = {body['height']} has to be in centimetres, {TALL[0]} to {TALL[1]}")
     pictures = shown(path, said.pop("pictures", None))
+    if "gnm" in pictures:
+        raise Wrong("pictures: gnm is for the open route. A MetaHuman's face is moved by Epic's own controls, which do not reach such a shape")
     inside, known = {}, looks()
     for k in ("face", "skin", "eyes"):
         inside[k] = said.pop(k, {})
@@ -409,7 +438,7 @@ def swinging(hair):
 
 def covered(out, accessories):
     """Whether something lies on their hair: it would stay where it is while the hair swings through it."""
-    return bool(out.get("headdress")) or "hair" in out.get("bows", ()) or any(wardrobe()[a]["where"] == "skull" for a in accessories)
+    return bool(out.get("headdress")) or "hair" in out.get("bows", ()) or any(wardrobe()[a]["where"] in ("skull", "hair") for a in accessories)
 
 
 def worn_too(names, hair):

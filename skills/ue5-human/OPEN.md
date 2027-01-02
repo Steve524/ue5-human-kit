@@ -24,7 +24,7 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
    - `socks = .20` and `socks_colour`: how high they reach, in metres. Here they are painted on, like the underwear, so no shoe lets them through; a MetaHuman's are a layer of their own. With `lace = True` they end in a ruffle; `sock_ruffles = 3` makes it three layers under a plain cuff.
    - `accessories = ["round_glasses", "cap"]`: glasses, a hat and a bag, the same as a MetaHuman's: `WARDROBE` in `scripts/engine/accessories.py` has the names. Each is a layer of its own. A hat presses the hair under it down; curls, an afro and the shag are refused, for they would come through.
    - `bows = ("back", "front", "hair")`, any of them: the first two are tied at a skirt's waist, the last sits at the back of the head.
-   - `headdress = True`: a band from ear to ear with lace that stands up from it.
+   - `headdress = True`: a band from ear to ear with lace that stands up from it. The accessories `lace_headdress` and `side_bows` are finer ones.
 
 7. **Look, change, look again: `human.py look <who>`.** On Windows; elsewhere go on to `check`. It builds only what changed and writes `look_face.png` (front, three-quarter, profile) and `look_figure.png` (four sides) with Blood Render. Settle face, hair, colours and clothes here, where a picture takes seconds and not the minutes of Unreal. The light is a studio's, a little warmer than Unreal's; clear glass is not drawn, and metal looks dull. Nothing moves here either: hair that swings and clothes in motion are for the clips.
 
@@ -43,7 +43,7 @@ pictures = dict(front="pictures/ada_front.png", three="pictures/ada_three.png", 
 
 | Picture | What it gives | What it has to be |
 |---|---|---|
-| `front` | the face, the colour of skin and lips | looking into the camera, mouth closed, even light, 250 pixels or more from forehead to chin |
+| `front` | the face, how far the eyes are open, the colour of skin, lips and eyes, the size of the irises, and a line drawn along the upper lids | looking into the camera, mouth closed, even light, 250 pixels or more from forehead to chin |
 | `three` | cheeks and nose in depth | about 45 degrees aside, either way |
 | `side` | the profile | exactly from the side, on a plain ground, nothing before the face |
 | `body` | weight and the girth of chest, waist, hips, thighs and calves | whole, from the front, plain ground, legs apart, arms held off, tight clothes: loose ones count as body |
@@ -52,9 +52,20 @@ pictures = dict(front="pictures/ada_front.png", three="pictures/ada_three.png", 
 `front` alone is enough, and so is `body` alone. Each more picture brings the face nearer. One picture shows one view: cut a wide sheet apart. The first time, `check` fetches MediaPipe, which finds the face (about 300 MB); the pictures never leave the computer.
 
 - Leave out `seed`, `own`, `like_body` and `uneven`. The lengths in millimetres still work, on top of the pictures: `ears=2`.
-- Choose `skin`, `hair` and the colour of the `eyes` yourself, by the pictures. `complexion = dict(makeup=0)` leaves out the colour of lips, cheeks and lids.
+- Choose `skin` and `hair` yourself, by the pictures. The eyes take their colour from the front picture; `eyes = dict(colour=...)` overrules it. `complexion = dict(makeup=0)` leaves out the colour of lips, cheeks and lids and the line along them. For a drawn face `complexion = dict(freckles=0, pores=.4, life=.4)` keeps the skin as clean as the drawing; `life=0` takes the blotches off the body too.
+- The size and colour of the irises and the line along the lids are for open people only: a MetaHuman's eyes and make-up are Epic's own, set by `eyes` and `skin`.
 - `check` ends with `likeness` and writes `<who>_beside.jpg`: the picture, the head still bald, and both over one another with the points found on each. `import` does the same in Unreal, with hair and light, as `unreal_beside.jpg`. **Look at both:** the number knows the features, not the ears, the hair or the skin.
+- Still not near enough? [GNM](https://github.com/google/GNM), Google's model of heads, knows more about the depth of a face. `fitting/gnm_shape.py` makes a file of the same pictures; name it beside them, `gnm="pictures/ada_gnm.npz"`, and it corrects nose, cheeks, chin and skull, while lids and lips stay as the kit found them. On the one head where the finished shape is known, half of the face then lay within 2.9 mm of it and not 3.9. It needs a Python of its own: [how to set it up](fitting/README.md#a-head-from-googles-gnm). Not for MetaHumans, whose faces only move as Epic's controls let them.
 - Not from pictures: ears, hair, how tall they are and how long their limbs are. Everybody stands on the mannequin's bones.
+
+## A finished face
+
+`face = dict(head="mars")` gives them a face that is ready: its own shape, painted make-up and eyes, with the kit's 53 expressions, hair, body and clothes. For Mars as they really are, with body, clothes and hair, run `human.py import mars` instead.
+
+- `skin` still names one of MakeHuman's, for the body. Leave out `seed`, `own`, `like_body`, `uneven`, `apart` and pictures. The lengths in millimetres still work.
+- `eyes` has no say in the colour of the irises: they are painted. With painted brows, `hair` says `brows=None`.
+- `import` also writes `unreal_like.png`, a portrait from straight before the face.
+- Only for open people: a MetaHuman's face is Epic's own. What a head file holds is in `scripts/engine/heads/README.md`.
 
 ## The face in Unreal
 

@@ -21,7 +21,7 @@ The [open route](skills/ue5-human/OPEN.md) needs no Epic account: a free head wi
 
 ## Design a character with drawings
 
-For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to match a real person or guide an original design. The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. On both routes the kit then [shapes the face and body to the drawings by itself](skills/ue5-human/OPEN.md#make-them-look-like-pictures) and shows you both side by side. Skin tone comes from the picture too; eyes and hair are still chosen by eye.
+For drawings, install [ue5-portrait](skills/ue5-portrait/SKILL.md) separately by copying its folder into your agent's skills folder. Try `$ue5-portrait invent a retired ferry captain in a yellow raincoat`. You can also supply photos to match a real person or guide an original design. The [sheet checker](skills/ue5-portrait/CHECK.md) is read-only. On both routes the kit then [shapes the face and body to the drawings by itself](skills/ue5-human/OPEN.md#make-them-look-like-pictures) and shows you both side by side. Skin tone comes from the picture too, and on the open route the eyes and a line along the lids; hair is still chosen by eye.
 
 ![Two people made from pictures: the picture, ours in Unreal, and both over one another](docs/like_pictures.jpg)
 ![Two MetaHumans made from pictures: the picture, ours, the body before and after its outline is followed, dressed, and moving](docs/meta_like_pictures.jpg)
@@ -71,11 +71,24 @@ Three programs of our own do the work that Blender and Unreal's renderer did bef
 ![Five people in skirts](docs/skirts.jpg)
 ![A MetaHuman with headdress, bows, and frilled socks](docs/meta_trims.jpg)
 
-Six skirts, cut round whoever wears them, for both routes, with lace, bows, socks and a lace headdress.
+Seven skirts, cut round whoever wears them, for both routes, with lace, bows, socks and a lace headdress.
 
 ![A layered haircut with dyed ends, a puff-sleeved blouse, ruffled socks and lace-up boots, from the front and the back, and the same clothes on a MetaHuman](docs/drawn_clothes.jpg)
 
-Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots and, on the open route, a layered haircut with dyed ends.
+Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots, a lace headdress, satin bows, a frilled skirt, ruffled socks, the lace itself and, on the open route, a layered haircut with dyed ends.
+
+## Mars, a finished character
+
+![Mars in Unreal Engine 5: portrait, front and back](docs/mars.jpg)
+![Mars walking, running and smiling in Unreal](docs/mars.gif)
+
+Mars is not made from the kit's parts: this is a whole character, sculpted by hand, with a body, clothes and 437,645 hairs of their own. One command brings them into your project, with the mannequin's walk, run, jump and idle on them and 53 expressions in the face:
+
+```sh
+python human.py import mars
+```
+
+Needs Unreal 5.9 or newer. Close up Mars has a million triangles, with lighter levels further off: for pictures and a leading part, not for a crowd. Mars's headdress, bows, blouse, skirt, socks and boots are also in the wardrobe, in a lighter cut that goes on anybody.
 
 ## The commands
 

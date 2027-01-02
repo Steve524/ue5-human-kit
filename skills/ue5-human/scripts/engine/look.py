@@ -76,7 +76,7 @@ def cut(p, u, seen, n):
     q = np.array(small, np.float32) / n
     w = np.concatenate([1 - q.sum(-1, keepdims=True), q], -1)    # small triangle, corner, share of each corner of the large one
     p, u = np.einsum("skc,tcd->tskd", w, p).reshape(-1, 3, 3), np.einsum("skc,tcd->tskd", w, u).reshape(-1, 3, 2)
-    there = at(u.mean(1), seen) > .45
+    there = at(u.mean(1) % 1, seen) > .45
     return p[there], u[there]
 
 
@@ -150,7 +150,12 @@ def gear(parts):
             maps, tint = s.get("maps") or {}, np.array(s["colour"][:3])
             keep(f"gear{n}_c", to_srgb(to_light(picture(maps["colour"])[..., :3]) * tint) if "colour" in maps else flat(to_srgb(tint)))
             keep(f"gear{n}_n", picture(maps["normal"]) if "normal" in maps else flat((.5, .5, 1)))
-            parts.add(p[slot == i], u[slot == i], GEAR + n)
+            q, v = p[slot == i], u[slot == i]
+            if s["kind"] == "lace":    # its picture goes on and on along the cloth, and Blood Render's pictures end at their edges
+                seen = picture(maps["colour"])[..., 3]
+                q, v = cut(q, v, seen, 6)
+                v = v - np.floor(v.mean(1, keepdims=True))
+            parts.add(q, v, GEAR + n)
             n += 1
 
 

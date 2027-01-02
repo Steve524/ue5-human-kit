@@ -116,6 +116,97 @@ def test_the_reader_finds_the_nose_and_the_person():
     assert side == -1 and abs(line[:, 0].min() - 124) < 12
 
 
+def test_a_fringe_is_not_taken_for_skin():
+    pytest.importorskip("cv2")
+    import pictures
+    skin, hair = (144, 156, 223), (36, 35, 47)    # blue first
+    im, at = np.full((600, 600, 3), skin, np.uint8), np.zeros((478, 2))
+    at[pictures.TOP], at[pictures.CHIN] = (300, 100), (300, 500)
+    for i, k in enumerate(pictures.BARE):
+        at[k] = 60 + 120 * (i % 5), 150 + 100 * (i // 5)
+    want = pictures.colours(im, at)["skin"]
+    for k in pictures.BARE[-6:-1]:    # over the forehead
+        x, y = at[k].astype(int)
+        im[y - 20:y + 21, x - 20:x + 21] = hair
+    for k in pictures.BARE[2:6]:    # a cheek in shade is still skin, and is not what the fringe tips it to
+        x, y = at[k].astype(int)
+        im[y - 20:y + 21, x - 20:x + 21] = (118, 128, 183)
+    assert np.allclose(pictures.colours(im, at)["skin"], want, atol=.02)
+
+
+def eyed(line, iris=1.):
+    """A drawn pair of eyes, blue first, and the finder's points for it. line: how thick the line along the upper lids is, in pixels."""
+    cv2 = pytest.importorskip("cv2")
+    import pictures
+    im, at = np.full((600, 600, 3), (150, 170, 225), np.uint8), np.full((478, 2), 300.)
+    at[pictures.TOP], at[pictures.CHIN] = (300, 60), (300, 560)
+    at[[50, 280, 205, 425]] = (200, 400), (400, 400), (210, 420), (390, 420)
+    for way, x, middle, lid in ((-1, 180, 468, (133, 173, 157, 158, 159, 160, 161, 246, 33)), (1, 420, 473, (362, 398, 384, 385, 386, 387, 388, 466, 263))):
+        t = np.linspace(-1, 1, 9)
+        edge = np.stack([x + way * t * 50, 300 - 26 * np.cos(t * np.pi / 2)], 1)
+        low = np.stack([x + way * t[::-1] * 50, 300 + 18 * np.cos(t * np.pi / 2)], 1)
+        cv2.fillPoly(im, [np.concatenate([edge, low]).astype(np.int32)], (235, 235, 235))
+        r = int(24 * iris)
+        inside = np.zeros(im.shape[:2], np.uint8)
+        cv2.fillPoly(inside, [np.concatenate([edge, low]).astype(np.int32)], 1)
+        disc = cv2.circle(np.zeros_like(inside), (x, 300), r, 1, -1) & inside
+        im[disc > 0] = (60, 110, 90)
+        if line:
+            cv2.fillPoly(im, [np.concatenate([edge, edge[::-1] - (0, line)]).astype(np.int32)], (12, 10, 12))
+            end = edge[-1] - (way * 12, 8 + line / 2)
+            cv2.line(im, tuple(end.astype(int).tolist()), (int(end[0] + way * 34), int(end[1] + 4)), (12, 10, 12), max(2, line // 2))
+        at[list(lid)], at[middle] = edge, (x, 300)
+        at[middle + 1:middle + 5] = np.array((x, 300)) + 23 * np.array(((1, 0), (0, 1), (-1, 0), (0, -1)))
+    return pictures, im, at
+
+
+def test_a_line_drawn_along_the_lids_is_measured():
+    pictures, im, at = eyed(line=12)
+    im[230:290, 172:182] = (30, 25, 30)    # a strand of hair across one of them
+    found = pictures.liner(im, at)
+    assert found and len(found) == 2
+    for top, low in found:
+        thick = np.array(low)[10:45, 1] - np.array(top)[10:45, 1]
+        assert 9 < np.median(thick) < 18 and thick.max() < 22
+
+
+def test_bare_lids_have_no_line():
+    pictures, im, at = eyed(line=0)
+    assert pictures.liner(im, at) is None
+    pictures, im, at = eyed(line=2)    # lashes
+    assert pictures.liner(im, at) is None
+
+
+@pytest.mark.parametrize("iris", (1., 1.25))
+def test_an_iris_is_as_large_as_it_is_drawn(iris):
+    pictures, im, at = eyed(line=0, iris=iris)
+    got = pictures.irises(im, at)
+    assert abs(got["size"] - 24 * iris / 240) < .008
+    assert got["colour"][1] > got["colour"][0]    # green stays green
+
+
+def test_eyes_take_the_pictures_colour_unless_told(tmp_path):
+    _, spec = person.load(written(tmp_path, 'pictures = dict(front="a.png")\n', "a.png"))
+    assert spec["eyes"]["seen"]
+    _, spec = person.load(written(tmp_path, 'pictures = dict(front="a.png")\neyes = dict(colour=(.1, .1, .1))\n', "a.png"))
+    assert not spec["eyes"]["seen"]
+    assert not person.load(written(tmp_path, "face = dict(seed=2)\n"))[1]["eyes"]["seen"]
+
+
+def test_gnms_shape_goes_with_a_front_picture_on_the_open_route(tmp_path):
+    _, spec = person.load(written(tmp_path, 'pictures = dict(front="a.png", gnm="a.npz")\n', "a.png", "a.npz"))
+    assert spec["pictures"]["gnm"].endswith("a.npz")
+    with pytest.raises(person.Wrong, match="front"):
+        person.load(written(tmp_path, 'pictures = dict(body="a.png", gnm="a.npz")\nface = dict(seed=1)\n', "a.png", "a.npz"))
+
+
+def test_every_point_of_the_kits_head_has_a_place_on_gnms():
+    np = pytest.importorskip("numpy")
+    with np.load(os.path.join(os.path.dirname(person.HEADS), "..", "..", "fitting", "gnm_places.npz")) as d:
+        assert d["at"].shape == d["share"].shape == (11248, 3) and len(d["near"]) == 11248
+        assert np.allclose(d["share"].sum(1), 1, atol=.01) and d["near"].mean() > .6
+
+
 def test_a_busy_ground_is_refused():
     pytest.importorskip("cv2")
     import pictures
