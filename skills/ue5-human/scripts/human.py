@@ -1136,6 +1136,8 @@ def photographed(have, who, made, log):
 
 def look(o):
     """What an open person looks like, before Unreal has seen them."""
+    if is_ready(o.who):
+        stop(f"{READY[o.who]['name']} is finished, and {READY[o.who]['name']}'s pictures come from Unreal: `human.py import {o.who}`")
     have, path = settings(), read_person(o.who)
     if is_meta(path):
         stop(f"{o.who} is a MetaHuman, whose skin and hair are only in Unreal: `human.py import {o.who}` takes their pictures there")
@@ -1320,7 +1322,9 @@ def bring_made(o, have, out, kind, ready=None):
     files = ready[1] if ready else [f[len("/Game/"):] + ".uasset" for f in load(os.path.join(out, o.who + "_unreal.json"))["files"]]
     every = load(ledger) if os.path.exists(ledger) else {}
     was, content = every.get(have["project"], {}), os.path.join(root, "Content")
-    env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who}
+    env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who, **(dict(HUMAN_READY="1") if ready else {})}
+    moves_at = os.path.join(content, "Humans", o.who, "Anims")
+    had = set(glob.glob(os.path.join(glob.escape(moves_at), "*")))
     with contextlib.nullcontext() if ready else workshop(have, kind):
         source = ready[0] if ready else os.path.join(WORKSHOP, "Content")
         moves, kept, changed = plan(files, source, content, was, o.who)
@@ -1340,6 +1344,8 @@ def bring_made(o, have, out, kind, ready=None):
                 print("carrying the mannequin's animations over")
                 unreal(have, have["project"], "ready.py", os.path.join(HUMANS, "logs", o.who + "_ready.log"), f"HUMAN {o.who} ready", env, plugins=(*plugins, "IKRig"))
     except BaseException:
+        for f in set(glob.glob(os.path.join(glob.escape(moves_at), "*"))) - had if ready else ():
+            os.remove(f)
         undo()
         print("your project is as it was")
         raise
@@ -1425,7 +1431,7 @@ def say(o):
     print("speaking, in Unreal")
     plugins, _ = lacks(have, kind)
     mannequin(have, os.path.join(os.path.dirname(have["project"]), "Content"))
-    unreal(have, have["project"], "meta_picture.py", log("says"), f"HUMAN pictures of {o.who} done", {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who, "HUMAN_BLUEPRINT": f"/Game/Humans/{o.who}/BP_{o.who}", "HUMAN_SAYS": name}, draws=True, plugins=plugins)
+    unreal(have, have["project"], "meta_picture.py", log("says"), f"HUMAN pictures of {o.who} done", {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who, "HUMAN_BLUEPRINT": f"/Game/Humans/{o.who}/BP_{o.who}", "HUMAN_SAYS": name, **({} if path else dict(HUMAN_READY="1"))}, draws=True, plugins=plugins)
     run([sys.executable, "-X", "utf8", os.path.join(HERE, "video.py"), "--blender", have["blender"], "--film", out, "--shots", "says/film.json", "--to", says], log("says_film"))
     print(f"In the editor, in /Game/Humans/{o.who}: the sound S_{o.who}_{name}, and A_{o.who}_{name}, an animation for the part {'Face' if kind == 'metahuman' else 'Body'} of BP_{o.who}. Play both at once")
     print(*sorted(glob.glob(os.path.join(says, f"*_{name}.mp4"))), sep="\n")

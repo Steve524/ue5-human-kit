@@ -1,6 +1,6 @@
-"""Lets a finished person move: the mannequin's own animations, carried over to their skeleton. Run by `human.py import` in the user's project, for somebody with a body of their own (people/open/mars.py).
+"""Lets a finished person move: the mannequin's own animations, carried over to their skeleton. Run by `human.py import` in the user's project, for somebody with a body of their own.
 
-HUMAN_WHO. Takes what lies in Characters/Mannequins/Anims/Unarmed and writes /Game/Humans/<who>/Anims/<the same name>, and there RTG_<who>, Unreal's retargeter:
+HUMAN_WHO. Takes what lies in Characters/Mannequins/Anims/Unarmed and writes /Game/Humans/<who>/Anims/<the same name>, and there RTG_<who>, Unreal's retargeter. What is there already stays as it is: somebody may have worked on it.
 right-click any other animation of the mannequin, Retarget Animations, and choose it.
 """
 import os
@@ -37,13 +37,16 @@ def main():
         for x in (a, b, how):
             lib.save_loaded_asset(x)
     moves = [d for d in registry.get_assets_by_path(f"{MANNEQUIN}/Anims/Unarmed", True) if str(d.asset_class_path.asset_name) == "AnimSequence"]
+    new = [d for d in moves if not lib.does_asset_exist(f"{HOME}/Anims/{d.asset_name}")]
+    if moves and not new:
+        return unreal.log(f"HUMAN {WHO} moves as before: {len(moves)} animations")
     do = unreal.IKRetargetBatchOperationInputs()
-    do.set_editor_properties(dict(assets_to_retarget=need(moves, "the mannequin in this project has no animations"), source_mesh=theirs, target_mesh=ours, ik_retarget_asset=how, target_path=HOME + "/Anims",
-                                  include_referenced_assets=False, overwrite_existing_files=True))
+    do.set_editor_properties(dict(assets_to_retarget=need(new, "the mannequin in this project has no animations"), source_mesh=theirs, target_mesh=ours, ik_retarget_asset=how, target_path=HOME + "/Anims",
+                                  include_referenced_assets=False, overwrite_existing_files=False))
     made = [x.get_asset() for x in unreal.IKRetargetBatchOperation.run_batch_retarget(do)]
     for x in made:
         lib.save_loaded_asset(x)
-    need(len(made) >= len(moves), f"only {len(made)} of {len(moves)} animations came over")
+    need(len(made) >= len(new), f"only {len(made)} of {len(new)} animations came over")
     unreal.log(f"HUMAN {WHO} moves: {len(made)} animations, {sorted(x.get_name() for x in made)[:30]}")
 
 

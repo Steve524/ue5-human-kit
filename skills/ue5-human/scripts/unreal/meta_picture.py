@@ -4,6 +4,7 @@ In play, because outside it the editor lets a MetaHuman's head part from the nec
 of the person's time, however long the computer needs for it, and a clip is a whole turn of its animation: it loops.
 
 HUMAN_WHO, HUMAN_FROM (their folder) and HUMAN_BLUEPRINT (/Game/.../BP_who). HUMAN_ONLY may name some of: stills, walk, run, turn, face (up close: it blinks, looks aside, smiles and speaks).
+HUMAN_READY: somebody finished, who has moves of their own and is seen in the light they were made in.
 HUMAN_SAYS names a speech, says/<name>.json and .wav in their folder: then it is brought into the project by speech.py, which saves it there, and filmed, and nothing else is.
 Writes <HUMAN_FROM>/unreal_<view>.png, <HUMAN_FROM>/frames/<clip>_<view>_0000.png and on, and film.json, which video.py reads.
 But for a speech nothing is saved to the project: the level and the floor's material are new ones that are never kept.
@@ -27,7 +28,7 @@ if SAYS:
 ANIMS = "/Game/Characters/Mannequins/Anims/Unarmed/"
 IDLE = "MM_Idle"
 OWN = f"/Game/Humans/{WHO}/Anims/"    # somebody finished has the mannequin's moves on a skeleton of their own: see ready.py
-READY = unreal.EditorAssetLibrary.does_asset_exist(OWN + IDLE)
+READY = bool(os.environ.get("HUMAN_READY"))
 FPS, WIDE, HIGH = 30, 960, 1200
 STEPS = 4    # the engine goes on by this many for every picture: at 30 a second a runner's head goes so far in one that the hair flies apart
 LEAD = 8    # pictures from before the first one: hair never swings twice the same, so video.py fades the end of a clip into these, and they run on into its beginning
@@ -416,7 +417,7 @@ class Film:
         while quiet < 5:
             began = time.time()
             unreal.AutomationLibrary.finish_loading_before_screenshot()
-            quiet = quiet + 1 if time.time() - began < 1 else 0
+            quiet = quiet + 1 if time.time() - began < (1 if READY else .1) else 0    # a million triangles take longer even when all is there
             if time.time() > until:
                 raise RuntimeError("the engine is still loading after 15 minutes")
             s.pose(-SETTLE)
