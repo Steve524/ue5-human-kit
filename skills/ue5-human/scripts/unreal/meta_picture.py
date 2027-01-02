@@ -419,7 +419,7 @@ class Film:
         while quiet < 5:
             began = time.time()
             unreal.AutomationLibrary.finish_loading_before_screenshot()
-            quiet = quiet + 1 if time.time() - began < (1 if READY else .1) else 0    # a million triangles take longer even when all is there
+            quiet = quiet + 1 if time.time() - began < .1 else quiet + .3 if READY else 0    # a million triangles take longer on some cards even when all is there
             if time.time() > until:
                 raise RuntimeError("the engine is still loading after 15 minutes")
             s.pose(-SETTLE)

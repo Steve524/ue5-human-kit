@@ -66,7 +66,7 @@ CLAY = dict(name="Bloodclay", folder="bloodclay-0.1.4", size="340 MB", program="
 RENDER = dict(name="Blood Render", folder="blood-render-0.1.1", size="5 MB", program="*/blood_render.exe", url="https://github.com/whydew/Blood-Render/releases/download/v0.1.1/blood-render-0.1.1-windows-x86_64.zip",
               digest="d1323cf941371337452cb452458ba43296c20b78374b2e191c4ce6e807cfdade")
 # People who are finished: nothing is built, their files go into the project as they are. Unreal 5.9 made them, and opens them from there on.
-READY = dict(mars=dict(name="Mars", folder="mars-1", size="367 MB", program="Content/Humans/mars/BP_mars.uasset", url="https://github.com/Steve524/ue5-human-kit/releases/download/mars-1/mars-ue5.9.zip", digest="437827babbf465803943046a973e9e0edb4cabe37d48b8cd9b45761768642bb1", triangles=1062440,
+READY = dict(mars=dict(name="Mars", folder="mars-1", size="367 MB", program="Content/Humans/mars/BP_mars.uasset", url="https://github.com/Steve524/ue5-human-kit/releases/download/mars-1/mars-ue5.9.zip", digest="693f3ff26bd67ab59d33104f272f3870e10fb7c2111645523edc1e5604f2edf3", triangles=1062440,
                        credits=["- Mars: by Steven, MIT", "- Face: begun with [GNM](https://github.com/google/GNM), Google's model of heads, Apache-2.0, reshaped and painted", "- Arms and legs: from [MakeHuman](http://www.makehumancommunity.org), CC0",
                                 "- Weave of the black cloth: from [Fabric036](https://ambientcg.com/view?id=Fabric036) by ambientCG, CC0"]))
 BAKED = "bake.dll", "libbake.dylib", "libbake.so"    # all of them: a person is as new on one computer as on another
