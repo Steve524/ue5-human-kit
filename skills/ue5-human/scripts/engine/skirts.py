@@ -21,7 +21,7 @@ STYLES = dict(
     skater=dict(length=.42, flare=.42, folds=15, deep=.017, gathers=44),
     midi=dict(length=.68, flare=.26, folds=16, deep=.018, gathers=48),
     ruffled=dict(length=.36, flare=.38, folds=16, deep=.013, gathers=52, ruffle=.055),
-    frilled=dict(length=.296, flare=.455, folds=0, deep=.018, gathers=0, ruffle=.045, tiers=(.46, 1.), drawn=True),
+    frilled=dict(length=.296, flare=.455, folds=0, deep=.034, gathers=0, ruffle=.045, tiers=(.46, 1.), drawn=True),
     tiered=dict(length=.44, flare=.36, folds=16, deep=.012, gathers=52, ruffle=.045, tiers=(.52, 1.)),
 )
 WAIST = 1.045    # how high it sits, on everybody: the mannequin's waist
@@ -213,7 +213,7 @@ def sheets(fall, style, many, rows):
     if style.get("drawn"):
         import trims
         fine = many > 168
-        out = [fall.laid(*trims.folds(k, *((1, 1) if fine and k[0] == "c" else (3, 5) if k[0] == "c" else (3, 1)))) for k in ("cloth1", "frill1", "cloth2", "frill2")]
+        out = [fall.laid(*trims.folds(k, *((1, 1) if fine and k[0] == "c" else (3, 6) if k[0] == "c" else (3, 1)))) for k in ("cloth1", "frill1", "cloth2", "frill2")]
         tiers = ()
     for k, low in enumerate(tiers):
         lower = len(tiers) - 1 - k    # the upper lies over the lower

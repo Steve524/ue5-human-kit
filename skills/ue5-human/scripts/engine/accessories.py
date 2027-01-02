@@ -358,13 +358,13 @@ def panels(name, size=1024):
     return dict(colour=keep_picture(np.repeat(np.clip(.72 * dark, 0, 1)[..., None], 3, 2), name + "_colour"), normal=keep_picture(n, name + "_normal"))
 
 
-def on_hair(n, name, meet, falls=0.):
-    """A piece that lies on hair, drawn on Mars: band by band from ear to ear it goes as far out as this head and this hair do. falls: how much wider, in metres, the hair gets below the ears. Returns the object and what Unreal has to know of its slots."""
+def on_hair(n, name, meet, falls=0., off=0.):
+    """A piece that lies on hair, drawn on Mars: band by band from ear to ear it goes as far out as this head and this hair do. falls: how much wider, in metres, the hair gets below the ears. off: metres more that the piece stays off it. Returns the object and what Unreal has to know of its slots."""
     folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clothes", n)
     with np.load(os.path.join(folder, "piece.npz")) as f:
         d = {k: f[k] for k in f.files}
     p, turn, was = d["points"].astype(float), d["turn"], d["on"].astype(float)
-    now = np.array([meet((math.sin(a), 0, math.cos(a)))[0] for a in turn])
+    now = np.array([meet((math.sin(a), 0, math.cos(a)))[0] + off * np.array((math.sin(a), 0, math.cos(a))) for a in turn])
     move = now - was
     for _ in range(2):    # over an ear or a dent in the skull, not into it
         move[1:-1] = (move[:-2] + 2 * move[1:-1] + move[2:]) / 4
@@ -768,7 +768,7 @@ def main():
         name = f"{who}_{n}"
         slots = None
         if what["where"] == "hair":
-            o, slots = on_hair(n, name, meet, falls)
+            o, slots = on_hair(n, name, meet, falls, .006 if BARE else 0.)    # Epic's hair is measured where 85 of 100 points lie lower
             maps = None
         else:
             o, maps = (sock(s, what, shoes, boots), None) if what["where"] == "leg" else piece(what, base) if "pack" in what else (cap(there), None)

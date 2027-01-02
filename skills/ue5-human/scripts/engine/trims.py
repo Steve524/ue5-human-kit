@@ -176,6 +176,7 @@ def frills(shirt, path, left, sheet):
         spots = onto(d["buttons"])[0]
         for name in sorted(k for k in d.files if k != "buttons"):
             g = d[name].astype(float)
+            g = g[[0, 2, 3, 4]] if len(g) == 5 else g    # its second row is hardly seen
             rows, cols = g.shape[:2]
             q, w = onto(g.reshape(-1, 3))
             q = q.reshape(rows, cols, 3)
