@@ -33,6 +33,8 @@ FPS, WIDE, HIGH = 30, 960, 1200
 STEPS = 4    # the engine goes on by this many for every picture: at 30 a second a runner's head goes so far in one that the hair flies apart
 LEAD = 8    # pictures from before the first one: hair never swings twice the same, so video.py fades the end of a clip into these, and they run on into its beginning
 SETTLE, START = 60, 30    # frames before the first picture, for hair to come to rest and light to gather; over how many of them they come up to speed
+if READY:    # their hair goes with the head: nothing has to come to rest
+    STEPS, SETTLE, START = 1, 24, 8
 # view: (camera from, camera to, field of view), in centimetres; the person faces +Y
 BY_HEAD = ("face", "near", "close", "aside")    # their heights count from the head bone, or the tall lose their hair and the short are seen from above
 STILLS = {"face": ((18, 95, 7), (0, 5, 4), 28), "near": ((60, 150, 10), (0, 0, -15), 34), "front": ((50, 520, 115), (0, 0, 85), 20), "back": ((-70, -520, 125), (0, 0, 85), 20)}
