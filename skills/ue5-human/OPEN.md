@@ -24,7 +24,7 @@ The commands, and steps 5 to 9, are those of [SKILL.md](SKILL.md). No sign-in is
    - `socks = .20` and `socks_colour`: how high they reach, in metres. Here they are painted on, like the underwear, so no shoe lets them through; a MetaHuman's are a layer of their own. With `lace = True` they end in a ruffle; `sock_ruffles = 3` makes it three layers under a plain cuff.
    - `accessories = ["round_glasses", "cap"]`: glasses, a hat and a bag, the same as a MetaHuman's: `WARDROBE` in `scripts/engine/accessories.py` has the names. Each is a layer of its own. A hat presses the hair under it down; curls, an afro and the shag are refused, for they would come through.
    - `bows = ("back", "front", "hair")`, any of them: the first two are tied at a skirt's waist, the last sits at the back of the head.
-   - `headdress = True`: a band from ear to ear with lace that stands up from it. The accessories `lace_headdress` and `side_bows` are finer ones, as Mars wears them.
+   - `headdress = True`: a band from ear to ear with lace that stands up from it. The accessories `lace_headdress` and `side_bows` are finer ones.
 
 7. **Look, change, look again: `human.py look <who>`.** On Windows; elsewhere go on to `check`. It builds only what changed and writes `look_face.png` (front, three-quarter, profile) and `look_figure.png` (four sides) with Blood Render. Settle face, hair, colours and clothes here, where a picture takes seconds and not the minutes of Unreal. The light is a studio's, a little warmer than Unreal's; clear glass is not drawn, and metal looks dull. Nothing moves here either: hair that swings and clothes in motion are for the clips.
 
@@ -60,7 +60,7 @@ pictures = dict(front="pictures/ada_front.png", three="pictures/ada_three.png", 
 
 ## A finished face
 
-`face = dict(head="mars")` gives them a face that is ready: its own shape, painted make-up and eyes, with the kit's 53 expressions, hair, body and clothes. `people/open/mars.py` is the whole person, with headdress, bows, ruffled blouse, frilled skirt, layered socks and boots: copy it to start from there.
+`face = dict(head="mars")` gives them a face that is ready: its own shape, painted make-up and eyes, with the kit's 53 expressions, hair, body and clothes. For Mars as they really are, with body, clothes and hair, run `human.py import mars` instead.
 
 - `skin` still names one of MakeHuman's, for the body. Leave out `seed`, `own`, `like_body`, `uneven`, `apart` and pictures. The lengths in millimetres still work.
 - `eyes` has no say in the colour of the irises: they are painted. With painted brows, `hair` says `brows=None`.

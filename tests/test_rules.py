@@ -261,6 +261,15 @@ def test_the_finished_people_are_understood():
         assert spec["face"] and {p for p, _ in person.packs(spec)} <= {"system", *human.KINDS}
 
 
+def test_somebody_finished_needs_no_file_and_gives_way_to_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(human, "HUMANS", str(tmp_path))
+    assert human.is_ready("mars") and not human.is_ready("ada")
+    (tmp_path / "mars.py").write_text("skin = 'young_caucasian_female'")
+    assert not human.is_ready("mars")
+    for what in human.READY.values():
+        assert len(what["digest"]) == 64 and what["credits"] and what["url"].startswith("https://github.com/Steve524/ue5-human-kit/releases/")
+
+
 # --- MetaHuman files ----------------------------------------------------------------------------------------------------------------------
 META = dict(preset="'Jelena'", face="dict()", skin="dict(tone=.4)", eyes="dict()", hair="dict(style='Hair_M_BobStraight', melanin=.5, redness=.3, beard='Beard_S_Full', lashes=None)", body="dict(gender=0, height=168)")
 KIT = dict(glasses=dict(pack="glasses01", piece="g", where="nose"), sunglasses=dict(pack="glasses02", piece="s", where="nose"), cap=dict(pack="hats01", piece="c", where="skull", hair=("Hair_S_BuzzCut",)))

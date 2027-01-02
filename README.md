@@ -77,11 +77,18 @@ Seven skirts, cut round whoever wears them, for both routes, with lace, bows, so
 
 Some pieces are drawn for this kit, so there is nothing to download: a puff-sleeved blouse, chunky lace-up boots, a lace headdress, satin bows, a frilled skirt, ruffled socks, the lace itself and, on the open route, a layered haircut with dyed ends.
 
-### Mars, a finished person to start from
+## Mars, a finished character
 
-![Mars in Unreal: portrait, front and back, and the same clothes on a MetaHuman](docs/mars.jpg)
+![Mars in Unreal Engine 5: portrait, front and back](docs/mars.jpg)
+![Mars walking, running and smiling in Unreal](docs/mars.gif)
 
-[`people/open/mars.py`](skills/ue5-human/people/open/mars.py) is a whole character in one short file, with a face of their own that was sculpted and painted by hand. Copy the file, or take single pieces: the headdress, bows, blouse, skirt, socks and boots go on anybody, on both routes.
+Mars is not made from the kit's parts: this is a whole character, sculpted by hand, with a body, clothes and 437,645 hairs of their own. One command brings them into your project, with the mannequin's walk, run, jump and idle on them and 53 expressions in the face:
+
+```sh
+python human.py import mars
+```
+
+Needs Unreal 5.9 or newer. Close up Mars has a million triangles, with lighter levels further off: for pictures and a leading part, not for a crowd. Mars's headdress, bows, blouse, skirt, socks and boots are also in the wardrobe, in a lighter cut that goes on anybody.
 
 ## The commands
 

@@ -59,6 +59,14 @@ To look into a person by hand, use the tools of [Bloodclay's MCP server](https:/
 
 9. **Show the user** the stills and the walking and running clips, the triangle count, what is still weak and what you did not test. Point to `CREDITS.md`.
 
+## Somebody finished
+
+`human.py import mars` brings Mars, a whole character sculpted by hand, into the user's project: no person file, no `check`. It fetches 367 MB once per computer and needs Unreal 5.9. Show Mars when somebody wants to see what is possible or needs a leading character at once. What cannot be changed is the person: for other clothes or another face, make somebody new.
+
+- The mannequin's unarmed animations are carried over into `/Game/Humans/mars/Anims`. For any other, right-click it, Retarget Animations, and choose `RTG_mars` from there. Play them on the part Body; the face has the 53 expressions of an open person.
+- A million triangles and 437,645 hairs close up, less from afar: one or two at a time, not a crowd.
+- The hair does not swing, and the skirt goes with the legs by its bones.
+
 ## Change a person
 
 Edit their file, then steps 5 to 9. When the user has approved a look, copy the person file before you change it and lay the new pictures beside the old: an approved look outranks any measurement or reviewer. For a second outfit, copy the file under a new name.

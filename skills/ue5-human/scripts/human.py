@@ -20,6 +20,8 @@
       builds what has changed in a project of its own, measures it, writes the credits
   human.py import WHO [--anyway] [--replace]
       brings them into your Unreal project, photographs and films them there
+  human.py import mars
+      somebody finished, sculpted by hand: nothing to make first. Needs Unreal 5.9
 
 Needs only Python 3.9 or newer; the rest runs inside Bloodclay (or Blender), Blood Render and Unreal.
 """
@@ -63,6 +65,10 @@ CLAY = dict(name="Bloodclay", folder="bloodclay-0.1.4", size="340 MB", program="
             digest="95634c66bccc788668c0e6474f092c2d6a2092112eecd53618b48af9781fcd5d")
 RENDER = dict(name="Blood Render", folder="blood-render-0.1.1", size="5 MB", program="*/blood_render.exe", url="https://github.com/whydew/Blood-Render/releases/download/v0.1.1/blood-render-0.1.1-windows-x86_64.zip",
               digest="d1323cf941371337452cb452458ba43296c20b78374b2e191c4ce6e807cfdade")
+# People who are finished: nothing is built, their files go into the project as they are. Unreal 5.9 made them, and opens them from there on.
+READY = dict(mars=dict(name="Mars", folder="mars-1", size="367 MB", program="Content/Humans/mars/BP_mars.uasset", url="https://github.com/Steve524/ue5-human-kit/releases/download/mars-1/mars-ue5.9.zip", digest="437827babbf465803943046a973e9e0edb4cabe37d48b8cd9b45761768642bb1", triangles=1062440,
+                       credits=["- Mars: by Steven, MIT", "- Face: begun with [GNM](https://github.com/google/GNM), Google's model of heads, Apache-2.0, reshaped and painted", "- Arms and legs: from [MakeHuman](http://www.makehumancommunity.org), CC0",
+                                "- Weave of the black cloth: from [Fabric036](https://ambientcg.com/view?id=Fabric036) by ambientCG, CC0"]))
 BAKED = "bake.dll", "libbake.dylib", "libbake.so"    # all of them: a person is as new on one computer as on another
 FINDER = "mediapipe==1.5.0"    # reads faces off pictures, in a Python of its own; it brings numpy and opencv
 FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
@@ -205,8 +211,8 @@ def unpack(archive, to):
 # --- init ------------------------------------------------------------------------------------------------------------------------------
 
 def fetched(have, what):
-    """A program of ours, fetched once per computer: where it is, or None where there is none for this system."""
-    if (platform.system(), platform.machine()) != ("Windows", "AMD64"):
+    """A program of ours, or a finished person, fetched once per computer: where it is, or None where there is none for this system."""
+    if "credits" not in what and (platform.system(), platform.machine()) != ("Windows", "AMD64"):
         return None
     home = os.path.join(have["assets"], what["folder"])
     if not os.path.exists(home):
@@ -841,6 +847,8 @@ def verdict(found):
 
 
 def check(o):
+    if is_ready(o.who):
+        return print(f"{READY[o.who]['name']} is finished: there is nothing to build. `human.py import {o.who}` brings them into your project")
     have, path = settings(), read_person(o.who)
     if is_meta(path):
         return check_meta(o, have, path)
@@ -1195,8 +1203,31 @@ def check_open(o, have, path, spec):
 
 # --- import ----------------------------------------------------------------------------------------------------------------------------
 
+def is_ready(who):
+    """Whether that is one of the finished people, and not a person of their own by the same name."""
+    return who in READY and not os.path.exists(person_file(who))
+
+
+def bring_ready(o, have):
+    what, out = READY[o.who], os.path.join(HUMANS, o.who)
+    if tuple(map(int, version(have).split("."))) < (5, 9):
+        stop(f"{what['name']} needs Unreal 5.9 or newer, and this is {version(have)}")
+    source = fetched(have, what)[:-len(what["program"])] + "Content"
+    os.makedirs(out, exist_ok=True)
+    files = [os.path.relpath(f, source).replace("\\", "/") for f in glob.glob(os.path.join(glob.escape(source), "**", "*.uasset"), recursive=True)]
+    save(os.path.join(out, o.who + "_said.json"), {})    # nothing was asked for
+    write_credits(out, o.who, what["credits"])
+    print(f"{what['name']} has {what['triangles']:,} triangles close up, and every hair: made for pictures and for a leading part, not for a crowd")
+    bring_made(o, have, out, "open", (source, files))
+
+
 def bring(o):
-    have, path = settings(), read_person(o.who)
+    have = settings()
+    if not have.get("project"):
+        stop("settings.json names no Unreal project. Run init --project X.uproject")
+    if is_ready(o.who):
+        return bring_ready(o, have)
+    path = read_person(o.who)
     if not have.get("project"):
         stop("settings.json names no Unreal project. Run init --project X.uproject")
     out = os.path.join(HUMANS, o.who)
@@ -1276,22 +1307,22 @@ def plan(files, source, target, was, who):
     return moves, kept, theirs
 
 
-def bring_made(o, have, out, kind):
-    """Copies a finished person from the workshop into their project, and takes the pictures there."""
+def bring_made(o, have, out, kind, ready=None):
+    """Copies a finished person from the workshop into their project, and takes the pictures there. ready: (folder, files) of somebody who was not made here."""
     root, ledger = os.path.dirname(have["project"]), os.path.join(HUMANS, "imported.json")
     theirs = str(loose(have["project"]).get("EngineAssociation", ""))
-    if re.fullmatch(r"5\.\d+", theirs) and theirs != version(have):
+    if re.fullmatch(r"5\.\d+", theirs) and theirs != version(have):    # somebody ready opens in any from 5.9 on, but this project would be changed by the wrong one
         stop(f"your project is for Unreal {theirs}, and {o.who} was made with {version(have)}. Run init --unreal with the folder of {theirs}, then check {o.who} again")
     plugins, lines = lacks(have, kind)
     if (plugins or lines) and not o.anyway:
         print("Your project lacks:", *told(have, plugins, lines), sep="\n  ")
         stop("this person would not look right there. Run `human.py init --project-settings` to add these, or import with --anyway")
-    files = [f[len("/Game/"):] + ".uasset" for f in load(os.path.join(out, o.who + "_unreal.json"))["files"]]
+    files = ready[1] if ready else [f[len("/Game/"):] + ".uasset" for f in load(os.path.join(out, o.who + "_unreal.json"))["files"]]
     every = load(ledger) if os.path.exists(ledger) else {}
     was, content = every.get(have["project"], {}), os.path.join(root, "Content")
     env = {"HUMAN_FROM": slashes(out), "HUMAN_WHO": o.who}
-    with workshop(have, kind):
-        source = os.path.join(WORKSHOP, "Content")
+    with contextlib.nullcontext() if ready else workshop(have, kind):
+        source = ready[0] if ready else os.path.join(WORKSHOP, "Content")
         moves, kept, changed = plan(files, source, content, was, o.who)
         if changed and not o.replace:
             stop(f"{len(changed)} files in your project are not as import left them, such as Content/{changed[0]}: it would replace them. Save your changes under another name, then import with --replace")
@@ -1305,6 +1336,9 @@ def bring_made(o, have, out, kind):
             unreal(have, have["project"], "meta_build.py", os.path.join(HUMANS, "logs", o.who + "_whole.log"), f"HUMAN {o.who} whole done", {**env, "HUMAN_STAGE": "whole"}, draws=True, plugins=plugins)    # a commandlet has no level to put anybody in
         else:
             mannequin(have, content)    # their skeleton
+            if ready:
+                print("carrying the mannequin's animations over")
+                unreal(have, have["project"], "ready.py", os.path.join(HUMANS, "logs", o.who + "_ready.log"), f"HUMAN {o.who} ready", env, plugins=(*plugins, "IKRig"))
     except BaseException:
         undo()
         print("your project is as it was")
@@ -1364,7 +1398,7 @@ def say(o):
     have = settings()
     if "project" not in have or not os.path.exists(have["project"]):
         stop("no project. Run `human.py init --project <file>.uproject` first")
-    path = read_person(o.who)
+    path = None if is_ready(o.who) else read_person(o.who)
     if not os.path.isfile(o.sound):
         stop(f"no sound {o.sound}")
     name = o.name or re.sub(r"\W+", "_", os.path.splitext(os.path.basename(o.sound))[0], flags=re.ASCII).strip("_").lower()
@@ -1372,7 +1406,7 @@ def say(o):
         stop(f"{name!r} is no name for it in Unreal. Give one with --name: letters, digits and _, starting with a letter")
     if not os.path.exists(os.path.join(os.path.dirname(have["project"]), "Content", "Humans", o.who, f"BP_{o.who}.uasset")):
         stop(f"{o.who} is not in your project. Run `human.py import {o.who}` first")
-    kind, out = "metahuman" if is_meta(path) else "open", os.path.join(HUMANS, o.who)
+    kind, out = "metahuman" if path and is_meta(path) else "open", os.path.join(HUMANS, o.who)
     says, log = os.path.join(out, "says"), lambda n: os.path.join(HUMANS, "logs", f"{o.who}_{n}.log")
     os.makedirs(says, exist_ok=True)
     listener, file = need_listener(have), os.path.join(says, name)
