@@ -1344,10 +1344,14 @@ def bring_made(o, have, out, kind, ready=None):
                 print("carrying the mannequin's animations over")
                 unreal(have, have["project"], "ready.py", os.path.join(HUMANS, "logs", o.who + "_ready.log"), f"HUMAN {o.who} ready", env, plugins=(*plugins, "IKRig"))
     except BaseException:
-        for f in set(glob.glob(os.path.join(glob.escape(moves_at), "*"))) - had if ready else ():
-            os.remove(f)
         undo()
-        print("your project is as it was")
+        left = []
+        for f in set(glob.glob(os.path.join(glob.escape(moves_at), "*"))) - had if ready else ():
+            try:
+                os.remove(f)
+            except OSError:    # another program has it open
+                left.append(f)
+        print("your project is as it was" + (f", but for {len(left)} files in {moves_at}, which are in use: delete them" if left else ""))
         raise
     shutil.rmtree(os.path.join(root, "Saved", f"HumanKit-{os.getpid()}"), ignore_errors=True)
     was = {f: d for f, d in was.items() if not f.startswith(f"Humans/{o.who}/")}
